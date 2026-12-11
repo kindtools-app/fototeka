@@ -1,0 +1,24 @@
+# Build and test on Windows on every push and pull request.
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: AI model files (for the AI tests; the app downloads them at run time)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download models-1 --repo ${{ github.repository }} --dir models --pattern '*.onnx'
+      - run: dotnet build Fototeka.slnx -c Release
+      - run: dotnet test tests/Fototeka.Tests -c Release --no-build

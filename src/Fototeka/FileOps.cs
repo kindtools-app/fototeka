@@ -1,0 +1,181 @@
+using System.Runtime.InteropServices;
+
+namespace Fototeka;
+
+/// <summary>Moving duplicates aside and sending them to the Recycle Bin.</summary>
+public static class FileOps
+{
+    public sealed record Failure(string Name, string Error);
+
+    /// <summary>
+    /// Writes a file so that readers only ever see the old or the complete new version: write to a uniquely named
+    /// temporary file next to it, then replace. A failed write leaves no temporary file behind.
+    /// </summary>
+    public static void WriteAtomic(string path, Action<Stream> write)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tmp = path + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";
+        try
+        {
+            using (var s = File.Create(tmp)) write(s);
+            // the target can be held for a moment (antivirus / indexer scanning it, a reader): retry before giving up
+            for (int attempt = 1; ; attempt++)
+            {
+                try { File.Move(tmp, path, overwrite: true); break; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 8) { Thread.Sleep(50 * attempt); }
+            }
+        }
+        catch (Exception ex)
+        {
+            try { File.Delete(tmp); } catch { }
+            Log($"zapis {Path.GetFileName(path)} nie powiódł się: {ex.GetType().Name}: {ex.Message}");
+            throw;
+        }
+    }
+
+    /// <summary>Folder of fototeka.log; set by the program at start (tests leave it empty, so they never write a log).</summary>
+    public static string? LogDir { get; set; }
+
+    /// <summary>Problems worth knowing about later (settings that did not save…), kept in DataDir\fototeka.log.</summary>
+    public static void Log(string message)
+    {
+        if (LogDir == null) return;
+        var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}";
+        // one writer at a time: two appends at once fail with "file in use" and a line is lost
+        lock (LogLock)
+        {
+            try
+            {
+                var file = Path.Combine(LogDir, "fototeka.log");
+                var fi = new FileInfo(file);
+                if (fi.Exists && fi.Length > 512 * 1024) File.Move(file, file + ".old", true);
+                File.AppendAllText(file, line);
+            }
+            catch { }
+        }
+    }
+
+    static readonly object LogLock = new();
+
+    public static void WriteAtomic(string path, byte[] data) => WriteAtomic(path, s => s.Write(data));
+
+    /// <summary>
+    /// Copies a settings file that can't be read to &lt;name&gt;.bad-&lt;time&gt; (once per content), so it can be recovered
+    /// by hand before anything is saved over it. Returns the copy, or null when it could not be made (e.g. still locked).
+    /// </summary>
+    public static string? KeepBadCopy(string file)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(file)!;
+            var name = Path.GetFileName(file);
+            foreach (var old in Directory.EnumerateFiles(dir, name + ".bad-*"))
+                if (SameContent(old, file)) return old;
+            var copy = Path.Combine(dir, $"{name}.bad-{DateTime.Now:yyyyMMdd-HHmmss}");
+            File.Copy(file, copy, overwrite: false);
+            return copy;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// Copies a file without ever leaving a half-written copy under the real name (e.g. when the disk fills up):
+    /// the copy goes to a temporary name and is renamed only when complete; a failed copy is removed.
+    /// </summary>
+    public static void CopyComplete(string source, string dest)
+    {
+        var tmp = dest + "." + Guid.NewGuid().ToString("N")[..8] + ".fototeka.tmp";
+        try
+        {
+            File.Copy(source, tmp);
+            File.Move(tmp, dest);
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch { }
+            throw;
+        }
+    }
+
+    /// <summary>Moves the file to &lt;root&gt;\duplicates\&lt;same relative folder&gt;\name, adding " (2)" etc. on name clashes.</summary>
+    public static string MoveToDuplicates(string path, string root)
+    {
+        var rel = Path.GetRelativePath(root, Path.GetDirectoryName(path)!);
+        var destDir = rel == "." ? Library.DupFolderFor(root) : Path.Combine(Library.DupFolderFor(root), rel);
+        Directory.CreateDirectory(destDir);
+        var dest = UniqueName(Path.Combine(destDir, Path.GetFileName(path)));
+        File.Move(path, dest);
+        return dest;
+    }
+
+    /// <summary>"name.jpg", or "name (2).jpg", "name (3).jpg"… if taken.</summary>
+    public static string UniqueName(string path)
+    {
+        if (!File.Exists(path)) return path;
+        var dir = Path.GetDirectoryName(path)!;
+        var name = Path.GetFileNameWithoutExtension(path);
+        var ext = Path.GetExtension(path);
+        for (int i = 2; ; i++)
+        {
+            var p = Path.Combine(dir, $"{name} ({i}){ext}");
+            if (!File.Exists(p)) return p;
+        }
+    }
+
+    /// <summary>True when both files have exactly the same bytes.</summary>
+    public static bool SameContent(string a, string b)
+    {
+        var fa = new FileInfo(a);
+        var fb = new FileInfo(b);
+        if (!fa.Exists || !fb.Exists || fa.Length != fb.Length) return false;
+        using var sa = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+        using var sb = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+        var ba = new byte[1 << 16];
+        var bb = new byte[1 << 16];
+        while (true)
+        {
+            int ra = sa.ReadAtLeast(ba, ba.Length, throwOnEndOfStream: false);
+            int rb = sb.ReadAtLeast(bb, bb.Length, throwOnEndOfStream: false);
+            if (ra != rb || !ba.AsSpan(0, ra).SequenceEqual(bb.AsSpan(0, rb))) return false;
+            if (ra == 0) return true;
+        }
+    }
+
+    /// <summary>Sends files to the Recycle Bin (recoverable). Runs on an STA thread as the Shell expects.</summary>
+    public static void Recycle(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0) return;
+        Sta.Run(() =>
+        {
+            var op = new SHFILEOPSTRUCT
+            {
+                wFunc = FO_DELETE,
+                pFrom = string.Join('\0', paths) + "\0\0",
+                // WANTNUKEWARNING: if a file can't go to the Recycle Bin, Windows asks instead of deleting it for good
+                fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING,
+            };
+            int rc = SHFileOperation(ref op);
+            if (rc != 0) throw new IOException(T("Windows zwrócił kod błędu {0}.", $"0x{rc:X}"));
+            if (op.fAnyOperationsAborted) throw new IOException(T("Operacja została przerwana."));
+        });
+    }
+
+    const uint FO_DELETE = 3;
+    const ushort FOF_SILENT = 0x0004, FOF_NOCONFIRMATION = 0x0010, FOF_ALLOWUNDO = 0x0040, FOF_NOERRORUI = 0x0400, FOF_WANTNUKEWARNING = 0x4000;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct SHFILEOPSTRUCT
+    {
+        public IntPtr hwnd;
+        public uint wFunc;
+        public string pFrom;
+        public string? pTo;
+        public ushort fFlags;
+        [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+        public IntPtr hNameMappings;
+        public string? lpszProgressTitle;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
+}

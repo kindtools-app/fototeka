@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fototeka</title>
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <!-- scan progress: a thin line on the header's bottom edge (nothing below moves); the count is on the Odśwież button -->
+  <div class="scanline" id="progress" hidden><div id="progressFill"></div></div>
+  <div class="brand">Fototeka</div>
+  <div class="folder">
+    <button type="button" id="scanBtn" title="Przeskanuj ponownie wszystkie foldery">⟳ Odśwież</button>
+    <button type="button" id="devBtn" title="Telefony, karty pamięci, aparaty — automatyczny backup zdjęć"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg> Urządzenia <span class="badge run" id="devBadge"></span></button>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-view="photos" class="active">Zdjęcia</button>
+    <button data-view="dups">Duplikaty <span class="badge" id="dupBadge"></span></button>
+    <button data-view="map">Mapa ciepła</button>
+    <button data-view="cal">Kalendarz</button>
+  </nav>
+  <button type="button" id="setBtn" class="setbtn" title="Ustawienia: foldery, wygląd, język">⚙</button>
+  <!-- window buttons: shown only inside the app window (title bar is part of this header) -->
+  <div class="winbtns" id="winBtns" hidden>
+    <button type="button" data-win="min" title="Minimalizuj">&#xE921;</button>
+    <button type="button" data-win="max" title="Maksymalizuj" id="winMax">&#xE922;</button>
+    <button type="button" data-win="close" title="Zamknij" class="close">&#xE8BB;</button>
+  </div>
+</header>
+<div class="rz" id="winEdges" hidden>
+  <div data-ht="12" class="t"></div><div data-ht="15" class="b"></div><div data-ht="10" class="l"></div><div data-ht="11" class="r"></div>
+  <div data-ht="13" class="tl"></div><div data-ht="14" class="tr"></div><div data-ht="16" class="bl"></div><div data-ht="17" class="br"></div>
+</div>
+
+
+<main>
+  <!-- PHOTOS -->
+  <section class="view" id="view-photos">
+    <aside class="side" id="sideNav"></aside>
+    <div class="content">
+      <div class="toolbar">
+        <input type="search" id="q" class="search" placeholder="Szukaj: nazwa pliku lub folder…" spellcheck="false">
+        <button id="aiBtn" class="toggle" title="Wyszukiwanie AI: szuka po tym, co jest na zdjęciu (np. góry, plaża, kot, tort urodzinowy), a nie po nazwie pliku. Działa bez internetu.">✨ AI</button>
+        <div class="pop-anchor">
+          <button id="filtersBtn">Filtry <span class="badge blue" id="filtersBadge"></span> ▾</button>
+          <div class="pop filters" id="filtersPop" hidden>
+            <label>Aparat / telefon <select id="fCam"></select></label>
+            <label>Lokalizacja
+              <select id="fGps">
+                <option value="">dowolna</option>
+                <option value="yes">tylko z GPS</option>
+                <option value="no">tylko bez GPS</option>
+              </select>
+            </label>
+            <label>Od <input type="date" id="fFrom"></label>
+            <label>Do <input type="date" id="fTo"></label>
+            <label class="check"><input type="checkbox" id="fMotion"> tylko zdjęcia ruchome</label>
+            <label class="check"><input type="checkbox" id="fNoExif"> tylko bez daty EXIF</label>
+            <div class="pop-acts"><button id="fClear">Wyczyść filtry</button></div>
+          </div>
+        </div>
+        <button id="favBtn" class="toggle" title="Pokaż tylko ulubione">♥ Ulubione</button>
+        <div class="pop-anchor" id="smartAnchor"><button id="smartBtn" title="Albumy inteligentne: zapisane widoki (filtry), które same się aktualizują">✦ Albumy ▾</button><div class="pop smart" id="smartPop" hidden></div></div>
+        <button id="albumBtn" hidden>📁 Utwórz album</button>
+        <div class="seg" id="kindSeg" role="group" aria-label="Rodzaj" title="Kliknij kilka, aby pokazać je razem (np. Zdjęcia + Filmy). Ctrl+klik: tylko ta jedna.">
+
+          <button data-kind="all">Wszystko</button>
+          <button data-kind="img">Zdjęcia</button>
+          <button data-kind="vid">Filmy</button>
+          <button data-kind="shot" title="Zrzuty ekranu i obrazki z internetu (wykrywane automatycznie, można poprawiać ręcznie)">Zrzuty ekranu</button>
+          <button data-kind="other" title="Twoja własna kategoria, np. rachunki i dokumenty — trafiają tu tylko zdjęcia, które sam przeniesiesz">Inne</button>
+        </div>
+        <div id="periodChip" class="chip" hidden><span>📅 <span id="periodText"></span></span><button id="periodClear" title="Pokaż wszystkie okresy">✕</button></div>
+        <div id="filterChip" class="chip" hidden><span id="filterText"></span><button id="filterClear" title="Usuń filtr">✕</button></div>
+      </div>
+      <div class="toolbar toolbar2">
+        <div id="aiBar" class="aibar" hidden><span id="aiText"></span><button id="aiMore" class="chip-btn" hidden>Pokaż więcej</button></div>
+        <div class="seg" id="groupSeg" role="group" aria-label="Grupowanie">
+          <button data-group="year">Lata</button>
+          <button data-group="month">Miesiące</button>
+          <button data-group="none">Bez grup</button>
+        </div>
+        <div class="seg" id="orderSeg" role="group" aria-label="Kolejność">
+          <button data-order="desc">Najnowsze</button>
+          <button data-order="asc">Najstarsze</button>
+        </div>
+        <label class="slider" title="Rozmiar kafelków">
+          <span>▫</span><input type="range" id="tileSize" min="90" max="320" step="10"><span>◻</span>
+        </label>
+        <div class="count" id="photoCount"></div>
+        <div class="spacer"></div>
+        <div class="hint">Ctrl/Shift+klik — zaznaczanie</div>
+      </div>
+      <div class="scroll" id="photoScroll">
+        <div id="photoGrid"></div>
+        <div class="empty" id="photoEmpty" hidden></div>
+      </div>
+      <div class="selbar" id="selBar" hidden>
+        <b id="selInfo"></b>
+        <button id="selClear" title="Odznacz (Esc)">✕ Odznacz</button>
+        <button id="selAll">Zaznacz wszystkie</button>
+        <button id="selFav">♥ Do ulubionych</button>
+        <button id="selCopy">Kopiuj do…</button>
+        <button id="selShot" title="Oznacz zaznaczone jako zrzuty ekranu albo jako zdjęcia">▭ To zrzuty ekranu</button>
+        <button id="selOther" title="Przenieś zaznaczone do Twojej kategorii „Inne” (np. rachunki) albo je z niej usuń">🗂 Do Inne</button>
+        <button id="selAlbum" title="Skopiuj zaznaczone do nowego folderu (albumu)">📁 Album…</button>
+        <button id="selMove">Przenieś do…</button>
+        <button id="selTrash" class="danger">Usuń (do Kosza)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- DUPLICATES -->
+  <section class="view" id="view-dups" hidden>
+    <div class="content">
+      <div class="toolbar">
+        <div class="seg" id="dupModeSeg" role="group" aria-label="Rodzaj duplikatów">
+          <button data-dupmode="name" title="Ta sama nazwa i ten sam rozmiar pliku">Nazwa + rozmiar</button>
+          <button data-dupmode="content" title="Identyczna zawartość (suma kontrolna SHA-256), nazwy mogą się różnić">Identyczna zawartość</button>
+          <button data-dupmode="similar" title="Prawie identyczne ujęcia i serie zdjęć zrobione jedno po drugim — wybierz najlepsze">Podobne / serie</button>
+        </div>
+        <div class="note" id="dupNote"></div>
+        <div class="spacer"></div>
+        <div class="count" id="dupSummary"></div>
+      </div>
+      <div class="toolbar dup-bar" id="dupBar">
+        <button id="dupAuto" title="W każdej grupie zostaje plik z najkrótszą ścieżką (zwykle oryginał), pozostałe kopie zostaną zaznaczone">Zaznacz kopie (zostaw 1 w grupie)</button>
+        <button id="dupNone">Odznacz wszystko</button>
+        <div class="count" id="dupSelInfo"></div>
+        <div class="spacer"></div>
+        <button id="dupMove" class="primary" disabled>Przenieś zaznaczone do „duplicates”</button>
+        <button id="dupTrash" class="danger" disabled>Usuń zaznaczone (do Kosza)</button>
+      </div>
+      <div class="scroll" id="dupScroll"><div id="dupList"></div></div>
+    </div>
+  </section>
+
+  <!-- MAP -->
+  <section class="view" id="view-map" hidden>
+    <div class="content">
+      <div class="toolbar">
+        <label>Rok
+          <select id="mapYear"></select>
+        </label>
+        <span class="seg-label">Pokaż</span>
+        <div class="seg" id="mapKindSeg" role="group" aria-label="Pokaż na mapie" title="Które pliki pokazać na mapie (niezależnie od zakładki Zdjęcia). Kliknij kilka, aby pokazać je razem. Ctrl+klik: tylko ta jedna.">
+          <button data-kind="all">Wszystko</button>
+          <button data-kind="img">Zdjęcia</button>
+          <button data-kind="vid">Filmy</button>
+          <button data-kind="shot">Zrzuty</button>
+          <button data-kind="other">Inne</button>
+        </div>
+        <label class="check"><input type="checkbox" id="mapHeat" checked> Heatmapa</label>
+        <label class="check" title="Zdjęcia na mapie, grupowane; po przybliżeniu grupy się rozdzielają"><input type="checkbox" id="mapPoints" checked> Miniatury</label>
+        <label class="check" title="Panel z miniaturami zdjęć z widocznego obszaru mapy"><input type="checkbox" id="mapSideOn" checked> Panel obszaru</label>
+        <button id="mapArea">Pokaż zdjęcia z widocznego obszaru</button>
+        <div class="spacer"></div>
+        <div class="count" id="mapCount"></div>
+      </div>
+      <div class="mapbody">
+        <div class="mapwrap"><div id="map"></div><div class="empty overlay" id="mapEmpty" hidden></div></div>
+        <aside class="mapside" id="mapSide">
+          <div class="mapside-h" id="mapSideHead"></div>
+          <div class="mapside-grid" id="mapSideGrid"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- CALENDAR -->
+  <section class="view" id="view-cal" hidden>
+    <div class="content">
+      <div class="toolbar">
+        <div class="note">Liczba zdjęć i filmów w poszczególnych dniach (data z EXIF, a gdy jej brak — data pliku). Kliknij dzień, aby zobaczyć zdjęcia.</div>
+        <div class="spacer"></div>
+        <div class="legend" id="calLegend"></div>
+      </div>
+      <div class="scroll" id="calScroll">
+        <div class="cal-wrap">
+          <h3 class="sub">Kiedy robisz zdjęcia — dzień tygodnia × godzina <small>(tylko zdjęcia z datą EXIF)</small></h3>
+          <div id="hourGrid"></div>
+          <div id="calYears"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- LIGHTBOX -->
+<div class="lb" id="lb" hidden>
+  <div class="lb-stage">
+    <img id="lbImg" alt="">
+    <video id="lbVideo" controls hidden></video>
+    <!-- built-in VLC: the host lays its native video window over #lbVlcPic; the controls are ours -->
+    <div class="lb-vlc" id="lbVlc" hidden>
+      <div class="lb-vlc-pic" id="lbVlcPic"></div>
+      <div class="lb-vlc-bar">
+        <button id="vcPlay" title="Odtwórz / pauza (spacja)">⏸</button>
+        <span id="vcTime">0:00</span>
+        <input type="range" id="vcSeek" min="0" max="1000" value="0" title="Przewijanie">
+        <span id="vcLen">0:00</span>
+        <button id="vcMute" title="Wycisz">🔊</button>
+        <input type="range" id="vcVol" min="0" max="100" value="100" title="Głośność">
+      </div>
+    </div>
+    <div class="lb-err" id="lbErr" hidden></div>
+    <button class="lb-nav prev" id="lbPrev" title="Poprzednie (←)">‹</button>
+    <button class="lb-nav next" id="lbNext" title="Następne (→)">›</button>
+    <button class="lb-close" id="lbClose" title="Zamknij (Esc)">✕</button>
+    <div class="lb-pos" id="lbPos"></div>
+  </div>
+  <aside class="lb-info" id="lbInfo"></aside>
+</div>
+
+<div class="tip" id="tip" hidden></div>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle"></h3>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-acts" id="modalActs"></div>
+  </div>
+</div>
+
+<!-- folder browser: like the Windows folder picker, but it shows the photos inside each folder -->
+<div class="modal fb" id="fb" hidden>
+  <div class="fb-box" role="dialog" aria-modal="true" aria-labelledby="fbTitle">
+    <div class="fb-head">
+      <h3 id="fbTitle">Dodaj foldery</h3>
+      <button type="button" id="fbClose" class="fb-x" title="Zamknij (Esc)">✕</button>
+    </div>
+    <div class="fb-path">
+      <button type="button" id="fbUp" title="Folder wyżej (Backspace)">↑</button>
+      <div class="fb-crumbs" id="fbCrumbs"></div>
+    </div>
+    <div class="fb-body">
+      <div class="fb-dirs" id="fbDirs"></div>
+      <div class="fb-prev">
+        <div class="fb-info" id="fbInfo"></div>
+        <div class="fb-grid" id="fbGrid"></div>
+      </div>
+    </div>
+    <div class="fb-foot">
+      <div class="fb-sel" id="fbSel"></div>
+      <button type="button" id="fbSys" title="Systemowe okno wyboru folderów Windows">Okno Windows…</button>
+      <button type="button" id="fbAddHere">Dodaj ten folder</button>
+      <button type="button" id="fbAddSel" class="primary">Dodaj zaznaczone</button>
+    </div>
+  </div>
+</div>
+
+<!-- devices: automatic backup from phones, memory cards, cameras -->
+<div class="modal fb" id="dev" hidden>
+  <div class="fb-box dev-box" role="dialog" aria-modal="true" aria-labelledby="devTitle">
+    <div class="fb-head">
+      <h3 id="devTitle">Urządzenia i automatyczny backup</h3>
+      <button type="button" id="devClose" class="fb-x" title="Zamknij (Esc)">✕</button>
+    </div>
+    <div class="dev-intro">Po podłączeniu telefonu, karty pamięci, pendrive’a albo aparatu Fototeka może sama skopiować lub przenieść nowe zdjęcia i filmy do wybranego folderu. Pliki skopiowane wcześniej są pomijane.</div>
+    <div class="dev-remind" id="devRemind"></div>
+    <div class="dev-list" id="devList"></div>
+  </div>
+</div>
+
+<!-- settings: rarely changed things, in a panel from the right (library.js, photos.js, settings in main.js) -->
+<div class="set-back" id="setBack" hidden></div>
+<aside class="set" id="setPanel" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="set-head">
+    <h3 id="setTitle">Ustawienia</h3>
+    <button type="button" id="setClose" class="fb-x" title="Zamknij (Esc)">✕</button>
+  </div>
+  <div class="set-body">
+    <!-- support: first thing in Settings, so it can be found (as in the Kindtools apps) -->
+    <div class="set-card support">
+      <span class="set-heart">♥</span>
+      <span class="set-support-text">Fototeka jest darmowa. Jeśli pomaga Ci ogarnąć zdjęcia, możesz postawić mi kawę. To pomaga rozwijać aplikację.</span>
+      <button type="button" id="supportBtn" title="ko-fi.com/kindtools">Wesprzyj na Ko-fi</button>
+    </div>
+
+    <h4 id="setFolders">Foldery ze zdjęciami <small>(razem z podfolderami)</small></h4>
+    <div class="set-card">
+      <div id="rootList"></div>
+      <div class="pop-acts">
+        <button type="button" id="pickBtn" class="primary">+ Dodaj foldery…</button>
+      </div>
+      <form id="folderForm" class="pop-path">
+        <input id="folderInput" type="text" placeholder="…albo wklej ścieżkę, np. D:\Zdjęcia" spellcheck="false">
+        <button type="submit">Dodaj</button>
+      </form>
+    </div>
+
+    <h4>Wygląd i filmy</h4>
+    <div class="set-card">
+      <label class="set-row">
+        <span><b>Zachowuj proporcje zdjęć</b><small>Pionowe i poziome prostokąty. Wyłączone: siatka kwadratów (brzegi zdjęć są przycięte).</small></span>
+        <input type="checkbox" class="switch" id="shapeSw">
+      </label>
+      <label class="set-row">
+        <span><b>Filmy</b><small>Co się dzieje po kliknięciu filmu.</small></span>
+        <select id="playerSel">
+          <option value="app">w aplikacji</option>
+          <option value="vlc">w VLC</option>
+          <option value="default">w domyślnym programie</option>
+        </select>
+      </label>
+    </div>
+
+    <h4>Język</h4>
+    <div class="set-card">
+      <label class="set-row">
+        <span><b>Język</b><small>Zmienia się od razu.</small></span>
+        <select id="langSel"></select>
+      </label>
+    </div>
+
+    <h4>Wyszukiwanie AI</h4>
+    <div class="set-card">
+      <div class="set-row">
+        <span><b>Model AI</b><small id="aiModelText"></small></span>
+        <button type="button" id="aiModelGet" class="primary" hidden></button>
+        <button type="button" id="aiModelStop" hidden>Przerwij</button>
+        <button type="button" id="aiModelDel" hidden>Usuń model</button>
+      </div>
+    </div>
+
+    <!-- exe build only (the Store updates its own build): shown when /api/update says so -->
+    <div id="setUpdates" hidden>
+      <h4>Aktualizacje</h4>
+      <div class="set-card">
+        <label class="set-row">
+          <span><b>Automatycznie sprawdzaj aktualizacje</b><small>Raz dziennie Fototeka pyta GitHub, czy jest nowsza wersja. Nie wysyła żadnych danych o Tobie ani o Twoich zdjęciach.</small></span>
+          <input type="checkbox" class="switch" id="updAuto">
+        </label>
+        <div class="set-row">
+          <span><b id="updStatus"></b><small id="updErr" hidden></small></span>
+        </div>
+        <div class="pop-acts upd-acts">
+          <button type="button" id="updInstall" class="primary" hidden>Zainstaluj i uruchom ponownie</button>
+          <button type="button" id="updCheck">Sprawdź aktualizacje</button>
+          <button type="button" id="updSkip" hidden>Pomiń tę wersję</button>
+          <button type="button" id="updPage" hidden>Otwórz stronę wydania</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-ver" id="setVer"></div>
+  </div>
+</aside>
+
+<div class="toast" id="toast" hidden><span id="toastText"></span><button type="button" id="toastAct" hidden></button></div>
+
+<div class="ctx" id="ctx" role="menu" hidden></div>
+
+<script src="i18n.js"></script>
+<script src="leaflet.js"></script>
+<script src="leaflet-heat.js"></script>
+<!-- classic scripts sharing one global scope; order matters (core first, main last) -->
+<script src="core.js"></script>
+<script src="library.js"></script>
+<script src="folders.js"></script>
+<script src="devices.js"></script>
+<script src="grid.js"></script>
+<script src="photos.js"></script>
+<script src="calnav.js"></script>
+<script src="ctxmenu.js"></script>
+<script src="albums.js"></script>
+<script src="smart.js"></script>
+<script src="dups.js"></script>
+<script src="map.js"></script>
+<script src="calendar.js"></script>
+<script src="lightbox.js"></script>
+<script src="settings.js"></script>
+<script src="frame.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

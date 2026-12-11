@@ -1,0 +1,6 @@
+{
+  "_comment": "The Store identity of the official build is filled in only in the maintainers' copy. Values from Partner Center -> Product management -> Product identity.",
+  "IdentityName": "PLACEHOLDER.KindtoolsFototeka",
+  "Publisher": "CN=PLACEHOLDER",
+  "PublisherDisplayName": "Kindtools"
+}

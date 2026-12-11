@@ -1,0 +1,60 @@
+using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace Fototeka;
+
+/// <summary>
+/// Diagnostics for "the page stopped updating": every request in progress is tracked, and one still running after
+/// 20 s is written to fototeka.log (once) with its path — a hung request that blocks the browser's few connections
+/// then shows up by name. Errors from the page itself (script errors, failed requests) are logged here too.
+/// Long-by-nature requests (folder pickers waiting for the user, video streaming) are not reported.
+/// </summary>
+public static class RequestWatch
+{
+    sealed class Entry { public required string What; public DateTime Start; public bool Logged; }
+
+    static readonly ConcurrentDictionary<long, Entry> Active = new();
+    static long _next;
+    static Timer? _timer;
+    public sealed record ClientLog(string? Message);
+
+    public static void Use(WebApplication app)
+    {
+        _timer ??= new Timer(_ => Check(), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+        app.Use(async (ctx, next) =>
+        {
+            var path = ctx.Request.Path.Value ?? "";
+            if (path.StartsWith("/api/pick") || path.StartsWith("/api/view") || path.StartsWith("/api/motion")) { await next(); return; }
+            var id = Interlocked.Increment(ref _next);
+            Active[id] = new Entry { What = $"{ctx.Request.Method} {path}{ctx.Request.QueryString} (host {ctx.Request.Host.Host})", Start = DateTime.UtcNow };
+            try { await next(); }
+            finally
+            {
+                if (Active.TryRemove(id, out var e) && e.Logged)
+                    FileOps.Log($"zapytanie zakończone po {(DateTime.UtcNow - e.Start).TotalSeconds:0} s: {e.What}");
+            }
+        });
+    }
+
+    static void Check()
+    {
+        foreach (var e in Active.Values)
+            if (!e.Logged && DateTime.UtcNow - e.Start > TimeSpan.FromSeconds(20))
+            {
+                e.Logged = true;
+                FileOps.Log($"zapytanie trwa ponad 20 s: {e.What} (w toku: {Active.Count})");
+            }
+    }
+
+    public static void Map(IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/clientlog", (ClientLog req) =>
+        {
+            var m = req.Message ?? "";
+            FileOps.Log("strona: " + (m.Length > 600 ? m[..600] : m));
+            return Results.Json(new { ok = true });
+        });
+    }
+}

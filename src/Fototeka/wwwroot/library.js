@@ -1,0 +1,238 @@
+'use strict';
+// Library folders, scanning progress and the view tabs.
+
+// ---------------------------------------------------------------- folders + scanning
+const folderInput = $('#folderInput');
+const filtersPop = $('#filtersPop');
+
+// popovers (Filtry, ✦ Albumy): opening one closes the others
+function closePops(keep) {
+  for (const pop of [filtersPop, $('#smartPop')]) if (pop !== keep) pop.hidden = true;
+}
+$('#filtersBtn').addEventListener('click', (e) => { e.stopPropagation(); closePops(filtersPop); filtersPop.hidden = !filtersPop.hidden; });
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.pop-anchor')) filtersPop.hidden = true;
+});
+
+// The folder list is in Settings (settings.js).
+function renderRoots() {
+  const roots = S.roots;
+  $('#rootList').innerHTML = roots.length
+    ? roots.map((r, i) => `<div class="root${S.missing.includes(r) ? ' missing' : ''}"><span>${esc(r)}</span><button data-rm="${i}" title="${esc(t('Usuń z listy (pliki nie są usuwane)'))}">✕</button></div>`).join('')
+    : `<div class="root-empty">${esc(t('Nie wybrano jeszcze żadnego folderu.'))}</div>`;
+}
+
+// Removing a folder takes one click, so it can be taken back from the message at the bottom.
+$('#rootList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-rm]');
+  if (!b) return;
+  const i = +b.dataset.rm, gone = S.roots[i];
+  if (!await setRoots(S.roots.filter((_, k) => k !== i))) return;
+  toast(t('Usunięto z listy: {0}', gone), {
+    label: t('Cofnij'),
+    run: () => { if (!S.roots.includes(gone)) setRoots([...S.roots.slice(0, i), gone, ...S.roots.slice(i)]); },
+  });
+});
+
+$('#pickBtn').addEventListener('click', () => { closeSettings(); openFolderBrowser(); });
+
+
+// ---------------------------------------------------------------- tabs
+$('#tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-view]');
+  if (b) setView(b.dataset.view);
+});
+
+function setView(v) {
+  S.view = v;
+  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.view === v);
+  for (const sec of document.querySelectorAll('.view')) sec.hidden = sec.id !== 'view-' + v;
+  renderCurrent();
+}
+
+function renderCurrent() {
+  const v = S.view;
+  if (!S.dirty[v]) { if (v === 'map' && map) map.invalidateSize(); return; }
+  S.dirty[v] = false;
+  if (v === 'photos') renderPhotos();
+  else if (v === 'dups') renderDups();
+  else if (v === 'map') renderMap();
+  else if (v === 'cal') renderCal();
+}
+
+// ---------------------------------------------------------------- library: folders, scanning, loading
+$('#folderForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const p = folderInput.value.trim().replace(/^"|"$/g, '');
+  if (!p) return;
+  if (await setRoots([...S.roots, p])) folderInput.value = '';
+});
+
+$('#scanBtn').addEventListener('click', async () => {
+  try { await post('/api/scan'); } catch (err) { showError(err); }
+  poll(); // always: the bar must follow the server even if the request above failed
+});
+
+// On start-up: folders saved earlier that no longer exist (moved, deleted, drive unplugged).
+async function askMissing(missing) {
+  const n = missing.length;
+  const v = await dialog({
+    title: n === 1 ? t('Nie znaleziono folderu') : t('Nie znaleziono {0} folderów', n),
+    body: `<p>${esc(n === 1 ? t('Ten folder dodany wcześniej nie istnieje:') : t('Te foldery dodane wcześniej nie istnieją:'))}</p>
+      <ul>${missing.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+      <p class="muted">${esc(t('Mógł zostać przeniesiony lub usunięty albo dysk (np. pendrive, dysk zewnętrzny, sieciowy) jest odłączony. Usunięcie z listy nie usuwa żadnych plików.'))}</p>`,
+    buttons: [
+      { label: t('Zostaw na liście'), value: false },
+      { label: n === 1 ? t('Usuń z listy') : t('Usuń je z listy'), value: true, primary: true },
+    ],
+  });
+  if (v) await setRoots(S.roots.filter((r) => !missing.includes(r)));
+}
+
+async function setRoots(roots) {
+  const seen = new Set();
+  roots = roots.filter((r) => { const k = r.toLowerCase().replace(/[\\/]+$/, ''); if (seen.has(k)) return false; seen.add(k); return true; });
+  try {
+    await post('/api/roots', { roots });
+    S.roots = roots;
+    renderRoots();
+    poll();
+    return true;
+  } catch (err) { showError(err); return false; }
+}
+
+// Scan progress. Robust on purpose: a state request that does not answer within 5 s is dropped and asked again,
+// and any error below still schedules the next check while a scan is shown — the bar can never freeze for good.
+// Only one chain of checks exists: poll() during a running check asks for one more check after it.
+let pollTimer = 0, pollFails = 0, pollBusy = false, pollAgain = false;
+// "Dodaj do Fototeki" in Explorer's folder menu: the host calls this after adding the folders (Program.AddFromMenu)
+window.fotoFoldersAdded = ({ added, already }) => {
+  const names = (list) => list.map((p) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p).join(', ');
+  toast(added.length ? t('Dodano do Fototeki: {0}', names(added)) : t('Ten folder już jest w Fototece: {0}', names(already)));
+  poll();
+};
+
+// The Odśwież button shows the scan ("⟳ Szukam… 42%"), at one width all the time, so nothing next to it moves.
+const scanBtn = $('#scanBtn'), scanIdle = { text: scanBtn.textContent, title: scanBtn.title };
+const scanBusyText = (pct) => '⟳ ' + (pct == null ? t('Szukam…') : t('Szukam… {0}%', pct));
+(() => {
+  let w = 0;
+  for (const text of [scanIdle.text, scanBusyText(null), scanBusyText(100)]) { scanBtn.textContent = text; w = Math.max(w, scanBtn.offsetWidth); }
+  scanBtn.textContent = scanIdle.text;
+  if (w) scanBtn.style.minWidth = w + 'px';
+})();
+function scanBtnBusy(pct, title) {
+  const busy = pct !== false;
+  scanBtn.disabled = busy;
+  scanBtn.textContent = busy ? scanBusyText(pct) : scanIdle.text;
+  scanBtn.title = busy ? title : scanIdle.title;
+}
+
+async function poll() {
+  clearTimeout(pollTimer);
+  if (pollBusy) { pollAgain = true; return; }
+  pollBusy = true;
+  try { await pollOnce(); pollFails = 0; }
+  catch (err) {
+    if (++pollFails === 3) clientLog('stan skanowania: ' + (err && err.message || err));
+    pollTimer = setTimeout(poll, 1000);
+  } finally { pollBusy = false; }
+  if (pollAgain) { pollAgain = false; poll(); }
+}
+async function pollOnce() {
+  let st;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 5000);
+  try { st = await api('/api/state', { signal: ctl.signal }); } finally { clearTimeout(timer); }
+  const missing = st.missing || [];
+  if (JSON.stringify(st.roots) !== JSON.stringify(S.roots) || JSON.stringify(missing) !== JSON.stringify(S.missing)) {
+    S.roots = st.roots || [];
+    S.missing = missing;
+    renderRoots();
+  }
+  if (missing.length && !S.missingAsked) { S.missingAsked = true; askMissing(missing); }
+  if (!S.roots.length && !st.scanning && S.firstPoll) openSettings(true); // first run: show where to add folders
+  S.firstPoll = false;
+  const prog = $('#progress');
+  if (st.scanning) {
+    prog.hidden = false;
+    const pct = st.total ? (100 * st.done / st.total) : 0;
+    $('#progressFill').style.width = pct + '%';
+    scanBtnBusy(st.total ? Math.floor(pct) : null, st.total
+      ? t('Skanowanie: {0} / {1} plików', nf.format(st.done), nf.format(st.total))
+      : t('Szukanie zdjęć…'));
+    pollTimer = setTimeout(poll, 400);
+    return;
+  }
+  prog.hidden = true;
+  scanBtnBusy(false);
+  const changed = st.scan !== S.scanGen || st.gen !== S.gen; // scan: a rescan finished (also after local removals)
+  if (st.error && changed) showError(t('Problem przy skanowaniu: {0}', st.error));
+  if (changed) await loadPhotos();
+  else if (!S.photos.length) renderCurrent();
+}
+
+async function loadPhotos() {
+  const data = await api('/api/photos');
+  S.gen = S.loadGen = data.gen;
+  S.scanGen = data.scan;
+  S.roots = data.roots || [];
+  renderRoots();
+  S.photos = data.photos.map((p) => Object.assign(p, {
+    y: +p.t.slice(0, 4),
+    m: +p.t.slice(5, 7),
+    day: p.t.slice(0, 10),
+    _s: norm(p.n + ' ' + p.d), // search text, once per load (not for every photo on every key press)
+  }));
+  S.byId = new Map(S.photos.map((p) => [p.id, p]));
+  // S.filter (map area) and S.period stay: a rescan or a finished device backup must not change what is shown
+  // ids are stable across rescans (same file = same id): keep the selection and an open preview
+  for (const id of [...S.sel]) if (!S.byId.has(id)) S.sel.delete(id);
+  for (const id of [...dupSel]) if (!S.byId.has(id)) dupSel.delete(id);
+  if (!lb.hidden) {
+    const cur = LB.list[LB.i];
+    LB.list = LB.list.map((p) => S.byId.get(p.id)).filter(Boolean);
+    const i = cur ? LB.list.findIndex((p) => p.id === cur.id) : -1;
+    if (!LB.list.length) closeLightbox();
+    else if (i < 0) { LB.i = Math.min(LB.i, LB.list.length - 1); showLb(); }
+    else { LB.i = i; renderLbInfo(); }
+  }
+  updateSelBar();
+  S.hash = null;
+  S.similar = null; // recomputed for the new item set when the tab asks for it
+  // AI search: the results on screen stay (scroll position, "Pokaż więcej", selection) while they are asked for
+  // again in the background — new photos may match. Results of another text are simply asked for again later.
+  if (aiActive() && S.aiQ === S.qRaw) aiFetch(S.qRaw);
+  else S.aiQ = null;
+  fillCameraFilter();
+  computeDups();
+  markDirty();
+}
+
+function markDirty() {
+  S.dirty = allDirty();
+  renderCurrent();
+}
+
+/** Items removed on the server (deleted / moved away): drop them locally without a reload. */
+function removeLocal(ids, gen) {
+  if (gen) S.gen = gen;
+  const set = new Set(ids || []);
+  if (!set.size) return;
+  S.photos = S.photos.filter((p) => !set.has(p.id));
+  for (const id of set) { S.byId.delete(id); S.sel.delete(id); dupSel.delete(id); }
+  if (!lb.hidden) {
+    const cur = LB.list[LB.i];
+    LB.list = LB.list.filter((p) => !set.has(p.id));
+    if (!LB.list.length) closeLightbox();
+    else {
+      LB.i = cur && !set.has(cur.id) ? LB.list.indexOf(cur) : Math.min(LB.i, LB.list.length - 1);
+      showLb();
+    }
+  }
+  computeDups();
+  updateSelBar();
+  // while the preview is open (deleting one by one) only mark the views; closing the preview re-renders
+  if (!lb.hidden) S.dirty = allDirty();
+  else markDirty();
+}

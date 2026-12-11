@@ -1,0 +1,10 @@
+<!-- Not part of the app: only restores the Windows SDK build tools (makeappx.exe) from NuGet for build-msix.ps1. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" GeneratePathProperty="true" ExcludeAssets="all" />
+  </ItemGroup>
+</Project>

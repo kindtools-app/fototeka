@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/Fototeka/Fototeka.csproj" />
+  <Project Path="src/Fototeka.Vlc/Fototeka.Vlc.csproj" />
+  <Project Path="tests/Fototeka.Tests/Fototeka.Tests.csproj" />
+</Solution>

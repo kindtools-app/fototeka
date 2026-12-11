@@ -1,0 +1,189 @@
+namespace Fototeka.Tests;
+
+public class RotateTests
+{
+    [Theory]
+    [InlineData(1, 6)]
+    [InlineData(6, 3)]
+    [InlineData(3, 8)]
+    [InlineData(8, 1)]
+    [InlineData(2, 7)]
+    [InlineData(0, 6)] // missing / invalid tag behaves like 1
+    public void Compose_clockwise(int from, int expected) => Assert.Equal(expected, Rotate.Compose(from, true));
+
+    [Fact]
+    public void Compose_four_turns_and_inverse_return_to_start()
+    {
+        for (int o = 1; o <= 8; o++)
+        {
+            int x = o;
+            for (int i = 0; i < 4; i++) x = Rotate.Compose(x, true);
+            Assert.Equal(o, x);
+            Assert.Equal(o, Rotate.Compose(Rotate.Compose(o, true), false));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Jpeg_with_orientation_tag_is_rotated_losslessly(bool bigEndian)
+    {
+        using var dir = new TempDir();
+        var f = TestFiles.WithOrientationTag(TestFiles.Jpeg(Path.Combine(dir.Path, "a.jpg"), 64, 32), 1, bigEndian);
+        var before = File.ReadAllBytes(f);
+
+        Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, 1, clockwise: true, allowReencode: false));
+
+        var after = File.ReadAllBytes(f);
+        Assert.Equal(before.Length, after.Length);
+        Assert.Equal(1, before.Zip(after).Count(t => t.First != t.Second)); // only the orientation value changed
+        var m = Library.ReadMeta(f, after.Length, 0);
+        Assert.Equal(6, m.Or);
+        Assert.Equal((32, 64), (m.W, m.H)); // reported as displayed
+    }
+
+    [Fact]
+    public void Jpeg_without_tag_needs_reencode_and_rotates_when_forced()
+    {
+        using var dir = new TempDir();
+        var f = TestFiles.Jpeg(Path.Combine(dir.Path, "b.jpg"), 64, 32, taken: new DateTime(2021, 5, 6, 7, 8, 9));
+        Assert.Equal(Rotate.Result.NeedsReencode, Rotate.Apply(f, 1, true, false));
+        Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, 1, true, true));
+        var m = Library.ReadMeta(f, new FileInfo(f).Length, 0);
+        Assert.Equal((32, 64), (m.W, m.H));
+        Assert.Equal("2021-05-06T07:08:09", m.Taken); // metadata kept
+    }
+
+    [Fact]
+    public void Unsupported_format_is_reported()
+    {
+        using var dir = new TempDir();
+        var f = Path.Combine(dir.Path, "x.heic");
+        File.WriteAllBytes(f, new byte[10]);
+        Assert.Equal(Rotate.Result.Unsupported, Rotate.Apply(f, 1, true, true));
+    }
+}
+
+public class MotionTests
+{
+    [Fact]
+    public void Finds_mp4_appended_to_jpeg_and_ignores_trailer()
+    {
+        var jpg = new byte[5000];
+        jpg[0] = 0xFF; jpg[1] = 0xD8;
+        var mp4 = TestFiles.Mp4();
+        var trailer = "MotionPhoto_Data\0\0\0\0SEFT"u8.ToArray();
+        byte[] file = [.. jpg, .. "MotionPhoto_Data"u8.ToArray(), .. mp4, .. trailer];
+
+        var r = Motion.FindMp4(file);
+
+        Assert.NotNull(r);
+        Assert.Equal(jpg.Length + 16, r!.Value.Off);
+        Assert.Equal(mp4.Length, r.Value.Len);
+    }
+
+    [Fact]
+    public void Plain_jpeg_has_no_motion()
+    {
+        using var dir = new TempDir();
+        var f = TestFiles.Jpeg(Path.Combine(dir.Path, "p.jpg"), 400, 300);
+        Assert.False(Motion.LooksLikeMotionPhoto(f));
+        Assert.Null(Motion.FindMp4(File.ReadAllBytes(f)));
+    }
+
+    [Fact]
+    public void Samsung_trailer_is_detected_and_clip_extracted()
+    {
+        using var dir = new TempDir();
+        var jpg = File.ReadAllBytes(TestFiles.Jpeg(Path.Combine(dir.Path, "src.jpg"), 400, 300));
+        var mp4 = TestFiles.Mp4();
+        var pad = new byte[70_000]; // motion photos are always bigger than 64 KB
+        var f = Path.Combine(dir.Path, "20240101_120000.jpg");
+        File.WriteAllBytes(f, [.. jpg, .. pad, .. "MotionPhoto_Data"u8.ToArray(), .. mp4, .. "MotionPhoto_Data....SEFT"u8.ToArray()]);
+
+        Assert.True(Motion.LooksLikeMotionPhoto(f));
+        var clip = Motion.Extract(f, dir.Sub("cache"), "key");
+        Assert.NotNull(clip);
+        Assert.Equal(mp4, File.ReadAllBytes(clip!));
+    }
+}
+
+public class VideoMetaTests
+{
+    [Theory]
+    [InlineData("+52.2297+021.0122/", 52.2297, 21.0122)]
+    [InlineData("-33.8688+151.2093+012.000/", -33.8688, 151.2093)]
+    public void Android_xyz_location_is_read(string iso, double lat, double lon)
+    {
+        using var dir = new TempDir();
+        var f = Path.Combine(dir.Path, "VID.mp4");
+        File.WriteAllBytes(f, TestFiles.Mp4(iso));
+        Assert.Equal((lat, lon), Library.Mp4Location(f));
+    }
+
+    [Fact]
+    public void Mp4_without_location_returns_null()
+    {
+        using var dir = new TempDir();
+        var f = Path.Combine(dir.Path, "VID.mp4");
+        File.WriteAllBytes(f, TestFiles.Mp4());
+        Assert.Null(Library.Mp4Location(f));
+    }
+
+    [Fact]
+    public void Mpeg_ts_is_told_apart_from_typescript()
+    {
+        using var dir = new TempDir();
+        var ts = new byte[188 * 3];
+        ts[0] = ts[188] = ts[376] = 0x47;
+        File.WriteAllBytes(Path.Combine(dir.Path, "clip.ts"), ts);
+        File.WriteAllText(Path.Combine(dir.Path, "code.ts"), "export const x = 1;\n".PadRight(600, ' '));
+        Assert.True(Library.IsMpegTs(Path.Combine(dir.Path, "clip.ts")));
+        Assert.False(Library.IsMpegTs(Path.Combine(dir.Path, "code.ts")));
+    }
+}
+
+public class FileOpsTests
+{
+    [Fact]
+    public void UniqueName_appends_counter()
+    {
+        using var dir = new TempDir();
+        var a = Path.Combine(dir.Path, "IMG.jpg");
+        Assert.Equal(a, FileOps.UniqueName(a));
+        File.WriteAllText(a, "x");
+        Assert.Equal(Path.Combine(dir.Path, "IMG (2).jpg"), FileOps.UniqueName(a));
+        File.WriteAllText(Path.Combine(dir.Path, "IMG (2).jpg"), "x");
+        Assert.Equal(Path.Combine(dir.Path, "IMG (3).jpg"), FileOps.UniqueName(a));
+    }
+
+    [Fact]
+    public void MoveToDuplicates_keeps_relative_folder_and_never_overwrites()
+    {
+        using var dir = new TempDir();
+        var f1 = Path.Combine(dir.Sub("backup", "2020"), "IMG.jpg");
+        File.WriteAllText(f1, "1");
+        var d1 = FileOps.MoveToDuplicates(f1, dir.Path);
+        Assert.Equal(Path.Combine(dir.Path, "duplicates", "backup", "2020", "IMG.jpg"), d1);
+
+        var f2 = Path.Combine(dir.Path, "backup", "2020", "IMG.jpg");
+        File.WriteAllText(f2, "2");
+        var d2 = FileOps.MoveToDuplicates(f2, dir.Path);
+        Assert.EndsWith("IMG (2).jpg", d2);
+        Assert.Equal("1", File.ReadAllText(d1));
+    }
+
+    [Theory]
+    [InlineData(".jpg", "image/jpeg")]
+    [InlineData(".JS", "text/javascript; charset=utf-8")]
+    [InlineData(".xyz", "application/octet-stream")]
+    public void File_mime(string ext, string mime) => Assert.Equal(mime, Mime.ForFile(ext));
+
+    [Theory]
+    [InlineData(".mp4", "video/mp4")]
+    [InlineData(".MOV", "video/mp4")]
+    [InlineData(".3gp", "video/3gpp")]
+    [InlineData(".3g2", "video/3gpp2")]
+    [InlineData(".ts", "video/mp2t")]
+    public void Video_mime(string ext, string mime) => Assert.Equal(mime, Mime.ForVideo(ext));
+}

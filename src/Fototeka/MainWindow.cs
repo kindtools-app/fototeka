@@ -1,0 +1,322 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Shell;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+namespace Fototeka;
+
+/// <summary>
+/// Borderless window: the Windows title bar is removed and the page header acts as the title bar.
+/// The page asks the host (chrome.webview.postMessage) to drag, resize, minimize, maximize or close the window;
+/// the host sends the window state back so the page can switch the maximize/restore icon.
+/// </summary>
+public sealed class MainWindow : Window
+{
+    WebView2 _web = NewWebView(); // replaced by a new one when the WebView2 browser process dies
+    readonly Grid _layers = new();
+    readonly Border _root = new();
+    readonly string _url;
+    CoreWebView2Environment? _env;
+    readonly List<DateTime> _restarts = [];
+    readonly EmbeddedPlayer _player;
+
+    /// <param name="videoPath">library id → path of a video (for the built-in VLC player), null if not a video</param>
+    readonly Func<int, string?> _filePath;
+
+    /// <param name="filePath">library id → file path (dragging tiles out of the window gives Windows the files)</param>
+    public MainWindow(string url, Func<int, string?>? videoPath = null, Func<int, string?>? filePath = null)
+    {
+        _filePath = filePath ?? (_ => null);
+        _url = url;
+        Title = "Fototeka";
+        Icon = AppIcon.Get();
+        Width = 1400;
+        Height = 900;
+        MinWidth = 900;
+        MinHeight = 520;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1c, 0x1c, 0x1c));
+        _player = new EmbeddedPlayer(videoPath ?? (_ => null), js =>
+        {
+            try { _ = _web.CoreWebView2?.ExecuteScriptAsync(js); }
+            catch (Exception ex) { FileOps.Log($"WebView2: odtwarzacz: {ex.Message}"); } // WebView2 just crashed
+        });
+        _player.Clicked += () => _web.Focus(); // keys (arrows, Esc) must keep going to the page
+        _layers.Children.Add(_web);
+        _layers.Children.Add(_player.View); // native video window above the page, at the rectangle the page reports
+        _root.Child = _layers;
+        Closed += (_, _) => _player.Dispose();
+        Content = _root;
+
+        // Client area covers the whole window (no caption). The standard window style stays, so Aero Snap,
+        // Win+arrows, the minimize/maximize animations and the drop shadow keep working.
+        WindowChrome.SetWindowChrome(this, new WindowChrome
+        {
+            CaptionHeight = 0,
+            ResizeBorderThickness = new Thickness(0), // the page reports its edges (WebView2 covers the whole window)
+            GlassFrameThickness = new Thickness(0, 0, 0, 1),
+            CornerRadius = new CornerRadius(0),
+            UseAeroCaptionButtons = false,
+        });
+        StateChanged += (_, _) => { FitMaximized(); SendState(); };
+        SizeChanged += (_, _) => FitMaximized();
+
+        Loaded += async (_, _) =>
+        {
+            try { await InitWeb(); }
+            catch (Exception ex)
+            {
+                // Without WebView2 there is no header to drag: give the window its normal title bar back.
+                WindowChrome.SetWindowChrome(this, null);
+                MessageBox.Show(this,
+                    T("Nie udało się uruchomić WebView2 ({0}).", ex.Message) + "\n" + T("Aplikacja otworzy się w domyślnej przeglądarce; zamknij to okno, aby ją wyłączyć."),
+                    "Fototeka", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Process.Start(new ProcessStartInfo(_url) { UseShellExecute = true });
+            }
+        };
+    }
+
+    static WebView2 NewWebView() => new() { DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x1c, 0x1c, 0x1c) };
+
+    /// <summary>Starts WebView2 in the current control and opens our page (throws when WebView2 cannot start).</summary>
+    async Task InitWeb()
+    {
+        _env ??= await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.DataDir, "WebView2"));
+        await _web.EnsureCoreWebView2Async(_env);
+        var core = _web.CoreWebView2;
+        var s = core.Settings;
+        s.IsStatusBarEnabled = false;
+        s.AreDefaultContextMenusEnabled = false;
+        s.IsZoomControlEnabled = false;
+        // F12 only on test profiles (the smoke test drives the page through its debugging port)
+        s.AreDevToolsEnabled = Environment.GetEnvironmentVariable("FOTOTEKA_DATA") != null;
+        // the window shows our own page only: any other address (a link, a redirect) is not opened in it
+        var own = new Uri(_url).GetLeftPart(UriPartial.Authority);
+        bool Own(string? u) => u != null && (u == own || u.StartsWith(own + "/", StringComparison.OrdinalIgnoreCase));
+        core.NavigationStarting += (_, e) => { if (!Own(e.Uri)) e.Cancel = true; };
+        core.FrameNavigationStarting += (_, e) => { if (!Own(e.Uri) && e.Uri != "about:blank") e.Cancel = true; };
+        // External links (map attribution etc.) open in the default browser.
+        core.NewWindowRequested += (_, e) =>
+        {
+            e.Handled = true;
+            // only web links (map attribution etc.): never hand other schemes / file paths to the shell
+            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var link) && (link.Scheme == Uri.UriSchemeHttps || link.Scheme == Uri.UriSchemeHttp))
+                Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true });
+        };
+        core.DocumentTitleChanged += (_, _) => Title = core.DocumentTitle;
+        // window commands only from our own page
+        core.WebMessageReceived += (_, e) => { if (Own(e.Source)) OnPageMessage(e.TryGetWebMessageAsString()); };
+        core.NavigationCompleted += (_, _) => { SendState(); RunPending(); };
+        core.ProcessFailed += OnProcessFailed;
+        _web.Source = new Uri(_url);
+    }
+
+    // ------------------------------------------------------------------ WebView2 process crashes
+
+    /// <summary>
+    /// A WebView2 process died (e.g. Windows ran out of memory): without this the window kept showing the last picture
+    /// and reacted to nothing. The page's process → reload the page; the browser process → a new WebView2 control.
+    /// </summary>
+    void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        var kind = e.ProcessFailedKind;
+        FileOps.Log($"WebView2: proces przestał działać: {kind}, powód {e.Reason}, kod {e.ExitCode}");
+        var step = Recovery(kind);
+        if (step == RecoveryStep.None) return;
+        // several times in a short while will not get better: stop trying (the window can still be closed)
+        var now = DateTime.UtcNow;
+        _restarts.RemoveAll(t => now - t > TimeSpan.FromMinutes(2));
+        if (_restarts.Count >= 3) { FileOps.Log("WebView2: 3 awarie w 2 minuty — bez kolejnej próby"); return; }
+        _restarts.Add(now);
+        // after the event handler returns (WebView2 must not be torn down inside its own event)
+        Dispatcher.BeginInvoke(async () =>
+        {
+            try
+            {
+                if (step == RecoveryStep.Reload) { _web.Reload(); FileOps.Log("WebView2: strona wczytana ponownie"); return; }
+                await RecreateWeb();
+                FileOps.Log("WebView2: uruchomiony ponownie");
+            }
+            catch (Exception ex) { FileOps.Log($"WebView2: ponowne uruchomienie nie powiodło się: {ex}"); }
+        });
+    }
+
+    public enum RecoveryStep { None, Reload, Recreate }
+
+    /// <summary>What to do after a WebView2 process failure (GPU and helper processes are restarted by WebView2 itself).</summary>
+    public static RecoveryStep Recovery(CoreWebView2ProcessFailedKind kind) => kind switch
+    {
+        CoreWebView2ProcessFailedKind.BrowserProcessExited => RecoveryStep.Recreate,
+        CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive => RecoveryStep.Reload,
+        _ => RecoveryStep.None,
+    };
+
+    async Task RecreateWeb()
+    {
+        var old = _web;
+        _web = NewWebView();
+        _layers.Children.Remove(old);
+        _layers.Children.Insert(0, _web); // under the video window, as at the start
+        try { old.Dispose(); } catch (Exception ex) { FileOps.Log($"WebView2: zamykanie starego: {ex.Message}"); }
+        try { await InitWeb(); }
+        catch (Exception ex)
+        {
+            // the old environment may be unusable too: one more try with a fresh one
+            FileOps.Log($"WebView2: pierwsza próba nieudana ({ex.Message}), nowe środowisko");
+            _env = null;
+            await InitWeb();
+        }
+    }
+
+    // ------------------------------------------------------------------ folders from Explorer's menu
+
+    string? _pendingScript;
+
+    /// <summary>A script for the page once it has loaded (the toast about a folder added at start).</summary>
+    public void ShowWhenLoaded(string script) => _pendingScript = script;
+
+    void RunPending()
+    {
+        if (_pendingScript is not { } js || _web.CoreWebView2 == null) return;
+        _pendingScript = null;
+        try { _ = _web.CoreWebView2.ExecuteScriptAsync(js); } catch (Exception ex) { FileOps.Log($"WebView2: {ex.Message}"); }
+    }
+
+    /// <summary>Runs a script in the page now, from any thread (the update notice).</summary>
+    public void RunScript(string script) => Dispatcher.BeginInvoke(() =>
+    {
+        if (_web.CoreWebView2 == null) return;
+        try { _ = _web.CoreWebView2.ExecuteScriptAsync(script); } catch (Exception ex) { FileOps.Log($"WebView2: {ex.Message}"); }
+    });
+
+    /// <summary>A folder came from Explorer's menu while Fototeka runs: the window comes to the front and the page says so.</summary>
+    public void BringToFront(string script)
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Show();
+        Activate();
+        Topmost = true; Topmost = false; // to the front also when Windows would only flash the taskbar button
+        _web.Focus();
+        _pendingScript = script;
+        RunPending();
+    }
+
+    // ------------------------------------------------------------------ window commands from the page
+
+    const int WM_NCLBUTTONDOWN = 0xA1;
+    const int HTCAPTION = 2;
+
+    void OnPageMessage(string? msg)
+    {
+        switch (msg)
+        {
+            case "drag": NcMouseDown(HTCAPTION); break;
+            case "min": WindowState = WindowState.Minimized; break;
+            case "max": WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; break;
+            case "close": Close(); break;
+            default:
+                if (msg != null && msg.StartsWith("vlc:")) { _player.Command(msg[4..]); break; }
+                // after the message handler returns: the drag loop must not run inside a WebView2 event
+                if (msg != null && msg.StartsWith("files:")) { var ids = msg[6..]; Dispatcher.BeginInvoke(() => DragFiles(ids)); break; }
+                // "resize:<hit-test code>" HTLEFT(10) … HTBOTTOMRIGHT(17)
+                if (msg != null && msg.StartsWith("resize:") && int.TryParse(msg.AsSpan(7), out int ht) && ht is >= 10 and <= 17
+                    && WindowState == WindowState.Normal)
+                    NcMouseDown(ht);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// A tile dragged out of the window: a real Windows file drag with the original files (the page's own drag would
+    /// only give the thumbnail picture). Copy only: Explorer would otherwise move files dropped on the same drive.
+    /// </summary>
+    void DragFiles(string idList)
+    {
+        if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) return; // button already released: no drag
+        var paths = idList.Split(',')
+            .Select(s => int.TryParse(s, out var id) ? _filePath(id) : null)
+            .Where(p => p != null && File.Exists(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (paths.Length == 0) return;
+        try { DragDrop.DoDragDrop(this, new DataObject(DataFormats.FileDrop, paths), DragDropEffects.Copy); }
+        catch (Exception ex) { FileOps.Log($"przeciąganie plików: {ex.Message}"); }
+    }
+
+    /// <summary>Hands the pressed mouse button to Windows as if it were on the title bar / a border: native move and resize loop.</summary>
+    void NcMouseDown(int hitTest)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || (GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) return; // button already released
+        ReleaseCapture();
+        if (hitTest == HTCAPTION) SendMessage(hwnd, WM_NCLBUTTONDOWN, hitTest, IntPtr.Zero);
+        // resizing: start the system size loop directly (WMSZ_LEFT=1 … WMSZ_BOTTOMRIGHT=8 = HTLEFT-9 … HTBOTTOMRIGHT-9)
+        else SendMessage(hwnd, WM_SYSCOMMAND, SC_SIZE + (hitTest - 9), IntPtr.Zero);
+    }
+
+    const int WM_SYSCOMMAND = 0x112;
+    const int SC_SIZE = 0xF000;
+
+    void SendState()
+    {
+        if (_web.CoreWebView2 == null) return;
+        bool max = WindowState == WindowState.Maximized;
+        // after a WebView2 crash the call itself throws: that must not take the window down
+        try { _ = _web.CoreWebView2.ExecuteScriptAsync($"window.fotoWinState && window.fotoWinState({(max ? "true" : "false")})"); }
+        catch (Exception ex) { FileOps.Log($"WebView2: stan okna: {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// A maximized window without a caption still has its (invisible) resize frame outside the screen,
+    /// so the content would be cut off at the edges: pad it by exactly the part that sticks out.
+    /// </summary>
+    void FitMaximized()
+    {
+        if (WindowState != WindowState.Maximized) { _root.Padding = new Thickness(0); return; }
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var r)) return;
+        var mon = MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(mon, ref mi)) return;
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+        var w = mi.rcWork;
+        _root.Padding = new Thickness(
+            Math.Max(0, w.Left - r.Left) / dpi.DpiScaleX,
+            Math.Max(0, w.Top - r.Top) / dpi.DpiScaleY,
+            Math.Max(0, r.Right - w.Right) / dpi.DpiScaleX,
+            Math.Max(0, r.Bottom - w.Bottom) / dpi.DpiScaleY);
+    }
+
+    /// <summary>Folder picker with multi-select (Ctrl/Shift+click several folders).</summary>
+    public string[] PickFolders(string? initial, bool multi = true)
+    {
+        var d = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = multi ? T("Dodaj foldery ze zdjęciami (Ctrl+klik = kilka)") : T("Wybierz folder docelowy"),
+            Multiselect = multi,
+        };
+        if (!string.IsNullOrEmpty(initial) && Directory.Exists(initial)) d.InitialDirectory = Path.GetDirectoryName(initial) ?? initial;
+        return d.ShowDialog(this) == true ? d.FolderNames : [];
+    }
+
+    // ------------------------------------------------------------------ Win32
+
+    const int VK_LBUTTON = 0x01;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO info);
+}

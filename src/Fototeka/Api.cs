@@ -1,0 +1,512 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace Fototeka;
+
+/// <summary>HTTP API used by the UI (wwwroot/*.js).</summary>
+public static class Api
+{
+    /// <summary>Every API POST must send this header (see Program.Guard).</summary>
+    public const string ClientHeader = "X-Fototeka";
+
+    const string Immutable = "private, max-age=31536000, immutable";
+
+    public sealed record RootsRequest(List<string?>? Roots);
+    public sealed record DupRequest(List<int>? Ids, string? Action, string? Mode);
+    public sealed record IdsRequest(List<int>? Ids, bool? On);
+    public sealed record TransferRequest(List<int>? Ids, string? Dest, bool? Move);
+    public sealed record FolderRequest(string? Path);
+
+    static IResult Ok() => Results.Json(new { ok = true });
+    internal static IResult Error(string message, int status = 400) => Results.Json(new { error = message }, statusCode: status);
+
+    public static void Map(IEndpointRouteBuilder app, Library library, Func<MainWindow?> window)
+    {
+        MapLibrary(app, library, window);
+        MapMedia(app, library);
+        MapFiles(app, library, window);
+        Tiles.Map(app, library.TileDir);
+        Albums.Map(app, library);
+        SmartAlbums.Map(app, library.DataDir);
+    }
+
+    public sealed record UpdateAutoRequest(bool On);
+    public sealed record UrlRequest(string? Url);
+
+    // ------------------------------------------------------------ updates of the exe from GitHub (AppUpdates.cs)
+    public static void MapUpdates(IEndpointRouteBuilder app, AppUpdates updates)
+    {
+        app.MapGet("/api/update", () => Results.Json(updates.State()));
+        app.MapPost("/api/update/auto", (UpdateAutoRequest req) => { updates.SetAutomatic(req.On); return Results.Json(updates.State()); });
+        app.MapPost("/api/update/check", async () => { await updates.CheckAsync(manual: true); return Results.Json(updates.State()); });
+        app.MapPost("/api/update/skip", () => { updates.SkipFound(); return Results.Json(updates.State()); });
+        // the download runs on; the page follows it with GET /api/update
+        app.MapPost("/api/update/install", () =>
+        {
+            if (!updates.Enabled) return Error("—", 409);
+            _ = updates.InstallAsync(); // runs on after the first await; the state already says "downloading"
+            return Results.Json(updates.State());
+        });
+        app.MapPost("/api/update/page", (UrlRequest req) =>
+        {
+            if (req.Url is not { } url || !updates.IsReleasePage(url)) return Error("—");
+            Shell.OpenUrl(url);
+            return Ok();
+        });
+    }
+
+    public sealed record DeviceRequest(string? Id);
+    public sealed record SpaceAnswer(string? Id, bool Go);
+
+    // ------------------------------------------------------------ devices: automatic backup
+    public static void MapDevices(IEndpointRouteBuilder app, DeviceManager devices, Func<MainWindow?> window)
+    {
+        app.MapGet("/api/devices", () => Results.Json(devices.ClientList()));
+        app.MapPost("/api/devices/refresh", async () => { await Task.Run(devices.Poll); return Results.Json(devices.ClientList()); });
+        app.MapPost("/api/devices/config", (DeviceManager.ConfigRequest req) =>
+            devices.Configure(req) is { } err ? Error(err) : Results.Json(devices.ClientList()));
+        app.MapPost("/api/devices/run", (DeviceRequest req) =>
+            devices.StartJob(req.Id ?? "") is { } err ? Error(err, 409) : Results.Json(devices.ClientList()));
+        // sort the photos lying directly in the backup folder into yyyy\yyyy-MM (files are only moved, never deleted)
+        app.MapPost("/api/devices/sort", (DeviceRequest req) =>
+            devices.StartReorganize(req.Id ?? "") is { } err ? Error(err, 409) : Results.Json(devices.ClientList()));
+        app.MapPost("/api/devices/reminder", (DeviceManager.ReminderRequest req) =>
+            devices.ConfigureReminder(req) is { } err ? Error(err) : Results.Json(devices.ClientList()));
+        app.MapPost("/api/devices/cancel", (DeviceRequest req) => { devices.Cancel(req.Id ?? ""); return Ok(); });
+        // little space would be left on the backup drive: the user's "copy anyway" / "don't"
+        app.MapPost("/api/devices/space", (SpaceAnswer req) =>
+            devices.AnswerSpace(req.Id ?? "", req.Go) is { } err ? Error(err, 409) : Results.Json(devices.ClientList()));
+        app.MapPost("/api/devices/forget", (DeviceRequest req) =>
+            devices.Forget(req.Id ?? "") is { } err ? Error(err, 409) : Results.Json(devices.ClientList()));
+        // Opens the backup folder of a device in Explorer (only folders configured as backup destinations).
+        app.MapPost("/api/devices/opendest", (DeviceRequest req) =>
+        {
+            var dest = devices.DestOf(req.Id ?? "");
+            if (dest == null || !Directory.Exists(dest)) return Error(T("Folder kopii jeszcze nie istnieje."), 404);
+            Shell.OpenFolder(dest);
+            return Ok();
+        });
+    }
+
+    // ------------------------------------------------------------ folders, scanning, listing
+    static void MapLibrary(IEndpointRouteBuilder app, Library library, Func<MainWindow?> window)
+    {
+        app.MapGet("/api/state", () => Results.Json(library.State()));
+        app.MapGet("/api/photos", () => Results.Json(library.ClientList()));
+        app.MapGet("/api/players", () => Results.Json(new { vlc = Shell.FindVlc() != null, embed = window() != null && EmbeddedPlayer.VlcAvailable() }));
+
+        app.MapPost("/api/pick", async () =>
+        {
+            var w = window();
+            if (w == null) return Results.Json(new { paths = Array.Empty<string>() });
+            var paths = await w.Dispatcher.InvokeAsync(() => w.PickFolders(library.Roots.LastOrDefault()));
+            return Results.Json(new { paths });
+        });
+
+        // Replace the whole folder list (add / remove in the UI) and rescan.
+        app.MapPost("/api/roots", (RootsRequest req) =>
+        {
+            var roots = (req.Roots ?? []).Select(r => r?.Trim().Trim('"')).Where(r => !string.IsNullOrEmpty(r)).Cast<string>().ToList();
+            // New folders must exist; already-saved ones the user chose to keep (e.g. unplugged drive) may be missing.
+            var missing = roots.FirstOrDefault(r => !Directory.Exists(r) && !library.Roots.Contains(r, StringComparer.OrdinalIgnoreCase));
+            if (missing != null) return Error(T("Folder nie istnieje: {0}", missing));
+            library.SetRoots(roots);
+            return Ok();
+        });
+
+        // In-app folder browser (shows the photos inside a folder before it is added).
+        app.MapGet("/api/browse", async (string? path) =>
+        {
+            if (string.IsNullOrWhiteSpace(path)) return Results.Json(await Task.Run(Browse.Start));
+            try { return Results.Json(await Task.Run(() => Browse.List(path))); }
+            catch (DirectoryNotFoundException) { return Error(T("Folder nie istnieje: {0}", path), 404); }
+            catch (UnauthorizedAccessException) { return Error(T("Brak dostępu do folderu: {0}", path), 403); }
+            catch (Exception ex) { return Error(ex.Message, 500); }
+        });
+
+        app.MapGet("/api/browse/count", async (string? path, HttpContext ctx) =>
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return Results.NotFound();
+            return Results.Json(await Task.Run(() => Browse.CountDeep(path, ctx.RequestAborted)));
+        });
+
+        app.MapPost("/api/scan", () => { library.StartScan(); return Ok(); });
+
+        app.MapPost("/api/hash/start", () => { library.StartHashing(); return Results.Json(library.HashState()); });
+        app.MapGet("/api/hash", () => Results.Json(library.HashState()));
+        app.MapPost("/api/similar/start", () => { library.Similar.Start(); return Results.Json(library.Similar.State()); });
+        app.MapGet("/api/similar", () => Results.Json(library.Similar.State()));
+
+        // AI search by picture content (AiIndex.cs). Results: ids with their match score, best first.
+        var ai = library.Ai ??= new AiIndex(library, library.DataDir, (p, ct) => ThumbFile(library, p, ct));
+        app.MapGet("/api/ai", () => Results.Json(ai.State()));
+        app.MapPost("/api/ai/start", () => { ai.StartForSearch(); return Results.Json(ai.State()); });
+        // the model is downloaded only when the user asks (AiModel.cs)
+        app.MapGet("/api/ai/model", () => Results.Json(ai.Model.State()));
+        app.MapPost("/api/ai/model/download", () => { ai.Model.StartDownload(); return Results.Json(ai.Model.State()); });
+        app.MapPost("/api/ai/model/cancel", () => { ai.Model.Cancel(); return Results.Json(ai.Model.State()); });
+        app.MapPost("/api/ai/model/delete", () =>
+        {
+            ai.Unload();
+            return ai.Model.Delete() is { } err ? Error(err, 409) : Results.Json(ai.Model.State());
+        });
+        app.MapGet("/api/ai/search", async (string? q) =>
+        {
+            q = q?.Trim();
+            if (string.IsNullOrEmpty(q)) return Results.Json(new { hits = Array.Empty<object>() });
+            if (!ai.Model.Ready) return Results.Json(new { hits = Array.Empty<object>(), needModel = true });
+            ai.StartForSearch(); // indexes whatever is new (no-op when up to date)
+            try
+            {
+                // the best 2000 are plenty (the page shows ~100 at a time) and keep the answer small
+                var hits = await Work.Low(() => ai.Search(q));
+                return Results.Json(new { hits = hits.Take(2000).Select(h => new object[] { h.Id, MathF.Round(h.Score, 4) }), state = ai.State() });
+            }
+            catch (AiIndex.ModelMissingException)
+            {
+                return Results.Json(new { hits = Array.Empty<object>(), needModel = true });
+            }
+            catch (Exception ex)
+            {
+                FileOps.Log($"AI: wyszukiwanie nie powiodło się: {ex}");
+                return Error(T("Wyszukiwanie AI nie działa: {0}", ex.Message), 500);
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ thumbnails, viewing, playing, rotating
+    static void MapMedia(IEndpointRouteBuilder app, Library library)
+    {
+        // Generated JPEG (thumbnail, or a preview with a suffix) from the disk cache (thumbs\ab\<key><suffix>.jpg), made on
+        // first request. At most half of the cores make them (Work.Gate…; each decode is single-threaded): the PC stays usable.
+        async Task<IResult> Cached(Photo p, string suffix, Func<Task<byte[]?>> make, HttpContext ctx)
+        {
+            string? file;
+            try { file = await CachedFile(library, p, suffix, make, ctx.RequestAborted); }
+            catch (OperationCanceledException) { return Results.StatusCode(499); } // a tile scrolled away / page closed: not made at all
+            if (file == null) return Results.NotFound();
+            ctx.Response.Headers.CacheControl = Immutable;
+            return Results.File(file, "image/jpeg");
+        }
+
+        Task<IResult> CachedThumb(Photo p, HttpContext ctx) => Cached(p, "", () => MakeThumb(p, ctx.RequestAborted), ctx);
+
+        app.MapGet("/api/thumb/{id:int}", (int id, HttpContext ctx) =>
+        {
+            var p = library.Get(id);
+            return p == null ? Task.FromResult(Results.NotFound()) : CachedThumb(p, ctx);
+        });
+
+        // Thumbnail of any photo/video file by path (folder browser, before the folder is in the library).
+        // Same cache key as library thumbnails, so they are reused after the folder is added.
+        app.MapGet("/api/fthumb", async (string? path, HttpContext ctx) =>
+        {
+            if (string.IsNullOrEmpty(path) || !Browse.IsMedia(path)) return Results.NotFound();
+            var fi = new FileInfo(path);
+            if (!fi.Exists) return Results.NotFound();
+            bool video = Library.VideoExtensions.Contains(fi.Extension);
+            long mtime = fi.LastWriteTimeUtc.Ticks;
+            int or = 1;
+            if (!video)
+            {
+                try { or = (await Task.Run(() => Library.ReadMeta(fi.FullName, fi.Length, mtime))).Or; } catch { }
+            }
+            var p = new Photo(-1, fi.FullName, fi.Name, fi.DirectoryName ?? "", video, new Meta(fi.Length, mtime, null, null, null, null, or, 0, 0));
+            return await CachedThumb(p, ctx);
+        });
+
+        app.MapGet("/api/view/{id:int}", async (int id, HttpContext ctx) =>
+        {
+            var p = library.Get(id);
+            if (p == null || !File.Exists(p.Path)) return Results.NotFound();
+            ctx.Response.Headers.CacheControl = Immutable;
+            var ext = Path.GetExtension(p.Path);
+            if (p.Video) return Results.File(p.Path, Mime.ForVideo(ext), enableRangeProcessing: true);
+            if (Imaging.BrowserNative.Contains(ext)) return Results.File(p.Path, Mime.ForFile(ext), enableRangeProcessing: true);
+            // HEIC, TIFF…: converted once (HEIC takes ~2 s per photo), then served from the cache
+            return await Cached(p, "_2560", () => Task.Run<byte[]?>(() => Imaging.Preview(p.Path, 2560, p.M.Or)), ctx);
+        });
+
+        // Motion photo: the MP4 embedded in a JPEG.
+        app.MapGet("/api/motion/{id:int}", async (int id, HttpContext ctx) =>
+        {
+            var p = library.Get(id);
+            if (p == null || !p.M.Mp) return Results.NotFound();
+            string? file;
+            try { file = await Task.Run(() => Motion.Extract(p.Path, library.MotionDir, Library.CacheKey(p))); }
+            catch { return Results.NotFound(); }
+            if (file == null) return Results.NotFound();
+            ctx.Response.Headers.CacheControl = Immutable;
+            return Results.File(file, "video/mp4", enableRangeProcessing: true);
+        });
+
+        app.MapPost("/api/play/{id:int}", (int id, string? player) =>
+            WithItem(library, id, p => Shell.Play(p.Path, player == "vlc")));
+
+        // One rotation at a time: two quick presses must compose (the second reads the orientation the first wrote).
+        var rotating = new object();
+        app.MapPost("/api/rotate/{id:int}", (int id, string? dir, bool? force) =>
+        {
+          lock (rotating)
+          {
+            var p = library.Get(id);
+            if (p == null || p.Video) return Results.NotFound();
+            Rotate.Result r;
+            try { r = Rotate.Apply(p.Path, p.M.Or, dir != "left", force == true); }
+            catch (Exception ex) { return Error(T("Nie udało się obrócić: {0}", ex.Message), 500); }
+            if (r == Rotate.Result.NeedsReencode) return Results.Json(new { needsReencode = true });
+            if (r == Rotate.Result.Unsupported) return Error(T("Tego pliku nie można obrócić bez strat (nieobsługiwany format, animowany GIF albo wielostronicowy TIFF)."));
+            var np = library.Refresh(id);
+            return np == null ? Results.NotFound() : Results.Json(new { item = library.ClientItem(np), gen = library.GenText });
+          }
+        });
+    }
+
+    /// <summary>
+    /// Path of a generated JPEG in the disk cache (thumbs\ab\&lt;key&gt;&lt;suffix&gt;.jpg), made first if missing; null when it
+    /// can't be made. Throws OperationCanceledException when cancelled (waiting for a free slot or while making it).
+    /// </summary>
+    static async Task<string?> CachedFile(Library library, Photo p, string suffix, Func<Task<byte[]?>> make, CancellationToken ct)
+    {
+        var key = Library.CacheKey(p);
+        var file = Path.Combine(library.ThumbDir, key[..2], key + suffix + ".jpg");
+        if (File.Exists(file)) return file;
+        var gate = suffix.Length > 0 ? Work.ViewGate : p.Video ? Work.VideoGate : Work.Gate;
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!File.Exists(file))
+            {
+                var bytes = await make();
+                if (bytes == null) return null;
+                FileOps.WriteAtomic(file, bytes);
+            }
+            return file;
+        }
+        catch (OperationCanceledException) { throw; } // cancelled, not "can't be made": no 404 the page would remember
+        catch { return null; }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>The library thumbnail file (made if needed) — also what the AI index looks at.</summary>
+    internal static Task<string?> ThumbFile(Library library, Photo p, CancellationToken ct) =>
+        CachedFile(library, p, "", () => MakeThumb(p, ct), ct);
+
+    /// <summary>Images: WIC (fast scaled decode). Videos, and images WIC can't decode: the Windows Shell thumbnail.</summary>
+    static async Task<byte[]?> MakeThumb(Photo p, CancellationToken ct = default)
+    {
+        if (!p.Video)
+        {
+            try { return await Work.Low(() => Imaging.Thumbnail(p.Path, 320, p.M.Or)); }
+            catch { /* fall through to the shell */ }
+        }
+        try { if (await ShellThumb.GetJpegAsync(p.Path, 640) is { } shell) return shell; }
+        catch { /* e.g. HEVC video without the Windows codec */ }
+        return p.Video ? await VideoFrame.GrabAsync(p.Path, p.M.Dur, 640, ct) : null;
+    }
+
+    // ------------------------------------------------------------ file operations
+    static void MapFiles(IEndpointRouteBuilder app, Library library, Func<MainWindow?> window)
+    {
+        app.MapPost("/api/reveal/{id:int}", (int id) => WithItem(library, id, p => Shell.Reveal(p.Path)));
+        app.MapPost("/api/open/{id:int}", (int id) => WithItem(library, id, p => Shell.OpenDefault(p.Path)));
+        // Microsoft Store page of "HEVC Video Extensions" (fixed address; the free OEM variant is often not installable)
+        app.MapPost("/api/hevcstore", () => { Shell.OpenDefault("ms-windows-store://pdp/?ProductId=9NMZLZ57R3T7"); return Ok(); });
+
+        app.MapPost("/api/openfolder", (FolderRequest req) =>
+        {
+            // Only the app's own duplicates folders can be opened this way.
+            var ok = req.Path != null && library.Roots.Any(r => Library.DupFolderFor(r).Equals(req.Path, StringComparison.OrdinalIgnoreCase));
+            if (!ok || !Directory.Exists(req.Path)) return Results.NotFound();
+            Shell.OpenFolder(req.Path!);
+            return Ok();
+        });
+
+        app.MapPost("/api/fav", (IdsRequest req) =>
+        {
+            library.SetFavorite(Items(library, req.Ids), req.On ?? true);
+            return Ok();
+        });
+
+        // The user's own "Inne" category (receipts, documents…).
+        app.MapPost("/api/other", (IdsRequest req) =>
+        {
+            library.SetOther(Items(library, req.Ids), req.On ?? true);
+            return Ok();
+        });
+
+        // Screenshot / internet picture: on = true / false marks by hand, null goes back to automatic detection.
+        app.MapPost("/api/screenshot", (IdsRequest req) =>
+        {
+            var items = Items(library, req.Ids).ToList();
+            library.SetScreenshot(items, req.On);
+            return Results.Json(new { items = items.Select(p => new { id = p.Id, ss = library.IsScreenshot(p), sm = req.On != null && req.On != Screenshots.Auto(p) }) });
+        });
+
+        app.MapPost("/api/trash", (IdsRequest req) =>
+        {
+            var failed = new List<FileOps.Failure>();
+            var removed = Trash(Items(library, req.Ids), failed);
+            library.Remove(removed);
+            return Results.Json(new { done = removed.Count, removed, failed, gen = library.GenText });
+        });
+
+        // Copy full paths to the Windows clipboard (works even when the page has no focus, unlike navigator.clipboard).
+        app.MapPost("/api/copypaths", async (IdsRequest req) =>
+        {
+            var text = string.Join("\r\n", Items(library, req.Ids).Select(p => p.Path));
+            var w = window();
+            if (w == null || text.Length == 0) return Results.Json(new { ok = false, text });
+            try
+            {
+                await w.Dispatcher.InvokeAsync(() =>
+                {
+                    // another program may hold the clipboard for a moment: retry a few times
+                    for (int i = 0; ; i++)
+                    {
+                        try { System.Windows.Clipboard.SetDataObject(text, true); return; }
+                        catch (System.Runtime.InteropServices.COMException) when (i < 5) { Thread.Sleep(50); }
+                    }
+                });
+                return Ok();
+            }
+            catch (Exception ex) { return Error(T("Nie udało się skopiować do schowka: {0}", ex.Message), 500); }
+        });
+
+        app.MapPost("/api/pickdest", async () =>
+        {
+            var w = window();
+            if (w == null) return Results.Json(new { path = (string?)null });
+            var path = await w.Dispatcher.InvokeAsync(() => w.PickFolders(null, false).FirstOrDefault());
+            return Results.Json(new { path });
+        });
+
+        // Copy / move a selection to another folder. Nothing is overwritten.
+        app.MapPost("/api/transfer", (TransferRequest req) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.Dest) || !Directory.Exists(req.Dest)) return Error(T("Folder docelowy nie istnieje."));
+            if (library.Scanning) return Error(T("Poczekaj na koniec skanowania."), 409);
+            var dest = Path.GetFullPath(req.Dest);
+            var failed = new List<FileOps.Failure>();
+            var removed = new List<int>();
+            int done = 0;
+            foreach (var p in Items(library, req.Ids))
+            {
+                try
+                {
+                    if (string.Equals(Path.GetDirectoryName(p.Path), dest, StringComparison.OrdinalIgnoreCase))
+                    { failed.Add(new(p.Name, T("plik już jest w tym folderze"))); continue; }
+                    var target = FileOps.UniqueName(Path.Combine(dest, p.Name));
+                    if (req.Move == true)
+                    {
+                        File.Move(p.Path, target);
+                        library.MovedFile(p.Path, target);
+                        removed.Add(p.Id);
+                    }
+                    else FileOps.CopyComplete(p.Path, target);
+                    done++;
+                }
+                catch (Exception ex) { failed.Add(new(p.Name, ex.Message)); }
+            }
+            // Files landing inside a scanned folder must show up there: rescan. Otherwise just drop moved items.
+            bool rescan = done > 0 && library.IsInLibrary(dest);
+            if (rescan) library.StartScan();
+            else library.Remove(removed);
+            return Results.Json(new { done, removed, failed, rescan, gen = library.GenText });
+        });
+
+        // Move selected duplicates to <root>\duplicates or send them to the Recycle Bin.
+        // Safety: refuses any file whose group keeps no other copy: not selected and still on disk unchanged
+        // (a copy deleted outside the app since the scan does not count).
+        app.MapPost("/api/dups/apply", (DupRequest req) =>
+        {
+            if (library.Scanning) return Error(T("Poczekaj na koniec skanowania."), 409);
+            if (req.Action is not ("move" or "trash")) return Error(T("Nieznana operacja."));
+            var items = Items(library, req.Ids);
+            var selected = items.Select(p => p.Id).ToHashSet();
+            var failed = new List<FileOps.Failure>();
+            var ok = new List<Photo>();
+            foreach (var p in items)
+            {
+                var group = (req.Mode switch
+                {
+                    "content" => library.SameContent(p),
+                    "similar" => (library.Similar.GroupOf(p.Id) ?? []).Select(library.Get).Where(o => o != null).Cast<Photo>(),
+                    _ => library.SameAs(p),
+                }).ToList();
+                if (!group.Any(o => o.Id != p.Id && !selected.Contains(o.Id) && StillThere(o)))
+                { failed.Add(new(p.Name, T("zaznaczono wszystkie kopie — jedna musi zostać"))); continue; }
+                var fi = new FileInfo(p.Path);
+                if (!fi.Exists || fi.Length != p.M.Size) { failed.Add(new(p.Name, T("plik zmienił się lub zniknął od skanowania"))); continue; }
+                ok.Add(p);
+            }
+
+            var folders = new List<string>();
+            var removed = new List<int>();
+            if (req.Action == "move")
+            {
+                foreach (var p in ok)
+                {
+                    try
+                    {
+                        var root = library.RootOf(p.Path) ?? Path.GetDirectoryName(p.Path)!;
+                        library.MovedFile(p.Path, FileOps.MoveToDuplicates(p.Path, root));
+                        folders.Add(Library.DupFolderFor(root));
+                        removed.Add(p.Id);
+                    }
+                    catch (Exception ex) { failed.Add(new(p.Name, ex.Message)); }
+                }
+            }
+            else removed.AddRange(Trash(ok, failed));
+
+            library.Remove(removed);
+            return Results.Json(new
+            {
+                done = removed.Count,
+                removed,
+                failed,
+                folders = folders.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                gen = library.GenText,
+            });
+        });
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    /// <summary>The file is still on disk with the size it had when scanned.</summary>
+    static bool StillThere(Photo p)
+    {
+        try
+        {
+            var fi = new FileInfo(p.Path);
+            return fi.Exists && fi.Length == p.M.Size;
+        }
+        catch { return false; }
+    }
+
+    static IResult WithItem(Library library, int id, Action<Photo> action)
+    {
+        var p = library.Get(id);
+        if (p == null) return Results.NotFound();
+        try { action(p); }
+        catch (Exception ex) { return Error(ex.Message, 500); }
+        return Ok();
+    }
+
+    internal static List<Photo> Items(Library library, List<int>? ids) =>
+        (ids ?? []).Distinct().Select(library.Get).Where(p => p != null).Cast<Photo>().ToList();
+
+    /// <summary>Recycle Bin; returns ids of files that are really gone.</summary>
+    static List<int> Trash(List<Photo> items, List<FileOps.Failure> failed)
+    {
+        var existing = items.Where(p => File.Exists(p.Path)).ToList();
+        try { FileOps.Recycle(existing.Select(p => p.Path).ToList()); }
+        catch (Exception ex) { failed.Add(new(T("(Kosz)"), ex.Message)); }
+        var gone = new List<int>();
+        foreach (var p in items)
+            if (File.Exists(p.Path)) failed.Add(new(p.Name, T("nie został usunięty")));
+            else gone.Add(p.Id);
+        return gone;
+    }
+}

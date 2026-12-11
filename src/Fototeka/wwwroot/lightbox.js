@@ -1,0 +1,343 @@
+'use strict';
+
+// ---------------------------------------------------------------- lightbox
+const LB = { list: [], i: 0, motion: false };
+const lb = $('#lb'), lbImg = $('#lbImg'), lbVideo = $('#lbVideo');
+
+function openLightbox(list, i) {
+  LB.list = list;
+  LB.i = i;
+  lb.hidden = false;
+  showLb();
+}
+function stopVideo() {
+  vlcStop();
+  lbVideo.pause();
+  lbVideo.removeAttribute('src');
+  lbVideo.load();
+}
+
+// ---- built-in VLC player (videos in the app window, including HEVC). The host (EmbeddedPlayer.cs) draws
+// the picture in a native window over #lbVlcPic; this page sends it commands and shows the controls.
+const vlcHost = window.chrome && window.chrome.webview;
+const VLC = { on: false, token: 0, len: 0, seeking: false, hiddenByModal: false };
+const vlcSend = (m) => vlcHost && vlcHost.postMessage('vlc:' + m);
+
+function vlcRect() {
+  if (!VLC.on) return;
+  if (VLC.hiddenByModal) { vlcSend('hide'); return; }
+  const r = $('#lbVlcPic').getBoundingClientRect();
+  vlcSend(`rect:${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`);
+}
+function vlcPlay(p) {
+  VLC.on = true;
+  VLC.token++;
+  VLC.len = (p.du || 0) * 1000;
+  $('#lbVlc').hidden = false;
+  vlcUi({ t: 0, len: VLC.len, playing: true });
+  vlcSend(`play:${p.id}:${VLC.token}`);
+  requestAnimationFrame(vlcRect);
+}
+function vlcStop() {
+  if (!VLC.on) return;
+  VLC.on = false;
+  $('#lbVlc').hidden = true;
+  vlcSend('stop');
+}
+function vlcUi(s) {
+  if (s.len) VLC.len = s.len;
+  $('#vcPlay').textContent = s.playing ? '⏸' : '▶';
+  $('#vcLen').textContent = fmtDur(VLC.len / 1000) || '0:00';
+  if (!VLC.seeking) {
+    $('#vcTime').textContent = fmtDur((s.t || 0) / 1000) || '0:00';
+    $('#vcSeek').value = VLC.len ? Math.round(1000 * (s.t || 0) / VLC.len) : 0;
+  }
+  if (s.vol != null) {
+    $('#vcVol').value = s.vol;
+    $('#vcMute').textContent = s.mute || !s.vol ? '🔇' : '🔊';
+  }
+}
+// state from the host: {token, t, len, playing, ended, vol, mute} or {error, init}
+window.fotoVlc = (s) => {
+  if (s.error) {
+    if (s.init) S.vlcEmbed = false;           // VLC cannot be loaded: from now on use the browser player
+    if (!VLC.on) return;
+    vlcStop();
+    if (!lbVideo.hidden || LB.list[LB.i]?.v) showLbError(true);
+    return;
+  }
+  if (VLC.on && s.token === VLC.token) vlcUi(s);
+};
+new ResizeObserver(vlcRect).observe($('#lbVlcPic'));
+window.addEventListener('resize', vlcRect);
+// the native picture would cover dialogs (e.g. "move to trash?"): hide it while one is open
+new MutationObserver(() => {
+  VLC.hiddenByModal = !$('#modal').hidden;
+  vlcRect();
+}).observe($('#modal'), { attributes: true, attributeFilter: ['hidden'] });
+
+$('#vcPlay').addEventListener('click', () => vlcSend('toggle'));
+$('#vcMute').addEventListener('click', () => vlcSend('mute'));
+$('#vcVol').addEventListener('input', (e) => vlcSend('vol:' + e.target.value));
+$('#vcSeek').addEventListener('input', (e) => {
+  VLC.seeking = true;
+  $('#vcTime').textContent = fmtDur(VLC.len * e.target.value / 1000 / 1000) || '0:00';
+});
+$('#vcSeek').addEventListener('change', (e) => {
+  VLC.seeking = false;
+  vlcSend('seek:' + Math.round(VLC.len * e.target.value / 1000));
+});
+// the controls must not keep the keyboard focus (arrows would move the slider instead of switching photos)
+for (const el of $('#lbVlc').querySelectorAll('button, input')) el.addEventListener('pointerup', () => setTimeout(() => el.blur(), 0));
+function closeLightbox() {
+  lb.hidden = true;
+  lbAbortLoads();
+  lbImg.removeAttribute('src');
+  stopVideo();
+  if (S.dirty[S.view]) renderCurrent(); // e.g. favourites changed while viewing
+}
+
+// Display size of the photo: as large as the window allows, but never above the photo's own
+// resolution (upscaling small images makes them blurry). While the thumbnail is shown it already
+// gets the size of the full image (its aspect ratio is right, the original's size comes from metadata).
+function sizeLbImg() {
+  const p = LB.list[LB.i];
+  if (lb.hidden || !p || p.v || !lbImg.naturalWidth) return;
+  let w = lbImg.naturalWidth, h = lbImg.naturalHeight;
+  if (!lbImg.src.includes('/api/view/') && p.w) {
+    const k = Math.max(p.w, p.h) / Math.max(w, h);
+    w *= k; h *= k;
+  }
+  const st = lbImg.parentElement.getBoundingClientRect();
+  const s = Math.min(st.width / w, st.height / h, 1 / (devicePixelRatio || 1));
+  lbImg.style.width = Math.round(w * s) + 'px';
+  lbImg.style.height = Math.round(h * s) + 'px';
+  lbImg.style.visibility = '';
+}
+lbImg.addEventListener('load', sizeLbImg);
+window.addEventListener('resize', sizeLbImg);
+
+function showLb() {
+  const p = LB.list[LB.i];
+  if (!p) return;
+  LB.motion = false;
+  $('#lbErr').hidden = true;
+  stopVideo();
+  lbImg.removeAttribute('src');
+  lbImg.hidden = p.v;
+  lbVideo.hidden = !p.v || S.vlcEmbed;
+  lbVideo.loop = false;
+  if (p.v) lbAbortLoads();
+  if (p.v && S.vlcEmbed) vlcPlay(p);
+  else if (p.v) {
+    lbVideo.src = viewUrl(p);
+    lbVideo.play().catch(() => {});
+  } else {
+    // show the (cached) thumbnail at once, swap in the full image when it has loaded —
+    // HEIC is converted on first view (~2 s), so the photo is visible right away instead of a blank screen
+    const token = (LB.token = (LB.token || 0) + 1);
+    lbImg.style.visibility = 'hidden';   // until sizeLbImg gives it the right size (no flash of a small thumbnail)
+    lbImg.src = thumbUrl(p);
+    lbAbortLoads(viewUrl(p));
+    const full = lbLoad(viewUrl(p));
+    full.onload = () => {
+      if (LB.token !== token) return;
+      lbImg.src = full.src;
+      lbImg.hidden = false;          // the thumbnail may have failed while the full image works
+      $('#lbErr').hidden = true;
+      // neighbours only now: they must not compete with the photo being looked at (HEIC is converted ~2 s each)
+      for (const j of [LB.i + 1, LB.i - 1]) if (LB.list[j] && !LB.list[j].v) lbLoad(viewUrl(LB.list[j]));
+    };
+    full.onerror = () => { if (LB.token === token) lbImg.dispatchEvent(new Event('error')); };
+  }
+  $('#lbPos').textContent = `${LB.i + 1} / ${LB.list.length}`;
+  $('#lbPrev').style.visibility = LB.i > 0 ? '' : 'hidden';
+  $('#lbNext').style.visibility = LB.i < LB.list.length - 1 ? '' : 'hidden';
+  renderLbInfo();
+}
+
+// Full-size loads of the preview. Moving to another photo drops the ones still loading (the request is cancelled,
+// so the server skips a conversion that has not started) — stepping quickly through HEIC photos used to queue up
+// a conversion for every photo passed and the current one waited behind all of them.
+LB.loads = [];
+function lbLoad(url) {
+  // a neighbour preloaded a moment ago may be exactly the photo we move to: keep that request going
+  const img = LB.loads.find((x) => x.src.endsWith(url) && !x.dataset.dropped) || new Image();
+  img.onload = img.onerror = null;
+  if (!img.src) img.src = url;
+  if (!LB.loads.includes(img)) LB.loads.push(img);
+  return img;
+}
+function lbAbortLoads(keepUrl) {
+  LB.loads = LB.loads.filter((img) => {
+    if (img.complete) return false;
+    if (keepUrl && img.src.endsWith(keepUrl)) return true;
+    img.onload = img.onerror = null;
+    img.dataset.dropped = '1';
+    img.removeAttribute('src');
+    return false;
+  });
+}
+
+// one "Rodzaj" row: motion photo and / or screenshot (a motion photo can also be marked as a screenshot)
+function lbKindRow(p) {
+  const parts = [
+    p.mp && t('zdjęcie ruchome'),
+    (p.ss || p.sm) && (p.ss ? t('zrzut ekranu / obrazek') : t('zdjęcie')) + ' ' + (p.sm ? t('(oznaczone ręcznie)') : t('(wykryte automatycznie)')),
+  ].filter(Boolean);
+  return parts.length ? [t('Rodzaj'), parts.join(' · ')] : null;
+}
+
+function renderLbInfo() {
+  const p = LB.list[LB.i];
+  if (!p) return;
+  const rows = [
+    [t('Data'), fmtDate(p.t) + (p.e ? '' : ' ' + t('(data pliku — brak w metadanych)'))],
+    p.v && p.du != null && [t('Długość'), fmtDur(p.du)],
+    lbKindRow(p),
+    p.o && [t('Kategoria'), t('Inne (Twój wybór)')],
+    p.c && [t('Aparat'), p.c],
+    p.w && [t('Wymiary'), `${p.w} × ${p.h}`],
+    [t('Rozmiar'), `${fmtSize(p.s)} (${nf.format(p.s)} B)`],
+    p.la != null && ['GPS', `${p.la.toFixed(5)}, ${p.lo.toFixed(5)}`],
+    [t('Folder'), p.d],
+  ].filter(Boolean);
+  $('#lbInfo').innerHTML = `<h3>${esc(p.n)}</h3><dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    <div class="acts">
+      <button data-act="fav" class="${p.f ? 'on' : ''}" title="${esc(t('Ulubione (F)'))}">${esc(p.f ? t('♥ Ulubione') : t('♡ Do ulubionych'))}</button>
+      ${p.mp ? `<button data-act="motion" title="${esc(t('Odtwórz ruch (M)'))}">${esc(LB.motion ? t('◼ Pokaż zdjęcie') : t('▶ Odtwórz ruch'))}</button>` : ''}
+      ${!p.v ? `<button data-act="rotl" title="${esc(t('Obróć w lewo (L)'))}">⟲</button><button data-act="rotr" title="${esc(t('Obróć w prawo (R)'))}">⟳</button>` : ''}
+      ${p.v && S.vlc ? `<button data-act="vlc">▶ ${esc(t('Otwórz w VLC'))}</button>` : ''}
+      <button data-act="shot" title="${esc(t('Zrzut ekranu / obrazek z internetu (S)'))}">${esc(p.ss ? t('📷 To jest zdjęcie') : t('▭ To zrzut ekranu'))}</button>
+      <button data-act="other" title="${esc(t('Twoja kategoria „Inne”, np. rachunki (I)'))}">${esc(p.o ? t('🗂 Usuń z Inne') : t('🗂 Do Inne'))}</button>
+      <button data-act="reveal">${esc(t('Pokaż w folderze'))}</button>
+      <button data-act="open">${esc(p.v ? t('Otwórz w domyślnym odtwarzaczu') : t('Otwórz w programie'))}</button>
+      ${p.la != null ? `<button data-act="map">${esc(t('Pokaż na mapie'))}</button>` : ''}
+      <button data-act="trash" class="danger" title="${esc(t('Usuń do Kosza (Delete)'))}">${esc(t('Usuń'))}</button>
+    </div>
+    <div class="keys">${esc(t('← → przełączanie · F ulubione · S zrzut ekranu · I Inne · R / L obrót · Delete usuń'))}${p.mp ? ' · ' + esc(t('M ruch')) : ''} · ${esc(t('Esc zamknij'))}</div>`;
+}
+
+function toggleMotion() {
+  const p = LB.list[LB.i];
+  if (!p || !p.mp) return;
+  LB.motion = !LB.motion;
+  $('#lbErr').hidden = true;
+  if (LB.motion) {
+    lbImg.hidden = true;
+    lbVideo.hidden = false;
+    lbVideo.loop = true;
+    lbVideo.src = `${IMG}/api/motion/${p.id}?v=${S.loadGen}-${p.mt}`;
+    lbVideo.play().catch(() => {});
+  } else {
+    stopVideo();
+    lbVideo.hidden = true;
+    lbImg.hidden = false;
+  }
+  renderLbInfo();
+}
+
+function showLbError(video) {
+  const err = $('#lbErr');
+  err.hidden = false;
+  const p = LB.list[LB.i];
+  if (video && p && p.mp && !p.v) {
+    err.textContent = t('Nie udało się wydobyć filmu z tego zdjęcia ruchomego.');
+    return;
+  }
+  const players = `${S.vlc ? `<button data-act="vlc">▶ ${esc(t('Otwórz w VLC'))}</button>` : ''}<button data-act="open">${esc(t('Otwórz w domyślnym odtwarzaczu'))}</button>`;
+  err.innerHTML = video === 'hevc'
+    ? esc(t('Ten film jest w formacie HEVC (H.265), a Windows nie ma do niego dekodera.')) + '<br>'
+      + `${S.vlc ? esc(t('Darmowy VLC odtworzy go bez dodatków.')) + ' ' : ''}${esc(t('Odtwarzanie w programie włącza rozszerzenie Microsoftu „HEVC Video Extensions” (Sklep Microsoft, płatne). Po instalacji uruchom Fototekę ponownie.'))}<br>`
+      + `${players}<button data-act="hevc">${esc(t('Rozszerzenie HEVC w Sklepie…'))}</button>`
+    : video
+      ? `${esc(t('Tego formatu filmu nie da się odtworzyć w aplikacji.'))}<br>${players}`
+      : esc(t('Nie można wyświetlić tego pliku (brak kodeka?).'));
+}
+lbImg.addEventListener('error', () => { if (lbImg.getAttribute('src')) { lbImg.hidden = true; showLbError(false); } });
+lbVideo.addEventListener('error', () => { if (lbVideo.getAttribute('src')) { lbVideo.hidden = true; showLbError(true); } });
+// HEVC without a decoder does not raise an error: the sound plays over a black picture (videoWidth 0)
+lbVideo.addEventListener('loadedmetadata', () => {
+  if (lbVideo.getAttribute('src') && !lbVideo.videoWidth) { stopVideo(); lbVideo.hidden = true; showLbError('hevc'); }
+});
+$('#lbErr').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  if (b.dataset.act === 'hevc') { fire('/api/hevcstore'); return; }
+  stopVideo();
+  play(LB.list[LB.i], b.dataset.act === 'vlc' ? 'vlc' : 'default');
+});
+$('#lbPrev').addEventListener('click', () => step(-1));
+$('#lbNext').addEventListener('click', () => step(1));
+$('#lbClose').addEventListener('click', closeLightbox);
+$('.lb-stage').addEventListener('click', (e) => { if (e.target.classList.contains('lb-stage')) closeLightbox(); });
+$('#lbInfo').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (b) lbAction(b.dataset.act);
+});
+
+function lbAction(act) {
+  const p = LB.list[LB.i];
+  if (!p) return;
+  if (act === 'reveal') reveal(p);
+  else if (act === 'vlc') { stopVideo(); play(p, 'vlc'); }
+  else if (act === 'open') { stopVideo(); openDefault(p); }
+  else if (act === 'map') showOnMap(p);
+  else if (act === 'fav') setFav([p], !p.f);
+  else if (act === 'shot') setShot([p], !p.ss);
+  else if (act === 'other') setOther([p], !p.o);
+  else if (act === 'motion') toggleMotion();
+  else if (act === 'rotl') rotateItem(p, 'left');
+  else if (act === 'rotr') rotateItem(p, 'right');
+  else if (act === 'trash') trashItems([p]);
+}
+
+function step(d) {
+  const j = LB.i + d;
+  if (j >= 0 && j < LB.list.length) { LB.i = j; showLb(); }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!ctxMenu.hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); closeCtx(); }
+    return;
+  }
+  if (modalOpen()) return;
+  const typing = e.target.closest && e.target.closest('input, select, textarea');
+  if (!lb.hidden) {
+    // letter keys change files / marks: not with Ctrl/Alt (Ctrl+R = reload habit, Ctrl+F = find) and not auto-repeated
+    if ((e.ctrlKey || e.altKey || e.metaKey) && e.key.length === 1) return;
+    if (e.repeat && /^[a-zA-Z]$/.test(e.key)) { e.preventDefault(); return; }
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'Home') { LB.i = 0; showLb(); }
+    else if (e.key === 'End') { LB.i = LB.list.length - 1; showLb(); }
+    else if (e.key === 'Delete') lbAction('trash');
+    else if (e.key === 'f' || e.key === 'F') lbAction('fav');
+    else if (e.key === 'r' || e.key === 'R') lbAction('rotr');
+    else if (e.key === 'l' || e.key === 'L') lbAction('rotl');
+    else if (e.key === 'm' || e.key === 'M') lbAction('motion');
+    else if (e.key === 's' || e.key === 'S') lbAction('shot');
+    else if (e.key === 'i' || e.key === 'I') lbAction('other');
+    else if (e.key === ' ' && VLC.on) vlcSend('toggle');
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (typing || S.view !== 'photos') return;
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) { e.preventDefault(); selectItems(S.list, true); updateSelBar(); }
+  else if (e.key === 'Escape' && S.sel.size) clearSel();
+  else if (e.key === 'Delete' && S.sel.size) trashItems(selectedItems());
+});
+let lastWheel = 0;
+lb.addEventListener('wheel', (e) => {
+  // over the info panel the wheel scrolls it when it is taller than its space (narrow windows: max 40% height)
+  const info = $('#lbInfo');
+  if (info.contains(e.target) && info.scrollHeight > info.clientHeight) return;
+  e.preventDefault();
+  const now = Date.now();
+  if (now - lastWheel < 250 || Math.abs(e.deltaY) < 4) return;
+  lastWheel = now;
+  step(e.deltaY > 0 ? 1 : -1);
+}, { passive: false });

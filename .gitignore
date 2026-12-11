@@ -1,0 +1,27 @@
+# --- github push ---
+bin/
+obj/
+build/
+.gradle/
+.idea/
+.vs/
+*.user
+TestResults/
+dist/
+apk/
+release/output/
+*.apk
+*.aab
+*.exe
+*.onnx
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.pfx
+signing/
+.test-tmp/
+_work/
+cache/
+scratch_blend/
+__pycache__/

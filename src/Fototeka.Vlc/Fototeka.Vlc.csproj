@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The VLC part Fototeka needs for phone videos (vlc\vlc-mini.zip, built by tools\make_vlc_pack.ps1), embedded.
+       A separate assembly so that the ~13 MB is loaded (and, in the single-file exe, decompressed) only when a video
+       needs VLC and no unpacked copy exists yet, not at every start. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\vlc\vlc-mini.zip" LogicalName="vlc-mini.zip" />
+  </ItemGroup>
+
+</Project>

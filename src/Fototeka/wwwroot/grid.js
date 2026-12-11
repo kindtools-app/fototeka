@@ -1,0 +1,216 @@
+'use strict';
+
+// ---------------------------------------------------------------- virtual photo grid
+// Only the rows near the visible area exist in the page; the rest is empty space of the right height. With 10k
+// photos the old grid built every tile on each filter / mark change (seconds); now a change draws a few dozen rows.
+// Layout: group header rows (year / month) and tile rows, each absolutely positioned at a computed height.
+// Tiles keep their data-i / data-id, so clicks, the context menu, selection and eachTile() work as before.
+
+const VG = { list: [], groups: [], rows: [], flat: false, cols: 1, size: 0, w: 0, height: 0, from: -1, to: -1, layer: null, stick: null, nodes: new Map() };
+const VG_GAP = 4;      // same as the .vrow gap
+const VG_HEAD = 46;    // group header height
+const VG_BUF = 900;    // px drawn above / below the visible area
+
+// flat: one list without group headers (no grouping, or AI results ordered by match)
+function vgridSet(list, keyOf, titleOf, flat) {
+  const grid = $('#photoGrid');
+  if (!VG.layer || !grid.contains(VG.layer)) {
+    grid.innerHTML = '<div id="vgStick"><h2 class="vh"></h2></div><div class="vlayer"></div>';
+    VG.layer = grid.querySelector('.vlayer');
+    VG.nodes.clear();
+    VG.stick = grid.querySelector('#vgStick');
+  }
+  VG.list = list;
+  VG.flat = !!flat;
+  VG.groups = [];
+  let cur = null;
+  list.forEach((p, i) => {
+    const k = keyOf(p);
+    if (k !== cur || !VG.groups.length) { cur = k; VG.groups.push({ title: titleOf(k, p), start: i, end: i + 1 }); }
+    else VG.groups[VG.groups.length - 1].end = i + 1;
+  });
+  for (const g of VG.groups) g.count = countText(list.slice(g.start, g.end));
+  vgridLayout(true, false);
+}
+
+function vgridClear() {
+  VG.list = []; VG.groups = []; VG.rows = []; VG.nodes.clear();
+  $('#photoGrid').innerHTML = '';
+  $('#photoGrid').style.height = '0';
+  VG.layer = VG.stick = null;
+}
+
+// Tile shape: 'ratio' = justified rows (every photo in its own proportions, rows filled edge to edge, same height
+// within a row), 'square' = the classic grid of squares. The slider sets the square size; in 'ratio' it sets the
+// row height that square size gives, so both shapes show about as many photos.
+const VG_MIN_RATIO = 0.5, VG_MAX_RATIO = 2.5; // 1:2 (tall) … 2.5:1 (wide): beyond, the tile crops like a square does
+
+function tileRatio(p) {
+  return p.w > 0 && p.h > 0 ? Math.min(VG_MAX_RATIO, Math.max(VG_MIN_RATIO, p.w / p.h)) : 1;
+}
+
+/** Justified rows for items [start, end): each row as {start, end, ht}. A row takes photos while they fit at the
+ *  target height, then the one that overflows too when that leaves the row closer to the target height (shrunk)
+ *  than stretching the shorter row would. The last row of a group keeps the target height and stays left-aligned. */
+function justify(ratios, start, end, width, target, gap) {
+  const rows = [];
+  let i = start;
+  while (i < end) {
+    let j = i, sum = 0;
+    while (j < end && (sum + ratios[j]) * target + gap * (j - i) <= width) sum += ratios[j++];
+    if (j === end) { rows.push({ start: i, end, ht: target, last: true }); break; }
+    const htWith = (width - gap * (j - i)) / (sum + ratios[j]);          // the overflowing photo joins, row shrinks
+    const htWithout = j > i ? (width - gap * (j - i - 1)) / sum : 0;     // row ends before it, row grows
+    if (j === i || Math.abs(htWith - target) <= Math.abs(htWithout - target)) rows.push({ start: i, end: j + 1, ht: htWith });
+    else rows.push({ start: i, end: j, ht: htWithout });
+    i = rows[rows.length - 1].end;
+  }
+  return rows;
+}
+
+/** The item at the top of the window and how far into its row the window starts (to keep it there after a relayout). */
+function vgridAnchor() {
+  const sc = $('#photoScroll'), grid = $('#photoGrid');
+  const off = grid.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  const view = sc.scrollTop - off;
+  if (view <= 0 || !VG.rows.length) return null;
+  let lo = 0, hi = VG.rows.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; const r = VG.rows[mid]; if (r.top + r.ht <= view) lo = mid + 1; else hi = mid; }
+  let k = lo;
+  while (k < VG.rows.length && VG.rows[k].h) k++; // a group header: anchor to its first row
+  const r = VG.rows[k];
+  return r && { i: r.start, into: Math.max(0, view - r.top), frac: Math.max(0, view - r.top) / r.ht, off };
+}
+
+function vgridRestore(a) {
+  if (!a) return;
+  let lo = 0, hi = VG.rows.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; const r = VG.rows[mid]; if (!r.h && r.start > a.i || r.h && r.g.start > a.i) hi = mid - 1; else lo = mid; }
+  const r = VG.rows[lo];
+  if (r) $('#photoScroll').scrollTop = a.off + r.top + Math.min(r.ht, a.frac * r.ht);
+}
+
+// keep: the photo at the top of the window stays there (slider, shape switch, window resize); a new list starts afresh
+/** Squares per row for a slider size (the squares grow from it to fill the width). */
+function vgridCols(tile, w = $('#photoGrid').clientWidth) {
+  return Math.max(1, Math.floor((w + VG_GAP) / (tile + VG_GAP)));
+}
+
+function vgridLayout(force, keep = true) {
+  const grid = $('#photoGrid');
+  const w = grid.clientWidth;
+  if (!w || !VG.layer) {
+    // view hidden: done when it becomes visible (ResizeObserver). Forget the width, so that layout is not skipped
+    // as "same size" — the rows on the page may belong to an older list.
+    VG.w = 0;
+    return;
+  }
+  const ratio = S.shape === 'ratio';
+  const cols = vgridCols(S.tile, w);
+  if (!force && w === VG.w && (ratio || cols === VG.cols)) return;
+  const anchor = keep ? vgridAnchor() : null;
+  VG.w = w;
+  VG.cols = cols;
+  VG.size = (w - VG_GAP * (cols - 1)) / cols;
+  const flat = VG.flat;
+  const ratios = ratio ? VG.list.map(tileRatio) : null;
+  const rows = [];
+  let y = flat ? 12 : 0;
+  for (const g of VG.groups) {
+    if (!flat) { rows.push({ h: true, g, top: y, ht: VG_HEAD }); y += VG_HEAD; }
+    if (ratio) {
+      // the row height follows the slider itself, not the square size of a whole number of columns: that one
+      // stays the same over several slider steps (e.g. 280…320 px = 3 columns), so those steps changed nothing
+      for (const r of justify(ratios, g.start, g.end, w, S.tile, VG_GAP)) {
+        rows.push({ ...r, g, top: y });
+        y += r.ht + VG_GAP;
+      }
+    } else {
+      for (let i = g.start; i < g.end; i += cols) {
+        rows.push({ start: i, end: Math.min(i + cols, g.end), g, top: y, ht: VG.size });
+        y += VG.size + VG_GAP;
+      }
+    }
+  }
+  VG.rows = rows;
+  VG.ratios = ratios;
+  VG.height = y;
+  grid.style.height = y + 'px';
+  grid.style.setProperty('--vcols', cols);
+  grid.classList.toggle('justified', ratio);
+  vgridResetRows(); // row numbers / positions changed
+  vgridRestore(anchor);
+  vgridDraw();
+}
+
+function vgridDraw() {
+  if (!VG.rows.length || !VG.layer) return;
+  const sc = $('#photoScroll'), grid = $('#photoGrid');
+  const off = grid.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  const view = sc.scrollTop - off;
+  const top = view - VG_BUF, bottom = view + sc.clientHeight + VG_BUF;
+  const rowEnd = (r) => r.top + r.ht;
+  // first row reaching into the drawn area (binary search: rows are sorted by top)
+  let lo = 0, hi = VG.rows.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (rowEnd(VG.rows[mid]) < top) lo = mid + 1; else hi = mid; }
+  let to = lo;
+  while (to < VG.rows.length - 1 && VG.rows[to + 1].top <= bottom) to++;
+
+  // sticky title: the group of the row at the top of the window, once its own header has scrolled away
+  if (!VG.flat) {
+    let k = lo;
+    while (k < VG.rows.length - 1 && rowEnd(VG.rows[k]) <= Math.max(0, view)) k++;
+    const r = VG.rows[k];
+    const headerGone = view > 0 && r && !(r.h && r.top >= view);
+    VG.stick.hidden = !headerGone;
+    if (headerGone) VG.stick.firstChild.innerHTML = `${esc(r.g.title)}<small>${r.g.count}</small>`;
+  } else VG.stick.hidden = true;
+
+  if (lo === VG.from && to === VG.to) return;
+  VG.from = lo;
+  VG.to = to;
+  // Rows already on the page stay untouched: re-creating them made every loaded thumbnail blank for a moment
+  // whenever a new row came into range while scrolling. Only rows leaving the range are removed, new ones added.
+  for (const [k, el] of VG.nodes) if (k < lo || k > to) { el.remove(); VG.nodes.delete(k); }
+  const html = [], added = [];
+  for (let k = lo; k <= to; k++) {
+    if (VG.nodes.has(k)) continue;
+    const r = VG.rows[k];
+    added.push(k);
+    if (r.h) { html.push(`<h2 class="vh" style="top:${r.top}px">${esc(r.g.title)}<small>${r.g.count}</small></h2>`); continue; }
+    let tiles = '';
+    if (VG.ratios) {
+      // justified: widths from the proportions; a full row fills the width exactly (rounding goes to the last tile)
+      const ht = Math.round(r.ht * 100) / 100;
+      for (let i = r.start; i < r.end; i++) {
+        const st = r.last || i < r.end - 1 ? `width:${(VG.ratios[i] * r.ht).toFixed(2)}px` : 'flex:1 1 0';
+        tiles += tileHtml(VG.list[i], `data-i="${i}" style="${st}"`);
+      }
+      html.push(`<div class="vrow" style="top:${r.top}px;height:${ht}px">${tiles}</div>`);
+    } else {
+      for (let i = r.start; i < r.end; i++) tiles += tileHtml(VG.list[i], `data-i="${i}"`);
+      html.push(`<div class="vrow" style="top:${r.top}px">${tiles}</div>`);
+    }
+  }
+  if (!added.length) return;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html.join('');
+  const els = [...tpl.content.children];
+  added.forEach((k, j) => VG.nodes.set(k, els[j]));
+  VG.layer.append(tpl.content);
+  // thumbnails the browser already has (scrolled back, or the grid was rebuilt) show at once, without the fade-in
+  for (const el of els) for (const img of el.querySelectorAll('img')) if (img.complete && img.naturalWidth) img.classList.add('ok', 'instant');
+}
+
+// rows are rebuilt from the items on the next draw (after a layout change)
+function vgridResetRows() {
+  VG.from = VG.to = -1;
+  VG.nodes.clear();
+  if (VG.layer) VG.layer.innerHTML = '';
+}
+
+let vgFrame = 0;
+$('#photoScroll').addEventListener('scroll', () => {
+  if (!vgFrame) vgFrame = requestAnimationFrame(() => { vgFrame = 0; vgridDraw(); });
+}, { passive: true });
+new ResizeObserver(() => vgridLayout(false)).observe($('#photoGrid'));

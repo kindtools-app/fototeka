@@ -1,0 +1,54 @@
+# Tag v<version> (e.g. v1.0.0) → build Fototeka.exe on GitHub, attest where it came from, and create a DRAFT release
+# with it and SHA256SUMS.txt. Nothing is published until the draft is opened and "Publish release" is pressed.
+# Anyone can then check a download with:  gh attestation verify Fototeka.exe --repo ${{ github.repository }}
+# The MSIX for the Store is built locally (packaging/build-msix.ps1), because Partner Center signs it.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write      # create the draft release
+  id-token: write      # sign the attestation
+  attestations: write  # store the attestation
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: AI model files (for the AI tests; the app downloads them at run time)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download models-1 --repo ${{ github.repository }} --dir models --pattern '*.onnx'
+      - name: Check the tag matches the version
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          if ((Select-String -Path Directory.Build.props -Pattern "<Version>$([regex]::Escape($version))</Version>" -Quiet) -ne $true) {
+            throw "Tag ${{ github.ref_name }} does not match <Version> in Directory.Build.props"
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Test
+        run: dotnet test tests/Fototeka.Tests -c Release
+      - name: Build the exe
+        shell: pwsh
+        run: |
+          dotnet publish src/Fototeka -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
+          $hash = (Get-FileHash dist/Fototeka.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Fototeka.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/Fototeka.exe
+      - name: Draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create '${{ github.ref_name }}' --draft --verify-tag --title "${{ env.VERSION }}" --generate-notes `
+            dist/Fototeka.exe dist/SHA256SUMS.txt

@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Fototeka</RootNamespace>
+    <AssemblyName>Fototeka</AssemblyName>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- exe icon (Explorer, shortcuts); the same design as the phone app, built by tools\make_icon.py -->
+    <ApplicationIcon>fototeka.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <!-- local end-to-end tests of the self-update only (dotnet publish -p:UpdateTest=true; never released) -->
+  <PropertyGroup Condition="'$(UpdateTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);UPDATE_TEST</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+    <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.1" />
+    <PackageReference Include="MetadataExtractor" Version="2.9.3" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot\*" LogicalName="www/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="lang\*.json" LogicalName="lang/%(Filename)%(Extension)" />
+    <!-- the windows' own icon (title bar, taskbar, Alt+Tab) -->
+    <EmbeddedResource Include="fototeka.ico" LogicalName="fototeka.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fototeka.Tests" />
+  </ItemGroup>
+
+  <!-- AI search models (separate assembly, loaded only when the AI search is used) -->
+  <ItemGroup>
+    <!-- shared Kindtools code (git submodule): update check and self-update of the exe -->
+    <EmbeddedResource Include="..\..\models\vocab.txt" LogicalName="ai/vocab.txt" />
+    <EmbeddedResource Include="..\..\models\clip-text-dense.bin" LogicalName="ai/clip-text-dense.bin" />
+    <ProjectReference Include="..\..\external\kindtools-common\src\Kindtools.Common\Kindtools.Common.csproj" />
+  </ItemGroup>
+
+  <!-- minimal VLC for HEVC phone videos when no VLC is installed (separate assembly, loaded only when unpacked) -->
+  <ItemGroup>
+    <ProjectReference Include="..\Fototeka.Vlc\Fototeka.Vlc.csproj" />
+  </ItemGroup>
+
+  <!-- the pack's hash names its unpacked folder (BundledVlc.PackId): read without loading Fototeka.Vlc -->
+  <Target Name="VlcPackId" BeforeTargets="GetAssemblyAttributes">
+    <GetFileHash Files="..\..\vlc\vlc-mini.zip">
+      <Output TaskParameter="Hash" PropertyName="VlcPackHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>VlcPack</_Parameter1>
+        <_Parameter2>$(VlcPackHash)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
+  <!-- ONNX Runtime ships C++ import libraries (.lib, one of 21 MB) that land next to the exe: not needed to run -->
+  <Target Name="DropNativeImportLibs" AfterTargets="Publish">
+    <Delete Files="$(PublishDir)onnxruntime.lib;$(PublishDir)onnxruntime_providers_shared.lib;$(PublishDir)onnxruntime_providers_azure.lib" />
+  </Target>
+
+</Project>

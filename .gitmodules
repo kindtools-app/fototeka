@@ -1,0 +1,3 @@
+[submodule "external/kindtools-common"]
+	path = external/kindtools-common
+	url = https://github.com/kindtools-app/kindtools-common.git

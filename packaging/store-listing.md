@@ -1,0 +1,319 @@
+# Microsoft Store listing – Kindtools Fototeka
+
+Paste into Partner Center → submission → **Store listings** → each language.
+Fields: *Description*, *Short description*, *Product features* (one per line), *Search terms* (one per box, max 7),
+*Copyright*. Screenshots: `dist\store\<version>\<language>\` (1920×1080 PNG, upload in the numbered order: photos, AI search, preview,
+similar shots, map, calendar). Demo photos: Pexels (free licence), dates and places made up.
+Logos: `dist\store\<version>\` (app tile icon 300×300, box art 2160×2160, poster art 1440×2160).
+
+Same for every language:
+- **Price:** free
+- **Category:** Photo & video
+- **Copyright and trademark info:** © 2026 Kindtools
+- **Additional license terms:** https://github.com/kindtools-app/fototeka/blob/main/LICENSE
+- **Privacy policy** (Properties): https://github.com/kindtools-app/fototeka/blob/main/PRIVACY.md
+- **Support contact:** https://github.com/kindtools-app/fototeka/issues
+- **Website:** https://kindtools-app.github.io
+- **System requirements:** Windows 10 (1809) or later, x64; 8 GB RAM recommended for AI search; the AI model (about 225 MB) is downloaded on first use
+
+**Version 1.0.0:** first release in the Store, so there is no *What's new* text.
+
+---
+
+## English (en-us)
+
+**Short description**
+
+All your photos and videos in one place: a fast timeline, AI search, duplicates, and automatic backup from your phone. Offline.
+
+**Description**
+
+Kindtools Fototeka brings the photos and videos from all your folders into one fast timeline, grouped by year and month. Nothing is imported or moved: your files stay where they are.
+
+• Find photos by what is in them: type "beach", "birthday cake" or "sunset over the water". The AI search runs on your computer and understands many languages; its model (about 225 MB) is downloaded once, then it works offline.
+• Clean up: find duplicates by name and size or by identical content, and series of nearly identical shots with a hint for the best one. Unneeded copies go to the Recycle Bin, and the last copy in a group is always kept.
+• Back up your phone automatically: plug in a phone, memory card or camera and Fototeka copies only the new photos and videos. It checks the free disk space first and can remind you when the last backup gets old.
+• See your photos on a calendar and on a map heatmap made from their GPS data.
+• Favourites, albums and smart albums that keep themselves up to date.
+• Phone formats just work: HEIC photos, HEVC videos and motion photos, with no paid codecs.
+
+Fast with tens of thousands of photos, lossless rotation for JPG, drag photos out to an email or a folder, light and dark theme following Windows, and six languages: English, Polish, German, French, Spanish and Italian.
+
+Your photos never leave your computer. No account, no cloud, no ads and no tracking. Free; if Fototeka helps you, you can support it on Ko-fi.
+
+**Product features**
+
+One fast timeline for photos and videos from all your folders
+AI search by what is in the photo, offline, in many languages
+Duplicates: same name and size, identical content, similar shots
+Automatic backup from phones, memory cards and cameras
+Free disk space check before every backup, and a backup reminder
+Calendar and map heatmap of your photos
+Favourites, albums and smart albums
+HEIC photos, HEVC videos and motion photos without paid codecs
+Lossless rotation for JPG, delete to the Recycle Bin
+Light and dark theme, six languages
+Your photos stay on your computer: no account, no cloud
+Free, no ads, no tracking
+
+**Search terms**
+
+```
+photo viewer
+photos
+duplicate photos
+photo backup
+HEIC
+gallery
+AI photo search
+```
+
+---
+
+## Polski (pl-pl)
+
+**Short description**
+
+Wszystkie zdjęcia i filmy w jednym miejscu: szybka oś czasu, wyszukiwanie AI, duplikaty i automatyczna kopia z telefonu. Bez internetu.
+
+**Description**
+
+Kindtools Fototeka zbiera zdjęcia i filmy ze wszystkich Twoich folderów w jedną szybką oś czasu, pogrupowaną po latach i miesiącach. Nic nie jest importowane ani przenoszone: pliki zostają tam, gdzie są.
+
+• Szukaj po tym, co jest na zdjęciu: wpisz „plaża”, „tort urodzinowy” albo „zachód słońca nad wodą”. Wyszukiwanie AI działa na Twoim komputerze i rozumie wiele języków; jego model (ok. 225 MB) pobiera się raz, potem działa bez internetu.
+• Porządki: duplikaty po nazwie i rozmiarze albo po identycznej zawartości oraz serie prawie identycznych ujęć z podpowiedzią najlepszego. Zbędne kopie trafiają do Kosza, a ostatnia kopia w grupie zawsze zostaje.
+• Automatyczna kopia z telefonu: podłącz telefon, kartę pamięci albo aparat, a Fototeka skopiuje tylko nowe zdjęcia i filmy. Najpierw sprawdza wolne miejsce na dysku i może przypomnieć, gdy ostatnia kopia jest stara.
+• Zdjęcia w kalendarzu i na mapie ciepła z danych GPS.
+• Ulubione, albumy i albumy inteligentne, które same się aktualizują.
+• Formaty z telefonów po prostu działają: zdjęcia HEIC, filmy HEVC i zdjęcia ruchome, bez płatnych kodeków.
+
+Szybka przy dziesiątkach tysięcy zdjęć, bezstratne obracanie JPG, przeciąganie zdjęć do maila lub folderu, jasny i ciemny motyw zgodnie z Windows oraz sześć języków: polski, angielski, niemiecki, francuski, hiszpański i włoski.
+
+Twoje zdjęcia nigdy nie opuszczają komputera. Bez konta, bez chmury, bez reklam i bez śledzenia. Za darmo; jeśli Fototeka Ci pomaga, możesz ją wesprzeć na Ko-fi.
+
+**Product features**
+
+Jedna szybka oś czasu dla zdjęć i filmów ze wszystkich folderów
+Wyszukiwanie AI po tym, co jest na zdjęciu, bez internetu, w wielu językach
+Duplikaty: ta sama nazwa i rozmiar, identyczna zawartość, podobne ujęcia
+Automatyczna kopia z telefonów, kart pamięci i aparatów
+Sprawdzanie wolnego miejsca przed każdą kopią i przypomnienie o kopii
+Kalendarz i mapa ciepła zdjęć
+Ulubione, albumy i albumy inteligentne
+Zdjęcia HEIC, filmy HEVC i zdjęcia ruchome bez płatnych kodeków
+Bezstratne obracanie JPG, usuwanie do Kosza
+Jasny i ciemny motyw, sześć języków
+Zdjęcia zostają na Twoim komputerze: bez konta, bez chmury
+Za darmo, bez reklam, bez śledzenia
+
+**Search terms**
+
+```
+przeglądarka zdjęć
+zdjęcia
+duplikaty zdjęć
+kopia zdjęć z telefonu
+HEIC
+galeria
+wyszukiwanie AI
+```
+
+---
+
+## Deutsch (de-de)
+
+**Short description**
+
+Alle Fotos und Videos an einem Ort: schnelle Zeitleiste, KI-Suche, Duplikate und automatische Sicherung vom Handy. Offline.
+
+**Description**
+
+Kindtools Fototeka führt die Fotos und Videos aus all Ihren Ordnern in einer schnellen Zeitleiste zusammen, gruppiert nach Jahr und Monat. Nichts wird importiert oder verschoben: Ihre Dateien bleiben, wo sie sind.
+
+• Fotos nach Inhalt finden: Geben Sie „Strand“, „Geburtstagstorte“ oder „Sonnenuntergang am Wasser“ ein. Die KI-Suche läuft auf Ihrem Computer und versteht viele Sprachen; ihr Modell (ca. 225 MB) wird einmal heruntergeladen, danach funktioniert sie offline.
+• Aufräumen: Duplikate nach Name und Größe oder nach identischem Inhalt finden, dazu Serien fast gleicher Aufnahmen mit einem Hinweis auf die beste. Überflüssige Kopien wandern in den Papierkorb, die letzte Kopie einer Gruppe bleibt immer erhalten.
+• Handy automatisch sichern: Schließen Sie ein Handy, eine Speicherkarte oder eine Kamera an, und Fototeka kopiert nur die neuen Fotos und Videos. Vorher wird der freie Speicherplatz geprüft, und auf Wunsch erinnert Fototeka Sie, wenn die letzte Sicherung alt wird.
+• Ihre Fotos im Kalender und auf einer Heatmap-Karte aus den GPS-Daten.
+• Favoriten, Alben und intelligente Alben, die sich selbst aktualisieren.
+• Handy-Formate funktionieren einfach: HEIC-Fotos, HEVC-Videos und Bewegungsfotos, ohne kostenpflichtige Codecs.
+
+Schnell auch bei Zehntausenden Fotos, verlustfreies Drehen von JPG, Fotos per Ziehen in eine E-Mail oder einen Ordner, helles und dunkles Design passend zu Windows und sechs Sprachen: Deutsch, Englisch, Polnisch, Französisch, Spanisch und Italienisch.
+
+Ihre Fotos verlassen nie Ihren Computer. Kein Konto, keine Cloud, keine Werbung und kein Tracking. Kostenlos; wenn Fototeka Ihnen hilft, können Sie es auf Ko-fi unterstützen.
+
+**Product features**
+
+Eine schnelle Zeitleiste für Fotos und Videos aus allen Ordnern
+KI-Suche nach Bildinhalt, offline, in vielen Sprachen
+Duplikate: gleicher Name und Größe, identischer Inhalt, ähnliche Aufnahmen
+Automatische Sicherung von Handys, Speicherkarten und Kameras
+Prüfung des freien Speicherplatzes vor jeder Sicherung und Erinnerung
+Kalender und Heatmap-Karte Ihrer Fotos
+Favoriten, Alben und intelligente Alben
+HEIC-Fotos, HEVC-Videos und Bewegungsfotos ohne kostenpflichtige Codecs
+Verlustfreies Drehen von JPG, Löschen in den Papierkorb
+Helles und dunkles Design, sechs Sprachen
+Ihre Fotos bleiben auf Ihrem Computer: kein Konto, keine Cloud
+Kostenlos, keine Werbung, kein Tracking
+
+**Search terms**
+
+```
+Fotobetrachter
+Fotos
+doppelte Fotos
+Foto Backup
+HEIC
+Galerie
+KI Fotosuche
+```
+
+---
+
+## Français (fr-fr)
+
+**Short description**
+
+Toutes vos photos et vidéos au même endroit : chronologie rapide, recherche IA, doublons et sauvegarde automatique du téléphone. Hors ligne.
+
+**Description**
+
+Kindtools Fototeka réunit les photos et vidéos de tous vos dossiers dans une chronologie rapide, classée par année et par mois. Rien n'est importé ni déplacé : vos fichiers restent où ils sont.
+
+• Trouvez une photo par son contenu : tapez « plage », « gâteau d'anniversaire » ou « coucher de soleil sur l'eau ». La recherche IA tourne sur votre ordinateur et comprend de nombreuses langues ; son modèle (environ 225 Mo) est téléchargé une fois, puis elle fonctionne hors ligne.
+• Faites le tri : doublons par nom et taille ou par contenu identique, et séries de prises presque identiques avec une suggestion de la meilleure. Les copies inutiles vont à la Corbeille, et la dernière copie d'un groupe est toujours conservée.
+• Sauvegardez votre téléphone automatiquement : branchez un téléphone, une carte mémoire ou un appareil photo, et Fototeka copie seulement les nouvelles photos et vidéos. L'espace libre est vérifié avant, et un rappel peut vous prévenir quand la dernière sauvegarde date.
+• Vos photos dans un calendrier et sur une carte de chaleur issue des données GPS.
+• Favoris, albums et albums intelligents qui se mettent à jour tout seuls.
+• Les formats des téléphones fonctionnent sans effort : photos HEIC, vidéos HEVC et photos animées, sans codec payant.
+
+Rapide même avec des dizaines de milliers de photos, rotation sans perte des JPG, glisser-déposer vers un e-mail ou un dossier, thème clair et sombre selon Windows, et six langues : français, anglais, polonais, allemand, espagnol et italien.
+
+Vos photos ne quittent jamais votre ordinateur. Pas de compte, pas de cloud, pas de publicité, aucun pistage. Gratuit ; si Fototeka vous rend service, vous pouvez la soutenir sur Ko-fi.
+
+**Product features**
+
+Une chronologie rapide pour les photos et vidéos de tous vos dossiers
+Recherche IA par contenu, hors ligne, en de nombreuses langues
+Doublons : même nom et taille, contenu identique, prises similaires
+Sauvegarde automatique des téléphones, cartes mémoire et appareils photo
+Vérification de l'espace libre avant chaque sauvegarde, et rappel
+Calendrier et carte de chaleur de vos photos
+Favoris, albums et albums intelligents
+Photos HEIC, vidéos HEVC et photos animées sans codec payant
+Rotation sans perte des JPG, suppression vers la Corbeille
+Thème clair et sombre, six langues
+Vos photos restent sur votre ordinateur : pas de compte, pas de cloud
+Gratuit, sans publicité, sans pistage
+
+**Search terms**
+
+```
+visionneuse photo
+photos
+photos en double
+sauvegarde photos
+HEIC
+galerie
+recherche photo IA
+```
+
+---
+
+## Español (es-es)
+
+**Short description**
+
+Todas tus fotos y vídeos en un solo lugar: línea de tiempo rápida, búsqueda con IA, duplicados y copia automática del móvil. Sin conexión.
+
+**Description**
+
+Kindtools Fototeka reúne las fotos y vídeos de todas tus carpetas en una línea de tiempo rápida, agrupada por año y mes. No se importa ni se mueve nada: tus archivos se quedan donde están.
+
+• Busca fotos por lo que aparece en ellas: escribe «playa», «tarta de cumpleaños» o «puesta de sol sobre el agua». La búsqueda con IA se ejecuta en tu ordenador y entiende muchos idiomas; su modelo (unos 225 MB) se descarga una vez y después funciona sin conexión.
+• Pon orden: encuentra duplicados por nombre y tamaño o por contenido idéntico, y series de tomas casi iguales con una sugerencia de la mejor. Las copias que sobran van a la Papelera y la última copia de cada grupo siempre se conserva.
+• Copia tu móvil automáticamente: conecta un móvil, una tarjeta de memoria o una cámara y Fototeka copia solo las fotos y vídeos nuevos. Antes comprueba el espacio libre en el disco y puede recordarte cuándo la última copia se ha quedado antigua.
+• Tus fotos en un calendario y en un mapa de calor creado a partir de sus datos GPS.
+• Favoritos, álbumes y álbumes inteligentes que se actualizan solos.
+• Los formatos del móvil funcionan sin más: fotos HEIC, vídeos HEVC y fotos en movimiento, sin códecs de pago.
+
+Rápida incluso con decenas de miles de fotos, giro sin pérdida de JPG, arrastrar fotos a un correo o a una carpeta, tema claro y oscuro según Windows y seis idiomas: español, inglés, polaco, alemán, francés e italiano.
+
+Tus fotos nunca salen de tu ordenador. Sin cuenta, sin nube, sin anuncios y sin rastreo. Gratis; si Fototeka te resulta útil, puedes apoyarla en Ko-fi.
+
+**Product features**
+
+Una línea de tiempo rápida para fotos y vídeos de todas tus carpetas
+Búsqueda con IA por contenido, sin conexión, en muchos idiomas
+Duplicados: mismo nombre y tamaño, contenido idéntico, tomas parecidas
+Copia automática desde móviles, tarjetas de memoria y cámaras
+Comprobación del espacio libre antes de cada copia y recordatorio
+Calendario y mapa de calor de tus fotos
+Favoritos, álbumes y álbumes inteligentes
+Fotos HEIC, vídeos HEVC y fotos en movimiento sin códecs de pago
+Giro sin pérdida de JPG, eliminación a la Papelera
+Tema claro y oscuro, seis idiomas
+Tus fotos se quedan en tu ordenador: sin cuenta, sin nube
+Gratis, sin anuncios, sin rastreo
+
+**Search terms**
+
+```
+visor de fotos
+fotos
+fotos duplicadas
+copia de fotos
+HEIC
+galería
+búsqueda de fotos IA
+```
+
+---
+
+## Italiano (it-it)
+
+**Short description**
+
+Tutte le tue foto e i tuoi video in un unico posto: timeline veloce, ricerca IA, duplicati e backup automatico dal telefono. Offline.
+
+**Description**
+
+Kindtools Fototeka raccoglie le foto e i video di tutte le tue cartelle in un'unica timeline veloce, raggruppata per anno e mese. Niente viene importato o spostato: i tuoi file restano dove sono.
+
+• Trova le foto in base al contenuto: scrivi «spiaggia», «torta di compleanno» o «tramonto sull'acqua». La ricerca IA gira sul tuo computer e capisce molte lingue; il suo modello (circa 225 MB) si scarica una volta, poi funziona offline.
+• Fai ordine: trova i duplicati per nome e dimensione o per contenuto identico, e le serie di scatti quasi uguali con un suggerimento per il migliore. Le copie inutili finiscono nel Cestino e l'ultima copia di ogni gruppo viene sempre mantenuta.
+• Backup automatico del telefono: collega un telefono, una scheda di memoria o una fotocamera e Fototeka copia solo le foto e i video nuovi. Prima controlla lo spazio libero sul disco e può ricordarti quando l'ultimo backup è vecchio.
+• Le tue foto in un calendario e su una mappa di calore creata dai dati GPS.
+• Preferiti, album e album intelligenti che si aggiornano da soli.
+• I formati dei telefoni funzionano e basta: foto HEIC, video HEVC e foto in movimento, senza codec a pagamento.
+
+Veloce anche con decine di migliaia di foto, rotazione senza perdita dei JPG, trascinamento delle foto in un'e-mail o in una cartella, tema chiaro e scuro come Windows e sei lingue: italiano, inglese, polacco, tedesco, francese e spagnolo.
+
+Le tue foto non lasciano mai il tuo computer. Nessun account, nessun cloud, nessuna pubblicità e nessun tracciamento. Gratis; se Fototeka ti è utile, puoi sostenerla su Ko-fi.
+
+**Product features**
+
+Un'unica timeline veloce per foto e video di tutte le cartelle
+Ricerca IA per contenuto, offline, in molte lingue
+Duplicati: stesso nome e dimensione, contenuto identico, scatti simili
+Backup automatico da telefoni, schede di memoria e fotocamere
+Controllo dello spazio libero prima di ogni backup e promemoria
+Calendario e mappa di calore delle tue foto
+Preferiti, album e album intelligenti
+Foto HEIC, video HEVC e foto in movimento senza codec a pagamento
+Rotazione senza perdita dei JPG, eliminazione nel Cestino
+Tema chiaro e scuro, sei lingue
+Le tue foto restano sul tuo computer: nessun account, nessun cloud
+Gratis, senza pubblicità, senza tracciamento
+
+**Search terms**
+
+```
+visualizzatore foto
+foto
+foto duplicate
+backup foto
+HEIC
+galleria
+ricerca foto IA
+```
