@@ -341,7 +341,7 @@ public sealed partial class Library
                     _hashes[p.Path] = (p.M.Size, p.M.MTime, hash);
                 }
             }
-            catch { }
+            catch (Exception logEx) { FileOps.LogQuiet("skrót pliku (duplikaty)", logEx); }
             Interlocked.Increment(ref _hashJob.Done);
         });
         // forget files that are gone (but not while a folder is missing, e.g. an unplugged drive)
@@ -385,7 +385,7 @@ public sealed partial class Library
                     _hashes[k] = (s, m, parts[2]);
             }
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("wczytanie hash-cache.json", logEx); }
     }
 
     void SaveHashes()
@@ -395,7 +395,7 @@ public sealed partial class Library
             var d = _hashes.ToDictionary(kv => kv.Key, kv => $"{kv.Value.Size}|{kv.Value.MTime}|{kv.Value.Hash}");
             FileOps.WriteAtomic(_hashFile, JsonSerializer.SerializeToUtf8Bytes(d));
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("zapis hash-cache.json", logEx); }
     }
 
     /// <summary>Replaces the folder list and rescans. Nested / duplicate folders are dropped.</summary>
@@ -466,17 +466,27 @@ public sealed partial class Library
     /// Selected folders that don't exist now (unplugged drive, offline network share). The page asks for this with
     /// every state poll, and Directory.Exists on an offline \\server\share can take tens of seconds: so the answer comes
     /// from a cache, checked again in the background at most every 10 s (and by every scan). Never blocks.
+    /// A folder that was missing and is back (drive plugged in again) starts a rescan, so its photos return by themselves.
     /// </summary>
     public string[] MissingRoots()
     {
         if (Environment.TickCount64 - Interlocked.Read(ref _missingChecked) > 10_000 && Interlocked.Exchange(ref _missingBusy, 1) == 0)
             Task.Run(() =>
             {
-                try { CheckMissingRoots(); }
-                catch { }
+                try { RescanIfBack(_missing, CheckMissingRoots()); }
+                catch (Exception logEx) { FileOps.LogQuiet("sprawdzenie brakujących folderów", logEx); }
                 finally { Volatile.Write(ref _missingBusy, 0); }
             });
         return _missing;
+    }
+
+    /// <summary>Folders missing at the previous check that are there now (and still selected): rescan.</summary>
+    void RescanIfBack(string[] before, string[] now)
+    {
+        var back = before.Where(r => !now.Contains(r, StringComparer.OrdinalIgnoreCase) && Roots.Contains(r, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (back.Count == 0) return;
+        FileOps.Log($"folder znowu dostępny, skanuję ponownie: {string.Join(", ", back)}");
+        StartScan();
     }
 
     /// <summary>Checks the folders now (may block while a network folder does not answer) and updates <see cref="MissingRoots"/>.</summary>
@@ -632,7 +642,7 @@ public sealed partial class Library
             var d = JsonSerializer.Deserialize<Dictionary<string, Meta>>(s, Json);
             if (d != null) _cache = new Dictionary<string, Meta>(d, StringComparer.OrdinalIgnoreCase);
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("wczytanie pamięci metadanych", logEx); }
     }
 
     void SaveCache()

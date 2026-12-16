@@ -56,6 +56,19 @@ public static class FileOps
     }
 
     static readonly object LogLock = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> QuietCounts = new();
+
+    /// <summary>
+    /// For failures that are handled (the program goes on without that piece) but worth seeing in the log when
+    /// something does not work for a user. At most 3 lines per place and run, so a folder full of broken files
+    /// cannot fill the log.
+    /// </summary>
+    public static void LogQuiet(string where, Exception ex)
+    {
+        int n = QuietCounts.AddOrUpdate(where, 1, (_, c) => c + 1);
+        if (n <= 3) Log($"{where}: {ex.GetType().Name}: {ex.Message}");
+        else if (n == 4) Log($"{where}: kolejne takie błędy pomijam w tym uruchomieniu");
+    }
 
     public static void WriteAtomic(string path, byte[] data) => WriteAtomic(path, s => s.Write(data));
 

@@ -14,7 +14,17 @@ public static class MagickDecoder
 
     // One thread per image: by default ImageMagick (OpenMP) uses every core for each picture, and with several
     // thumbnails being made at once that kept the CPU at 100%. Parallelism comes from Work.Gate instead.
-    static MagickDecoder() => ResourceLimits.Thread = 1;
+    // Limits against "decompression bombs" (e.g. a 50 000 × 50 000 PNG in a scanned folder): over the memory limit
+    // ImageMagick moves pixels to a disk cache, over the disk limit (or the size limits) the read fails and the file
+    // simply has no thumbnail. Real photos, panoramas included, stay far below these.
+    static MagickDecoder()
+    {
+        ResourceLimits.Thread = 1;
+        ResourceLimits.Width = 65_000;
+        ResourceLimits.Height = 65_000;
+        ResourceLimits.Memory = 2UL * 1024 * 1024 * 1024;
+        ResourceLimits.Disk = 4UL * 1024 * 1024 * 1024;
+    }
 
     /// <summary>JPEG scaled so that the shorter (<paramref name="shortSideTarget"/>) or longer side is at most <paramref name="target"/> px.</summary>
     public static byte[] Render(string path, int target, bool shortSideTarget, int quality)

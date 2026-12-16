@@ -364,7 +364,7 @@ public static class Rotate
                 pos = segEnd;
             }
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("obrót: zapis orientacji w EXIF", logEx); }
         return false;
     }
 }

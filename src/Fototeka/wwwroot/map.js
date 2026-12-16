@@ -34,7 +34,7 @@ function renderMap() {
       zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 110, wheelDebounceTime: 15,
     }).setView([52, 19], 5);
     // tiles come through the local server, which keeps them on disk (Tiles.cs)
-    const tiles = IMG + '/api/tile/{z}/{x}/{y}';
+    const tiles = IMG + '/api/tile/{z}/{x}/{y}?' + KEYQ;
     // backdrop: the same map 3 levels coarser (scaled up) under the real one, so zooming out or panning
     // shows a slightly blurred map at once instead of empty fields while the detailed tiles load
     // It loads 1.5 screens around the view, enough for zooming out by two levels; under it a world

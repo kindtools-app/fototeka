@@ -36,9 +36,21 @@ public static class Program
         // started by an update: wait for the old instance to close (port, data folder)
         AppUpdates.AfterUpdateStart(args);
 
-        // "Dodaj do Fototeki" in Explorer: a running Fototeka takes the folder and comes to the front; this start ends here
+        // One Fototeka per data folder: a second start (double click, shortcut + exe) would scan, write the caches and
+        // copy from the same phone at the same time. It hands its folders ("Dodaj do Fototeki") to the running one, or
+        // just brings it to the front, and ends here. After an update the old instance may still be closing: wait for it.
         var toAdd = ExplorerMenu.FoldersToAdd(args).Where(Directory.Exists).ToList();
-        if (toAdd.Count > 0 && ExplorerMenu.SendToRunning(DataDir, toAdd)) return;
+        using var instance = SingleInstance.TryAcquire(DataDir, AppUpdates.UpdatedFrom != null ? TimeSpan.FromSeconds(30) : TimeSpan.Zero);
+        if (instance == null)
+        {
+            bool handed = toAdd.Count > 0 ? ExplorerMenu.SendToRunning(DataDir, toAdd) : ExplorerMenu.ShowRunning(DataDir);
+            if (Directory.Exists(DataDir))
+            {
+                FileOps.LogDir = DataDir;
+                FileOps.Log($"druga kopia: Fototeka już działa z tym folderem danych ({(handed ? "przekazano" : "brak odpowiedzi")}), koniec");
+            }
+            return;
+        }
 
         // first start with the portable folder: bring the old data over (copied, the old folder stays)
         bool portable = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FOTOTEKA_DATA"))
@@ -69,7 +81,9 @@ public static class Program
         Task.Run(() => ExplorerMenu.Sync(DataDir));
 
         updates.Blocked = () => devices.AnyRunning ? T("Poczekaj na koniec kopiowania z urządzenia, potem zainstaluj aktualizację.") : null;
-        var web = BuildServer(library, () => window, devices: devices, updates: updates);
+        // a new random key on every start: only our own window gets it (see Guard)
+        var key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        var web = BuildServer(library, () => window, devices: devices, updates: updates, key: key);
         web.StartAsync().GetAwaiter().GetResult();
         var url = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         library.ScanFinished += () => library.Ai?.OnScanFinished(); // AI search in use: index new photos now (else when idle)
@@ -88,7 +102,9 @@ public static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => FileOps.Log($"nieobsłużony błąd: {e.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, e) => FileOps.Log($"nieobsłużony błąd zadania: {e.Exception.GetBaseException()}");
         // "Otwórz Fototekę" in the reminder: start with the Devices window open
-        if (args.Contains(Reminder.OpenDevicesArg, StringComparer.OrdinalIgnoreCase)) url = url.TrimEnd('/') + "/?urzadzenia=1";
+        // the window opens the page with the key; the server turns it into a cookie (the page then removes it from the address)
+        url = url.TrimEnd('/') + "/?" + KeyParam + "=" + key;
+        if (args.Contains(Reminder.OpenDevicesArg, StringComparer.OrdinalIgnoreCase)) url += "&urzadzenia=1";
         window = new MainWindow(url, id => library.Get(id) is { Video: true } v ? v.Path : null, id => library.Get(id)?.Path);
         var notices = new List<string>();
         if (addedNotice != null) notices.Add(addedNotice);
@@ -101,7 +117,8 @@ public static class Program
         using var menuCts = new CancellationTokenSource();
         ExplorerMenu.Listen(DataDir, folders =>
         {
-            var notice = AddFromMenu(library, folders.Where(Directory.Exists).ToList());
+            // no folders: a second start that only asks to come to the front
+            var notice = folders.Count == 0 ? null : AddFromMenu(library, folders.Where(Directory.Exists).ToList());
             window.Dispatcher.BeginInvoke(() => window.BringToFront(notice));
         }, menuCts.Token);
         app.Run(window);
@@ -138,14 +155,14 @@ public static class Program
         catch { return 0; }
     }
 
-    public static WebApplication BuildServer(Library library, Func<MainWindow?> window, int? port = null, DeviceManager? devices = null, AppUpdates? updates = null)
+    public static WebApplication BuildServer(Library library, Func<MainWindow?> window, int? port = null, DeviceManager? devices = null, AppUpdates? updates = null, string? key = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
         builder.WebHost.UseUrls($"http://127.0.0.1:{port ?? PickPort()}");
         builder.Logging.ClearProviders();
         var app = builder.Build();
 
-        app.Use(Guard);
+        app.Use((ctx, next) => Guard(ctx, next, key));
         RequestWatch.Use(app); // hung requests → fototeka.log
         RequestWatch.Map(app);
         Api.Map(app, library, window);
@@ -183,8 +200,14 @@ public static class Program
     /// requests (or reach it through DNS rebinding). So: the Host must be the loopback address, requests coming
     /// from another site are refused, and every API POST must carry a custom header — which a foreign page cannot
     /// add without a CORS preflight that this server never approves.
+    /// Other programs and other users of this PC can reach 127.0.0.1 too, so with a key (a new random one on every
+    /// start) every API request must also carry it: as a cookie (set when the window opens "/?k=key") or as "k" in
+    /// the address (pictures, which the page loads from http://localhost:port — another site, so no cookie).
     /// </summary>
-    static async Task Guard(HttpContext ctx, Func<Task> next)
+    public const string KeyParam = "k";
+    public static string KeyCookie(int port) => "fk" + port;
+
+    static async Task Guard(HttpContext ctx, Func<Task> next, string? key)
     {
         var host = ctx.Request.Host.Host;
         bool loopback = host is "127.0.0.1" or "localhost";
@@ -192,13 +215,23 @@ public static class Program
         bool foreign = (site is "cross-site" or "same-site") && !OwnPicture(ctx);
         bool api = ctx.Request.Path.StartsWithSegments("/api");
         bool missingHeader = api && HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Headers[Api.ClientHeader] != "1";
-        if (!loopback || foreign || missingHeader)
+        bool keyInAddress = key != null && SameKey(ctx.Request.Query[KeyParam].ToString(), key);
+        bool missingKey = key != null && api && !keyInAddress && !SameKey(ctx.Request.Cookies[KeyCookie(ctx.Connection.LocalPort)], key);
+        if (!loopback || foreign || missingHeader || missingKey)
         {
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
         }
+        // the window's first request: from now on the page's own requests carry the key as a cookie
+        // (readable by the page's script, which adds it to the addresses of pictures)
+        if (keyInAddress && !api)
+            ctx.Response.Cookies.Append(KeyCookie(ctx.Connection.LocalPort), key!, new CookieOptions { Path = "/", SameSite = SameSiteMode.Strict, HttpOnly = false, IsEssential = true });
         await next();
     }
+
+    static bool SameKey(string? given, string key) =>
+        !string.IsNullOrEmpty(given) && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(given), System.Text.Encoding.UTF8.GetBytes(key));
 
     /// <summary>
     /// The page (http://127.0.0.1:port) loads its pictures from http://localhost:port — a separate connection pool, so

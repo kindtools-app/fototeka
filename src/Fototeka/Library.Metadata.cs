@@ -60,7 +60,7 @@ public sealed partial class Library
                 }
             }
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("odczyt metadanych zdjęcia", logEx); }
         if (or is >= 5 and <= 8) (w, h) = (h, w);
 
         var ext = System.IO.Path.GetExtension(path);
@@ -137,7 +137,7 @@ public sealed partial class Library
                 && (la != 0 || lo != 0) && Math.Abs(la) <= 90 && Math.Abs(lo) <= 180)
                 return (la, lo);
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("odczyt GPS z filmu", logEx); }
         return null;
     }
 
@@ -209,7 +209,7 @@ public sealed partial class Library
                 }
             }
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("odczyt metadanych filmu", logEx); }
         if (lat == null && Mp4Location(path) is { } loc) (lat, lon) = loc;
         if (dur is <= 0 or > 100 * 3600) dur = null;
         if (w == 0 || h == 0) w = h = 0;

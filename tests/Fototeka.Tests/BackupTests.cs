@@ -80,7 +80,8 @@ public class BackupTests
         using var dest = new TempDir();
         var src = new RecordingSource(3);
         Backup.Run(src, new BackupConfig { Dest = dest.Path, Mode = "move", Layout = "flat" }, new(), () => { }, new BackupProgress(), CancellationToken.None);
-        Assert.Equal(["list 0", "list 1", "list 2", "copy 0", "delete 0", "copy 1", "delete 1", "copy 2", "delete 2"], src.Log);
+        // each file is read twice: the copy, then once more to compare bytes before deleting it from the device
+        Assert.Equal(["list 0", "list 1", "list 2", "copy 0", "copy 0", "delete 0", "copy 1", "copy 1", "delete 1", "copy 2", "copy 2", "delete 2"], src.Log);
     }
 
     [Fact]

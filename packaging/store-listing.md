@@ -1,7 +1,7 @@
 # Microsoft Store listing – Kindtools Fototeka
 
 Paste into Partner Center → submission → **Store listings** → each language.
-Fields: *Description*, *Short description*, *Product features* (one per line), *Search terms* (one per box, max 7),
+Fields: *What's new in this version*, *Description*, *Short description*, *Product features* (one per line), *Search terms* (one per box, max 7),
 *Copyright*. Screenshots: `dist\store\<version>\<language>\` (1920×1080 PNG, upload in the numbered order: photos, AI search, preview,
 similar shots, map, calendar). Demo photos: Pexels (free licence), dates and places made up.
 Logos: `dist\store\<version>\` (app tile icon 300×300, box art 2160×2160, poster art 1440×2160).
@@ -16,11 +16,21 @@ Same for every language:
 - **Website:** https://kindtools-app.github.io
 - **System requirements:** Windows 10 (1809) or later, x64; 8 GB RAM recommended for AI search; the AI model (about 225 MB) is downloaded on first use
 
-**Version 1.0.0:** first release in the Store, so there is no *What's new* text.
+**Version 1.1.0 in the Store:** use the *What's new* texts below unchanged (they also cover the unreleased 1.0.1 fixes since 1.0.0).
 
 ---
 
 ## English (en-us)
+
+**What's new in this version**
+
+• Clear month headers in the timeline; the circle next to a month selects all its photos.
+• Grouping "Auto": by year for all years, by month once you pick a year or month.
+• Calendar: Ctrl+click or Shift+click to show several months or years at once (e.g. January 2014 and March 2020), with a list to remove them one by one.
+• Ctrl+A selects everything shown.
+• A folder on an external drive comes back by itself when you plug the drive in again.
+• Moving from a phone: each copy is compared byte by byte before the file is deleted from the phone.
+• Starting Fototeka again brings the open window to the front; version number in the title bar; small fixes.
 
 **Short description**
 
@@ -72,6 +82,16 @@ AI photo search
 
 ## Polski (pl-pl)
 
+**What's new in this version**
+
+• Wyraźne nagłówki miesięcy na osi czasu; kółko przy miesiącu zaznacza wszystkie jego zdjęcia.
+• Grupowanie „Auto”: latami przy wszystkich latach, miesiącami po wybraniu roku lub miesiąca.
+• Kalendarz: Ctrl+klik albo Shift+klik pokazuje kilka miesięcy lub lat naraz (np. styczeń 2014 i marzec 2020), z listą do usuwania pojedynczo.
+• Ctrl+A zaznacza wszystko, co widać.
+• Folder z dysku zewnętrznego wraca sam po ponownym podłączeniu dysku.
+• Przenoszenie z telefonu: każda kopia jest porównywana bajt po bajcie, zanim plik zniknie z telefonu.
+• Ponowne uruchomienie Fototeki przywołuje otwarte okno; numer wersji na górnym pasku; drobne poprawki.
+
 **Short description**
 
 Wszystkie zdjęcia i filmy w jednym miejscu: szybka oś czasu, wyszukiwanie AI, duplikaty i automatyczna kopia z telefonu. Bez internetu.
@@ -121,6 +141,16 @@ wyszukiwanie AI
 ---
 
 ## Deutsch (de-de)
+
+**What's new in this version**
+
+• Deutliche Monatsüberschriften in der Zeitleiste; der Kreis neben einem Monat wählt alle seine Fotos aus.
+• Gruppierung „Auto“: nach Jahr bei allen Jahren, nach Monat, sobald ein Jahr oder Monat gewählt ist.
+• Kalender: Strg+Klick oder Umschalt+Klick zeigt mehrere Monate oder Jahre zugleich (z. B. Januar 2014 und März 2020), mit einer Liste zum einzelnen Entfernen.
+• Strg+A wählt alles Angezeigte aus.
+• Ein Ordner auf einem externen Laufwerk kommt von selbst zurück, wenn das Laufwerk wieder angeschlossen wird.
+• Verschieben vom Handy: Jede Kopie wird Byte für Byte verglichen, bevor die Datei vom Handy gelöscht wird.
+• Ein zweiter Start holt das offene Fenster nach vorn; Versionsnummer in der Titelleiste; kleine Korrekturen.
 
 **Short description**
 
@@ -172,6 +202,16 @@ KI Fotosuche
 
 ## Français (fr-fr)
 
+**What's new in this version**
+
+• En-têtes de mois bien visibles dans la chronologie ; le cercle à côté d’un mois sélectionne toutes ses photos.
+• Regroupement « Auto » : par année pour toutes les années, par mois dès qu’une année ou un mois est choisi.
+• Calendrier : Ctrl+clic ou Maj+clic affiche plusieurs mois ou années à la fois (par ex. janvier 2014 et mars 2020), avec une liste pour les retirer un par un.
+• Ctrl+A sélectionne tout ce qui est affiché.
+• Un dossier sur un disque externe revient tout seul quand le disque est rebranché.
+• Déplacement depuis le téléphone : chaque copie est comparée octet par octet avant que le fichier soit supprimé du téléphone.
+• Relancer Fototeka ramène la fenêtre ouverte au premier plan ; numéro de version dans la barre de titre ; petites corrections.
+
 **Short description**
 
 Toutes vos photos et vidéos au même endroit : chronologie rapide, recherche IA, doublons et sauvegarde automatique du téléphone. Hors ligne.
@@ -222,6 +262,16 @@ recherche photo IA
 
 ## Español (es-es)
 
+**What's new in this version**
+
+• Encabezados de mes bien visibles en la cronología; el círculo junto a un mes selecciona todas sus fotos.
+• Agrupación «Auto»: por año con todos los años, por mes al elegir un año o un mes.
+• Calendario: Ctrl+clic o Mayús+clic muestra varios meses o años a la vez (p. ej., enero de 2014 y marzo de 2020), con una lista para quitarlos uno a uno.
+• Ctrl+A selecciona todo lo que se ve.
+• Una carpeta de un disco externo vuelve sola al conectar de nuevo el disco.
+• Mover desde el teléfono: cada copia se compara byte a byte antes de borrar el archivo del teléfono.
+• Abrir Fototeka de nuevo trae al frente la ventana abierta; número de versión en la barra de título; pequeñas correcciones.
+
 **Short description**
 
 Todas tus fotos y vídeos en un solo lugar: línea de tiempo rápida, búsqueda con IA, duplicados y copia automática del móvil. Sin conexión.
@@ -271,6 +321,16 @@ búsqueda de fotos IA
 ---
 
 ## Italiano (it-it)
+
+**What's new in this version**
+
+• Intestazioni dei mesi ben visibili nella cronologia; il cerchio accanto a un mese seleziona tutte le sue foto.
+• Raggruppamento «Auto»: per anno con tutti gli anni, per mese quando scegli un anno o un mese.
+• Calendario: Ctrl+clic o Maiusc+clic mostra più mesi o anni insieme (ad es. gennaio 2014 e marzo 2020), con un elenco per toglierli uno alla volta.
+• Ctrl+A seleziona tutto ciò che è visibile.
+• Una cartella su un disco esterno torna da sola quando ricolleghi il disco.
+• Spostamento dal telefono: ogni copia viene confrontata byte per byte prima di eliminare il file dal telefono.
+• Riaprire Fototeka porta in primo piano la finestra aperta; numero di versione nella barra del titolo; piccole correzioni.
 
 **Short description**
 

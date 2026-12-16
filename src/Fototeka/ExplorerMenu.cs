@@ -85,11 +85,17 @@ public static class ExplorerMenu
     // ---------------------------------------------------------------- handing the folder to a running Fototeka
 
     /// <summary>Per Windows session and data folder (a test profile has its own Fototeka).</summary>
-    static string PipeName(string dataDir)
-    {
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(dataDir).ToLowerInvariant())))[..12];
-        return $"Fototeka-{System.Diagnostics.Process.GetCurrentProcess().SessionId}-{hash}";
-    }
+    static string PipeName(string dataDir) => $"Fototeka-{System.Diagnostics.Process.GetCurrentProcess().SessionId}-{DataHash(dataDir)}";
+
+    /// <summary>Short hash of the data folder: names the pipe and the single-instance lock of that data folder.</summary>
+    public static string DataHash(string dataDir) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(dataDir).ToLowerInvariant())))[..12];
+
+    /// <summary>Sent instead of folders by a second start: the running Fototeka only comes to the front.</summary>
+    public const string ShowRequest = "\u0001show";
+
+    /// <summary>Second start without folders: brings the running Fototeka to the front. False when none answers.</summary>
+    public static bool ShowRunning(string dataDir) => SendToRunning(dataDir, [ShowRequest]);
 
     /// <summary>Second start: gives the folders to the Fototeka that runs with this data folder. False when none runs.</summary>
     public static bool SendToRunning(string dataDir, IReadOnlyList<string> folders)
@@ -124,9 +130,10 @@ public static class ExplorerMenu
                     using var ms = new MemoryStream();
                     var readAll = pipe.CopyToAsync(ms, ct);
                     if (await Task.WhenAny(readAll, Task.Delay(5000, ct)) != readAll) continue; // a client that sends nothing
-                    var folders = Encoding.UTF8.GetString(ms.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        .Take(50).ToList();
-                    if (folders.Count > 0) received(folders);
+                    var lines = Encoding.UTF8.GetString(ms.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    bool show = lines.Contains(ShowRequest);
+                    var folders = lines.Where(l => l != ShowRequest).Take(50).ToList();
+                    if (folders.Count > 0 || show) received(folders); // no folders: just come to the front
                 }
                 catch (OperationCanceledException) { return; }
                 catch (IOException) when (first) { return; } // another Fototeka with this data folder already listens

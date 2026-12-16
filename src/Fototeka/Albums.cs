@@ -149,7 +149,7 @@ public static class Albums
         {
             var p = string.IsNullOrWhiteSpace(parent) ? DefaultParent : parent;
             long? free = null;
-            try { free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(p))!).AvailableFreeSpace; } catch { }
+            try { free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(p))!).AvailableFreeSpace; } catch (Exception logEx) { FileOps.LogQuiet("wolne miejsce na dysku", logEx); }
             return Results.Json(new { parent = p, desktop = DefaultParent, albums = List(p), free });
         });
 

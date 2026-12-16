@@ -194,14 +194,14 @@ public sealed class MainWindow : Window
     });
 
     /// <summary>A folder came from Explorer's menu while Fototeka runs: the window comes to the front and the page says so.</summary>
-    public void BringToFront(string script)
+    public void BringToFront(string? script)
     {
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Show();
         Activate();
         Topmost = true; Topmost = false; // to the front also when Windows would only flash the taskbar button
         _web.Focus();
-        _pendingScript = script;
+        if (script != null) _pendingScript = script;
         RunPending();
     }
 

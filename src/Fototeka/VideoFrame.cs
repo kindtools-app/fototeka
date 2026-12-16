@@ -54,7 +54,7 @@ public static class VideoFrame
                 if (DateTime.UtcNow - d.LastWriteTimeUtc > TimeSpan.FromHours(1))
                     try { d.Delete(true); } catch { }
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("sprzątanie folderu tymczasowego VLC", logEx); }
     }
 
     public static async Task<byte[]?> GrabAsync(string path, double? duration, int shortSide, CancellationToken ct = default)
@@ -243,7 +243,7 @@ public static class VideoFrame
                 return quarter switch { 1 => 8, 2 => 3, 3 => 6, _ => 1 };
             }
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("orientacja filmu", logEx); }
         return 1;
     }
 }

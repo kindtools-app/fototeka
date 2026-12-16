@@ -192,12 +192,12 @@ public sealed class SimilarIndex
                 return new ConcurrentDictionary<string, CacheEntry>(
                     JsonSerializer.Deserialize<Dictionary<string, CacheEntry>>(File.ReadAllText(_cacheFile)) ?? [], StringComparer.OrdinalIgnoreCase);
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("wczytanie pamięci podobnych zdjęć", logEx); }
         return new ConcurrentDictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
     }
 
     void Save()
     {
-        try { if (_cache != null) FileOps.WriteAtomic(_cacheFile, JsonSerializer.SerializeToUtf8Bytes(_cache)); } catch { }
+        try { if (_cache != null) FileOps.WriteAtomic(_cacheFile, JsonSerializer.SerializeToUtf8Bytes(_cache)); } catch (Exception logEx) { FileOps.LogQuiet("zapis pamięci podobnych zdjęć", logEx); }
     }
 }

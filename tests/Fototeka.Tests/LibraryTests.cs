@@ -76,6 +76,31 @@ public class LibraryTests
     }
 
     [Fact]
+    public void A_missing_folder_that_comes_back_is_scanned_again_by_itself()
+    {
+        using var lib = new TempDir();
+        using var data = new TempDir();
+        var drive = lib.Sub("drive");
+        TestFiles.Jpeg(Path.Combine(drive, "IMG.jpg"));
+        Scan(data.Path, drive);
+        var hidden = drive + "-unplugged";
+        Directory.Move(drive, hidden); // "unplug" the drive
+
+        var l = new Library(data.Path);
+        l.StartScan();
+        WaitScan(l);
+        Assert.Empty(l.All);
+        Assert.Equal(new[] { drive }, l.CheckMissingRoots());
+
+        Directory.Move(hidden, drive); // plugged in again: no click on "Odśwież"
+        var gen = l.ScanGen;
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while ((l.ScanGen == gen || l.Scanning) && DateTime.UtcNow < until) { l.MissingRoots(); Thread.Sleep(100); }
+        Assert.Empty(l.MissingRoots());
+        Assert.Single(l.All);
+    }
+
+    [Fact]
     public void Duplicate_rules_and_stable_ids_after_remove()
     {
         using var lib = new TempDir();

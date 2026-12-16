@@ -41,7 +41,7 @@ public static class Reminder
             var f = SettingsFile(dataDir);
             if (File.Exists(f)) return JsonSerializer.Deserialize<ReminderSettings>(File.ReadAllText(f)) ?? new();
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("wczytanie ustawień przypomnienia", logEx); }
         return new();
     }
 

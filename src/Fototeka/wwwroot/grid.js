@@ -22,11 +22,12 @@ function vgridSet(list, keyOf, titleOf, flat) {
   }
   VG.list = list;
   VG.flat = !!flat;
+  delete VG.stick.dataset.g;
   VG.groups = [];
   let cur = null;
   list.forEach((p, i) => {
     const k = keyOf(p);
-    if (k !== cur || !VG.groups.length) { cur = k; VG.groups.push({ title: titleOf(k, p), start: i, end: i + 1 }); }
+    if (k !== cur || !VG.groups.length) { cur = k; VG.groups.push({ title: titleOf(k, p), start: i, end: i + 1, idx: VG.groups.length }); }
     else VG.groups[VG.groups.length - 1].end = i + 1;
   });
   for (const g of VG.groups) g.count = countText(list.slice(g.start, g.end));
@@ -163,7 +164,11 @@ function vgridDraw() {
     const r = VG.rows[k];
     const headerGone = view > 0 && r && !(r.h && r.top >= view);
     VG.stick.hidden = !headerGone;
-    if (headerGone) VG.stick.firstChild.innerHTML = `${esc(r.g.title)}<small>${r.g.count}</small>`;
+    if (headerGone && VG.stick.dataset.g !== String(r.g.idx)) {
+      VG.stick.dataset.g = r.g.idx;
+      VG.stick.firstChild.innerHTML = vgHeadHtml(r.g);
+      vgridSyncChecks(VG.stick);
+    }
   } else VG.stick.hidden = true;
 
   if (lo === VG.from && to === VG.to) return;
@@ -177,7 +182,7 @@ function vgridDraw() {
     if (VG.nodes.has(k)) continue;
     const r = VG.rows[k];
     added.push(k);
-    if (r.h) { html.push(`<h2 class="vh" style="top:${r.top}px">${esc(r.g.title)}<small>${r.g.count}</small></h2>`); continue; }
+    if (r.h) { html.push(`<h2 class="vh" style="top:${r.top}px">${vgHeadHtml(r.g)}</h2>`); continue; }
     let tiles = '';
     if (VG.ratios) {
       // justified: widths from the proportions; a full row fills the width exactly (rounding goes to the last tile)
@@ -200,6 +205,34 @@ function vgridDraw() {
   VG.layer.append(tpl.content);
   // thumbnails the browser already has (scrolled back, or the grid was rebuilt) show at once, without the fade-in
   for (const el of els) for (const img of el.querySelectorAll('img')) if (img.complete && img.naturalWidth) img.classList.add('ok', 'instant');
+  vgridSyncChecks(VG.layer);
+}
+
+// Group header: ○ (select the whole month / year) · TITLE · line · count ("STYCZEŃ 2025 ○ ──── 212 zdjęć")
+function vgHeadHtml(g) {
+  return `<button class="gck" data-g="${g.idx}" title="${et('Zaznacz wszystkie z tej grupy (drugi klik odznacza)')}"></button>`
+    + `<span class="vt">${esc(g.title)}</span><span class="vline"></span><small>${g.count}</small>`;
+}
+
+/** How much of group g is selected: 0 none, 1 some, 2 all. */
+function vgGroupSel(g) {
+  let n = 0;
+  for (let i = g.start; i < g.end; i++) if (S.sel.has(VG.list[i].id)) n++;
+  return n === 0 ? 0 : n === g.end - g.start ? 2 : 1;
+}
+
+/** The ○ / – / ✓ of the group headers on the page (after any selection change; only the drawn headers). */
+function vgridSyncChecks(root) {
+  if (VG.flat || !VG.layer) return;
+  const roots = root ? [root] : [VG.layer, VG.stick];
+  for (const r of roots) for (const b of r.querySelectorAll('.gck')) {
+    const g = VG.groups[+b.dataset.g];
+    if (!g) continue;
+    const st = vgGroupSel(g);
+    b.classList.toggle('all', st === 2);
+    b.classList.toggle('part', st === 1);
+    b.setAttribute('aria-pressed', st === 2 ? 'true' : st === 1 ? 'mixed' : 'false');
+  }
 }
 
 // rows are rebuilt from the items on the next draw (after a layout change)

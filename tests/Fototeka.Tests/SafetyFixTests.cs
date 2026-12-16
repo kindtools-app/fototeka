@@ -198,7 +198,8 @@ public class SafetyFixTests
         {
             src = new Watched(new DriveSource(d.Root));
             int n = 0;
-            src.OnCopy = f => { if (++n == 2) Assert.Null(mgr!.Configure(new DeviceManager.ConfigRequest(dev.Id, null, BackupMode.Copy, null, null, null, null))); };
+            // reads: 1 = copy of the first file, 2 = its byte check before deleting, 3 = copy of the second file (switch to Copy here)
+            src.OnCopy = f => { if (++n == 3) Assert.Null(mgr!.Configure(new DeviceManager.ConfigRequest(dev.Id, null, BackupMode.Copy, null, null, null, null))); };
             return src;
         });
         provider.Devices.Add(dev);

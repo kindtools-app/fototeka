@@ -210,7 +210,7 @@ public static class Api
             int or = 1;
             if (!video)
             {
-                try { or = (await Task.Run(() => Library.ReadMeta(fi.FullName, fi.Length, mtime))).Or; } catch { }
+                try { or = (await Task.Run(() => Library.ReadMeta(fi.FullName, fi.Length, mtime))).Or; } catch (Exception logEx) { FileOps.LogQuiet("orientacja w podglądzie folderu", logEx); }
             }
             var p = new Photo(-1, fi.FullName, fi.Name, fi.DirectoryName ?? "", video, new Meta(fi.Length, mtime, null, null, null, null, or, 0, 0));
             return await CachedThumb(p, ctx);

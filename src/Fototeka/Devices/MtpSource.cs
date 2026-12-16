@@ -132,13 +132,13 @@ public sealed class MtpSource(string devicePath) : IMediaSource, IDisposable
             if (it.ExtendedProperty("System.DateModified") is DateTime d && d.Year > 1970)
                 return DateTime.SpecifyKind(d, DateTimeKind.Utc).ToLocalTime();
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("data pliku z urządzenia", logEx); }
         try
         {
             DateTime m = it.ModifyDate;
             if (m.Year > 1970) return m;
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("data pliku z urządzenia (zapas)", logEx); }
         return DateTime.MinValue;
     }
 

@@ -167,7 +167,7 @@ public sealed class DeviceManager : IDisposable
         FlatCounting = Task.Run(() =>
         {
             int n = 0;
-            try { if (Directory.Exists(dest)) n = Reorganize.Candidates(dest).Count; } catch { }
+            try { if (Directory.Exists(dest)) n = Reorganize.Candidates(dest).Count; } catch (Exception logEx) { FileOps.LogQuiet("liczenie plików do uporządkowania", logEx); }
             lock (_lock) _flat[dest] = (DateTime.UtcNow, n);
         });
         return f.Count;
@@ -487,7 +487,7 @@ public sealed class DeviceManager : IDisposable
     static Dictionary<string, string> LoadIndex(string file)
     {
         try { if (File.Exists(file)) return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file)) ?? new(); }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("wczytanie indeksu kopii", logEx); }
         return new();
     }
 
@@ -502,7 +502,7 @@ public sealed class DeviceManager : IDisposable
         {
             FileOps.WriteAtomic(_file, System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(_configs, Json)));
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("zapis ustawień urządzeń", logEx); }
     }
 
     readonly List<Thread> _threads = [];

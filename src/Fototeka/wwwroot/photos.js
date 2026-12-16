@@ -2,20 +2,27 @@
 // Photos view: toolbar, filters, AI search, grid, selection, favourites / marks, rotate (calendar: calnav.js, menu: ctxmenu.js).
 
 // ---------------------------------------------------------------- photos view: toolbar
-function initSeg(id, attr, key, onChange) {
+function initSeg(id, attr, key, onChange, prefKey = key) {
   const seg = $(id);
   const sync = () => { for (const b of seg.children) b.classList.toggle('active', b.dataset[attr] === S[key]); };
   seg.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     S[key] = b.dataset[attr];
-    setPref(key, S[key]);
+    setPref(prefKey, S[key]);
     sync();
     onChange();
   });
   sync();
 }
-initSeg('#groupSeg', 'group', 'group', () => renderPhotos());
+initSeg('#groupSeg', 'group', 'group', () => renderPhotos(), 'group2');
+// "Auto" follows the calendar navigator: all years (or only whole years chosen there) → by year; a chosen year,
+// month(s) or day(s) → by month
+function groupNow() {
+  if (S.group !== 'auto') return S.group;
+  const ps = periodsOf(S.period);
+  return S.cal.level === 'years' && ps.every((P) => P.m == null) ? 'year' : 'month';
+}
 initSeg('#orderSeg', 'order', 'order', () => renderPhotos());
 // Kind tiles are switches: any mix of Zdjęcia / Filmy / Zrzuty ekranu / Inne — in the Zdjęcia tab (S.kind) and, on
 // their own, on the map (S.mapKind). A choice is 'all' or the chosen kinds in KINDS order joined with commas
@@ -427,7 +434,7 @@ function renderPhotos() {
   }
   empty.hidden = true;
 
-  const group = ai ? 'none' : S.group; // AI results: one list, best match first
+  const group = ai ? 'none' : groupNow(); // AI results: one list, best match first
   const keyOf = group === 'year' ? (p) => String(p.y)
     : group === 'month' ? (p) => p.t.slice(0, 7)
       : () => '';
@@ -437,6 +444,8 @@ function renderPhotos() {
 }
 
 $('#photoGrid').addEventListener('click', (e) => {
+  const gck = e.target.closest('.gck');
+  if (gck) { selectGroup(VG.groups[+gck.dataset.g]); return; }
   const el = e.target.closest('.tile');
   if (!el) return;
   const i = +el.dataset.i;
@@ -477,6 +486,12 @@ function rangeSel(a, b) {
   S.lastSel = b;
   updateSelBar();
 }
+// ○ in a month / year header: the whole group; when all of it is selected already, the click unselects it
+function selectGroup(g) {
+  if (!g) return;
+  selectItems(S.list.slice(g.start, g.end), vgGroupSel(g) !== 2);
+  updateSelBar();
+}
 function clearSel() {
   const ids = new Set(S.sel);
   S.sel.clear();
@@ -491,6 +506,7 @@ function updateSelBar() {
   const n = items.length;
   $('#selBar').hidden = !n;
   document.body.classList.toggle('selecting', n > 0);
+  vgridSyncChecks(); // ○ / – / ✓ of the month / year headers
   if (!n) return;
   $('#selInfo').textContent = t('Zaznaczono {0} ({1})', plikow(n), fmtSize(items.reduce((a, p) => a + p.s, 0)));
   $('#selFav').textContent = items.every((p) => p.f) ? t('♡ Usuń z ulubionych') : t('♥ Do ulubionych');
@@ -498,7 +514,6 @@ function updateSelBar() {
   $('#selOther').textContent = items.every((p) => p.o) ? t('🗂 Usuń z Inne') : t('🗂 Do Inne');
 }
 
-$('#selAll').addEventListener('click', () => { selectItems(S.list, true); updateSelBar(); });
 $('#selClear').addEventListener('click', clearSel);
 $('#selFav').addEventListener('click', () => { const items = selectedItems(); setFav(items, !items.every((p) => p.f)); });
 $('#selShot').addEventListener('click', () => { const items = selectedItems(); setShot(items, !items.every((p) => p.ss)); });

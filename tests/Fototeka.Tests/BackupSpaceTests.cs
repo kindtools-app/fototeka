@@ -106,7 +106,7 @@ public class BackupSpaceTests
         // enough at the check before copying and for 2 files, then another program takes the space
         WithFree(dest.Path, n => n <= 2 ? 100 * GB : Backup.KeepFree, () => Assert.Throws<Backup.NoSpaceException>(() =>
             Backup.Run(src, new BackupConfig { Dest = dest.Path, Mode = "move", Layout = "flat" }, new(), () => { }, prog, CancellationToken.None)));
-        Assert.Equal((2, 2), (src.Copies, prog.Copied)); // not 20 more attempts
+        Assert.Equal((4, 2), (src.Copies, prog.Copied)); // 2 files, each read twice (copy + byte check before deleting); not 20 more attempts
         Assert.Equal(2, src.Deletes);                     // only the 2 verified copies left the device
         Assert.Equal(0, prog.Failed);
     }

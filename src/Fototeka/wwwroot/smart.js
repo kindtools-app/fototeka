@@ -71,7 +71,8 @@ function openSmart(a) {
   const n = Object.values(S.f).filter(Boolean).length;
   $('#filtersBadge').textContent = n ? n : '';
   S.period = v.period || null;
-  if (S.period) { S.cal.y = S.period.y; if (S.period.m) S.cal.m = S.period.m; S.cal.level = S.period.m ? 'days' : 'months'; }
+  if (S.period && S.period.list) S.cal.level = 'years'; // a Ctrl choice from the calendar: listed under it
+  else if (S.period) { S.cal.y = S.period.y; if (S.period.m) S.cal.m = S.period.m; S.cal.level = S.period.m ? 'days' : 'months'; }
   S.dirty = allDirty();
   setView('photos'); // draws the grid (everything is marked to be drawn again)
   $('#photoScroll').scrollTop = 0;

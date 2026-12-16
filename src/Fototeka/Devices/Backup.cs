@@ -409,7 +409,7 @@ public static partial class Backup
                 if (TempName().IsMatch(f.Name) && DateTime.UtcNow - f.LastWriteTimeUtc > StaleTemp)
                     try { f.Delete(); } catch { }
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("sprzątanie starych plików tymczasowych", logEx); }
     }
 
     static string NewTemp(string tmpDir, SourceFile f) => Path.Combine(tmpDir, Guid.NewGuid().ToString("N") + Path.GetExtension(f.Name));
@@ -464,7 +464,17 @@ public static partial class Backup
             }
             index[key] = Path.GetRelativePath(cfg.Dest, target);
             // move: the original goes only when the copy is provably complete (a device that does not report the size keeps its file)
-            if (f.Size > 0 && len == f.Size && SizeMatches(Path.Combine(cfg.Dest, index[key]), f) && mayDelete()) { src.Delete(f); prog.Moved++; }
+            // and the device file, read once more, has exactly the bytes of our copy (a read that came back damaged but
+            // with the right length must not cost the only good copy)
+            var saved = Path.Combine(cfg.Dest, index[key]);
+            if (f.Size > 0 && len == f.Size && SizeMatches(saved, f) && mayDelete())
+            {
+                if (DeviceFileEquals(src, f, saved, tmpDir(), prog, ct))
+                {
+                    if (mayDelete()) { src.Delete(f); prog.Moved++; }
+                }
+                else prog.Fail($"{f.Rel}: " + T("kopia w folderze docelowym różni się od pliku na urządzeniu — plik zostaje na urządzeniu"));
+            }
         }
         finally
         {
@@ -534,7 +544,7 @@ public static partial class Backup
             var m = video ? Library.ReadVideoMeta(path, fi.Length, fi.LastWriteTimeUtc.Ticks) : Library.ReadMeta(path, fi.Length, fi.LastWriteTimeUtc.Ticks);
             if (m.Taken != null && DateTime.TryParse(m.Taken, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return d;
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("data zdjęcia do folderu docelowego", logEx); }
         return null;
     }
 

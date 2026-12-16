@@ -83,7 +83,9 @@ input[type=text]:focus, select:focus { outline: 2px solid var(--accent); outline
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
-.brand { font-weight: 700; font-size: 16px; letter-spacing: .3px; }
+.brand { font-weight: 700; font-size: 16px; letter-spacing: .3px; white-space: nowrap; }
+/* version next to the name, so it is clear which exe is running */
+.brand .ver { font-weight: 400; font-size: 11px; letter-spacing: 0; color: var(--muted); opacity: .8; margin-left: 4px; }
 .folder { display: flex; gap: 6px; flex: 1 1 380px; min-width: 260px; }
 /* inside the app window the header is the title bar: one row, window buttons flush right */
 body.framed .top { flex-wrap: nowrap; padding-right: 0; padding-top: 0; padding-bottom: 0; min-height: 44px; user-select: none; }
@@ -132,6 +134,7 @@ body.framed .folder { min-width: 160px; flex-basis: 200px; }
 #scanBtn { font-variant-numeric: tabular-nums; }
 
 main { flex: 1; min-height: 0; display: flex; }
+.bottom-edge { flex: 0 0 8px; background: var(--panel); border-top: 1px solid var(--line); }
 .view { flex: 1; min-width: 0; display: flex; }
 .content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .toolbar {
@@ -188,6 +191,19 @@ main { flex: 1; min-height: 0; display: flex; }
 .cn-cell.h4 { background: var(--accent); color: var(--accent-text); }
 .cn-cell:hover { border-color: var(--text); }
 .cn-cell.sel { outline: 2px solid var(--text); outline-offset: 1px; }
+/* Ctrl choice: a dot on a year / month that holds some of the chosen months / days */
+.cn-cell { position: relative; }
+.cn-cell.has::after { content: ""; position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.cn-picked { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.cn-pt { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
+.cn-clear { background: transparent; border: 0; color: var(--accent); padding: 2px 4px; font-size: 12.5px; }
+.cn-clear:hover { text-decoration: underline; }
+.cn-item { display: flex; align-items: center; gap: 8px; background: var(--panel2); border-radius: 5px; padding: 3px 4px 3px 8px; margin-bottom: 4px; font-size: 12.5px; }
+.cn-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-item small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.cn-rm { background: transparent; border: 0; color: var(--muted); padding: 0 6px; border-radius: 4px; }
+.cn-rm:hover { color: var(--text); background: var(--line); }
+.cn-picked .cn-sum { margin-top: 6px; }
 .cn-sum { margin-top: 12px; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .cn-sum b { color: var(--text); font-weight: 600; }
 .cn-all { margin-top: 8px; width: 100%; }
@@ -488,15 +504,25 @@ button.toggle.on { background: var(--danger); border-color: var(--danger); color
 /* justified rows (grid.js): the row sets the height, each tile its width (style) */
 #photoGrid.justified .vrow { display: flex; }
 #photoGrid.justified .tile { aspect-ratio: auto; height: 100%; flex: none; min-width: 0; }
-#photoGrid .vh { position: absolute; left: 0; right: 0; height: 46px; box-sizing: border-box; margin: 0; padding: 14px 0 8px; font-size: 16px; font-weight: 600; background: var(--bg); white-space: nowrap; }
-#photoGrid .vh small { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 8px; }
+/* group header (variant A chosen by the user): ○ STYCZEŃ 2025 ───────── 212 zdjęć */
+#photoGrid .vh { position: absolute; left: 0; right: 0; height: 46px; box-sizing: border-box; margin: 0; padding: 12px 0 6px; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; background: var(--bg); white-space: nowrap; }
+#photoGrid .vh .vt { flex: none; }
+#photoGrid .vh .vline { flex: 1; height: 1px; background: var(--line); min-width: 20px; }
+#photoGrid .vh small { flex: none; color: var(--muted); font-weight: 400; font-size: 13px; letter-spacing: 0; text-transform: none; }
+#photoGrid .gck { flex: none; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid var(--muted); background: transparent; color: var(--accent-text); font-size: 13px; font-weight: 700; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+#photoGrid .gck:hover { border-color: var(--accent); }
+#photoGrid .gck.part { border-color: var(--accent); color: var(--accent); }
+#photoGrid .gck.part::after { content: "–"; }
+#photoGrid .gck.all { background: var(--accent); border-color: var(--accent); }
+#photoGrid .gck.all::after { content: "✓"; }
 #vgStick { position: sticky; top: 0; height: 0; z-index: 3; }
 #vgStick .vh { top: 0; }/* album copy progress */
 .alp-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 6px 0 10px; }
 #alpFill { height: 100%; width: 0; background: var(--accent); transition: width .25s; }
 #alpCur { min-height: 1.2em; word-break: break-all; }
 /* similar photos: suggested best shot */
-.dup-r .best { color: #f0b429; font-weight: 600; margin-right: 4px; }
+/* on the second line, so the paths of a group start in the same place */
+.dup-r .best { color: #f0b429; font-weight: 600; }
 /* smart albums popover */
 .pop.smart { width: 380px; max-height: 70vh; overflow: auto; }
 .sm-h { font-weight: 600; margin-bottom: 8px; }

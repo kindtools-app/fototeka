@@ -42,7 +42,7 @@ public static class Shell
                 if (hk?.GetValue("InstallDir") is string dir && File.Exists(Path.Combine(dir, "vlc.exe"))) return Path.Combine(dir, "vlc.exe");
             }
         }
-        catch { }
+        catch (Exception logEx) { FileOps.LogQuiet("szukanie VLC w rejestrze", logEx); }
         foreach (var pf in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
         {
             var exe = Path.Combine(Environment.GetFolderPath(pf), "VideoLAN", "VLC", "vlc.exe");

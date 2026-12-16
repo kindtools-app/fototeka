@@ -29,8 +29,8 @@ public static class Tiles
             DefaultRequestVersion = HttpVersion.Version20,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
         };
-        // OSM tile policy: identify the application
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("Fototeka/1.0 (desktop photo viewer)");
+        // OSM tile policy: identify the application, its version and where to find out more
+        c.DefaultRequestHeaders.UserAgent.ParseAdd($"KindtoolsFototeka/{AppInfo.Version} (+https://kindtools-app.github.io)");
         return c;
     }
 

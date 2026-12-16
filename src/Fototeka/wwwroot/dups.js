@@ -138,7 +138,7 @@ function renderDups() {
     : `${nf.format(groups.length)} ${plural(groups.length, 'grupa', 'grupy', 'grup')} · ${plikow(files)} · ${t('zbędne kopie zajmują {0}', fmtSize(waste))}`;
   const T = {
     sel: esc(t('Zaznacz do przeniesienia / usunięcia')),
-    best: `<b class="best" title="${esc(t('Podpowiedź: największa rozdzielczość i plik'))}">★ ${esc(t('najlepsze'))}</b> `,
+    best: `<b class="best" title="${esc(t('Podpowiedź: największa rozdzielczość i plik'))}">★ ${esc(t('najlepsze'))}</b> · `,
     fileDate: ` (${esc(t('data pliku'))})`,
     reveal: esc(t('Pokaż w folderze')),
   };
@@ -156,7 +156,7 @@ function renderDups() {
         <div class="dup-r${dupSel.has(p.id) ? ' sel' : ''}" data-id="${p.id}">
           <input type="checkbox" data-sel="${p.id}" data-g="${gi}" ${dupSel.has(p.id) ? 'checked' : ''} title="${T.sel}">
           ${tileHtml(p, `data-g="${gi}" data-i="${i}"`)}
-          <div class="path">${g.best === p ? T.best : ''}${esc(fullPath(p))}<div>${esc(fmtDate(p.t))}${p.e ? '' : T.fileDate}${p.c ? ' · ' + esc(p.c) : ''}${similar ? ` · ${p.w ? `${p.w}×${p.h} · ` : ''}${fmtSize(p.s)}` : ''}</div></div>
+          <div class="path">${esc(fullPath(p))}<div>${g.best === p ? T.best : ''}${esc(fmtDate(p.t))}${p.e ? '' : T.fileDate}${p.c ? ' · ' + esc(p.c) : ''}${similar ? ` · ${p.w ? `${p.w}×${p.h} · ` : ''}${fmtSize(p.s)}` : ''}</div></div>
           <button data-reveal="${p.id}">${T.reveal}</button>
         </div>`).join('')}
     </div>`;

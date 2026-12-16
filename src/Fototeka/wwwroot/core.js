@@ -83,7 +83,7 @@ const S = {
   vlc: false,             // VLC is installed
   vlcEmbed: false,        // videos play inside the app window through VLC (lightbox.js)
   view: 'photos',
-  group: pref('group', 'month'),
+  group: pref('group2', 'auto'), // auto | year | month | none (photos.js: groupNow). New key in 1.1: everyone starts on auto
   order: pref('order', 'desc'),
   tile: pref('tile', 160),
   shape: pref('shape', 'ratio'), // tiles: 'ratio' = each photo in its proportions (justified rows), 'square'
@@ -179,8 +179,18 @@ const lastSeg = (path) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || pa
 // allows only 6 connections per host: with all of them busy on slow thumbnails (videos, a scan running), the
 // page's own requests — e.g. the scan progress — waited in line and the progress bar seemed stuck.
 const IMG = location.hostname === '127.0.0.1' && location.port ? `http://localhost:${location.port}` : '';
-const thumbUrl = (p) => `${IMG}/api/thumb/${p.id}?v=${S.loadGen}-${p.mt}`;
-const viewUrl = (p) => `${IMG}/api/view/${p.id}?v=${S.loadGen}-${p.mt}`;
+// The server's key for this run (other programs on the PC don't have it): the window opens "/?k=…", the server keeps
+// it in a cookie for the page's own requests. Pictures come from the other host name (no cookie there), so their
+// addresses carry it. The address bar loses it right away.
+const KEY = (document.cookie.split('; ').find((c) => c.startsWith(`fk${location.port}=`)) || '').split('=')[1] || '';
+const KEYQ = 'k=' + encodeURIComponent(KEY);
+if (new URLSearchParams(location.search).has('k')) {
+  const u = new URL(location.href);
+  u.searchParams.delete('k');
+  history.replaceState(null, '', u.pathname + u.search + u.hash);
+}
+const thumbUrl = (p) => `${IMG}/api/thumb/${p.id}?v=${S.loadGen}-${p.mt}&${KEYQ}`;
+const viewUrl = (p) => `${IMG}/api/view/${p.id}?v=${S.loadGen}-${p.mt}&${KEYQ}`;
 const fullPath = (p) => p.d.replace(/\\$/, '') + '\\' + p.n;
 // lower-case without Polish diacritics, for search
 const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');

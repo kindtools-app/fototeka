@@ -21,6 +21,8 @@ The pictures in these screenshots are from [Pexels](https://www.pexels.com).
 
 - **One timeline for all your folders.** Add folders in Settings (with their subfolders); photos and videos are grouped
   by year, month and day (EXIF date, or the file date). Tiles keep the photos' proportions or form a square grid.
+  Each month (or year) has a header with a circle that selects all its photos; Ctrl+A selects everything shown.
+  In the calendar, Ctrl+click or Shift+click shows several months or years at once (e.g. January 2014 and March 2020).
 - **AI search, offline.** Type what is in the photo ("mountains", "birthday cake", "sunset over water"), in any of the
   app's languages. The CLIP model (about 225 MB) is downloaded once, when you turn AI search on, from this repository's
   [models-1](https://github.com/kindtools-app/fototeka/releases/tag/models-1) release and checked against its SHA-256;
@@ -43,7 +45,7 @@ Works on Windows 10 (1809+) and Windows 11, x64. Needs the WebView2 Runtime, whi
 
 ## Download
 
-- **Microsoft Store:** coming soon.
+- **Microsoft Store:** [Kindtools Fototeka](https://apps.microsoft.com/detail/9PFL0DP0GBS6) (updates automatically).
 - **GitHub:** `Fototeka.exe` from [Releases](https://github.com/kindtools-app/fototeka/releases). One file, no
   installation. Each release has `SHA256SUMS.txt` and a build attestation:
   `gh attestation verify Fototeka.exe --repo kindtools-app/fototeka`.

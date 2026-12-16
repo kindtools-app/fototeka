@@ -5,7 +5,7 @@
 const FB = { path: null, list: null, sel: new Map(), cache: new Map(), counts: new Map(), shown: null, hoverTimer: 0, countCtl: null };
 const fbKey = (p) => p.toLowerCase().replace(/[\\/]+$/, '');
 const fbAdded = (p) => S.roots.some((r) => fbKey(r) === fbKey(p));
-const fthumb = (path) => `${IMG}/api/fthumb?path=${encodeURIComponent(path)}`;
+const fthumb = (path) => `${IMG}/api/fthumb?path=${encodeURIComponent(path)}&${KEYQ}`;
 // the same for every row: worked out once
 const FB_TEXT = { check: esc(t('Zaznacz do dodania')), added: esc(t('dodany')), cnt: esc(t('Zdjęcia i filmy bezpośrednio w tym folderze')) };
 const FB_ICONS = { pictures: '🖼', videos: '🎬', desktop: '🖥', downloads: '⬇', cloud: '☁', home: '🏠', drive: '💽', usb: '🔌' };

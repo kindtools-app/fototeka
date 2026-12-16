@@ -11,7 +11,7 @@
 <header class="top">
   <!-- scan progress: a thin line on the header's bottom edge (nothing below moves); the count is on the Odśwież button -->
   <div class="scanline" id="progress" hidden><div id="progressFill"></div></div>
-  <div class="brand">Fototeka</div>
+  <div class="brand">Fototeka <span class="ver" id="brandVer"></span></div>
   <div class="folder">
     <button type="button" id="scanBtn" title="Przeskanuj ponownie wszystkie foldery">⟳ Odśwież</button>
     <button type="button" id="devBtn" title="Telefony, karty pamięci, aparaty — automatyczny backup zdjęć"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg> Urządzenia <span class="badge run" id="devBadge"></span></button>
@@ -79,6 +79,7 @@
       <div class="toolbar toolbar2">
         <div id="aiBar" class="aibar" hidden><span id="aiText"></span><button id="aiMore" class="chip-btn" hidden>Pokaż więcej</button></div>
         <div class="seg" id="groupSeg" role="group" aria-label="Grupowanie">
+          <button data-group="auto" title="Grupuj jak kalendarz z lewej: wszystkie lata — latami, wybrany rok lub miesiące — miesiącami">Auto</button>
           <button data-group="year">Lata</button>
           <button data-group="month">Miesiące</button>
           <button data-group="none">Bez grup</button>
@@ -92,7 +93,7 @@
         </label>
         <div class="count" id="photoCount"></div>
         <div class="spacer"></div>
-        <div class="hint">Ctrl/Shift+klik — zaznaczanie</div>
+        <div class="hint">Ctrl/Shift+klik — zaznaczanie · Ctrl+A — wszystkie</div>
       </div>
       <div class="scroll" id="photoScroll">
         <div id="photoGrid"></div>
@@ -101,7 +102,6 @@
       <div class="selbar" id="selBar" hidden>
         <b id="selInfo"></b>
         <button id="selClear" title="Odznacz (Esc)">✕ Odznacz</button>
-        <button id="selAll">Zaznacz wszystkie</button>
         <button id="selFav">♥ Do ulubionych</button>
         <button id="selCopy">Kopiuj do…</button>
         <button id="selShot" title="Oznacz zaznaczone jako zrzuty ekranu albo jako zdjęcia">▭ To zrzuty ekranu</button>
@@ -188,6 +188,8 @@
     </div>
   </section>
 </main>
+<!-- a thin strip at the bottom: the window does not end in a cut-off row of pictures (e.g. right above the taskbar) -->
+<div class="bottom-edge"></div>
 
 <!-- LIGHTBOX -->
 <div class="lb" id="lb" hidden>
@@ -298,22 +300,22 @@
         <span><b>Zachowuj proporcje zdjęć</b><small>Pionowe i poziome prostokąty. Wyłączone: siatka kwadratów (brzegi zdjęć są przycięte).</small></span>
         <input type="checkbox" class="switch" id="shapeSw">
       </label>
-      <label class="set-row">
+      <div class="set-row">
         <span><b>Filmy</b><small>Co się dzieje po kliknięciu filmu.</small></span>
         <select id="playerSel">
           <option value="app">w aplikacji</option>
           <option value="vlc">w VLC</option>
           <option value="default">w domyślnym programie</option>
         </select>
-      </label>
+      </div>
     </div>
 
     <h4>Język</h4>
     <div class="set-card">
-      <label class="set-row">
+      <div class="set-row">
         <span><b>Język</b><small>Zmienia się od razu.</small></span>
         <select id="langSel"></select>
-      </label>
+      </div>
     </div>
 
     <h4>Wyszukiwanie AI</h4>
