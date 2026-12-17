@@ -351,6 +351,18 @@ function kindNote() {
   return parts.length ? t('Tylko: {0} (przyciski w zakładce Zdjęcia)', parts.join(', ')) : '';
 }
 
+// What hides photos right now, for "Filtr: …" under the calendar: kinds, favourites, the search text, the Filtry popover
+// and an area from the map.
+function limitParts() {
+  const F = S.f, parts = [];
+  if (S.kind && S.kind !== 'all') { const ks = kindSet(S.kind); parts.push(...KINDS.filter((k) => ks.has(k)).map((k) => KIND_NAMES[k])); }
+  if (S.favOnly) parts.push(t('ulubione'));
+  if (S.qRaw) parts.push(`„${S.qRaw}”`);
+  if (F.cam || F.gps || F.from || F.to || F.motion || F.noexif) parts.push(t('filtry'));
+  if (S.filter) parts.push(t('obszar z mapy'));
+  return parts;
+}
+
 function filtered() {
   const f = S.filter, F = S.f, ai = aiActive(), q = ai ? '' : S.q;
   const hits = ai ? (S.aiQ === S.qRaw && S.aiHits) || new Map() : null; // AI: only what the server found for this text
@@ -424,7 +436,6 @@ function renderPhotos() {
   if (S.filter) $('#filterText').textContent = t('Obszar z mapy') + (S.filter.year ? ` (${S.filter.year})` : '') + (kindText(S.filter.kind) ? ' · ' + t('tylko {0}', kindText(S.filter.kind)) : '');
   $('#periodChip').hidden = !P;
   if (P) $('#periodText').textContent = periodText(P);
-  $('#photoCount').textContent = S.photos.length ? countText(list) + (list.length !== S.photos.length ? ' ' + t('z {0}', nf.format(S.photos.length)) : '') : '';
 
   if (!list.length) {
     vgridClear();

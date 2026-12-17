@@ -108,4 +108,27 @@ window.fotoUpdateFound = (v) => {
   updLoad();
   toast(t('Dostępna jest Fototeka {0}', v), { label: t('Pokaż'), run: () => { openSettings(false); $('#setUpdates').scrollIntoView({ block: 'start' }); } });
 };
-window.fotoUpdated = (v) => toast(t('Zaktualizowano Fototekę do wersji {0}.', v));
+
+// "Co nowego" (WhatsNew.cs): once on the first start after an update (from the app: update = true), and again from
+// Settings. Lists the newest versions' notes; older versions are only named.
+const WN_ICON = '<svg class="wn-ico" viewBox="26 26 56 56" aria-hidden="true"><rect x="26" y="26" width="56" height="56" rx="10" fill="#17181B"/>'
+  + '<rect x="32" y="32" width="20" height="20" rx="2" fill="#4F9CF7"/><rect x="56" y="32" width="20" height="20" rx="2" fill="#39D353"/>'
+  + '<rect x="32" y="56" width="20" height="20" rx="2" fill="#F9D057"/><rect x="56" y="56" width="20" height="20" rx="2" fill="#F2F4F7"/>'
+  + '<path d="M57 75l7-10 5 6 3-4 4 8z" fill="#1E2A38"/><circle cx="70" cy="62" r="3" fill="#EF6B6B"/></svg>';
+async function showWhatsNew(update) {
+  let w;
+  try { w = await api('/api/whatsnew' + (update ? '?update=1' : '')); } catch { return; }
+  const secs = w.sections.map((s) => `<div class="wn-ver">${esc(t('Nowe w {0}', s.version))}</div>`
+    + `<ul>${s.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
+  const more = w.more.length ? `<div class="wn-more">${esc(t('…oraz zmiany z {0}', w.more.join(', ')))}</div>` : '';
+  await dialog({
+    title: update ? t('Fototeka zaktualizowana do wersji {0}', w.version) : t('Co nowego w Fototece {0}', w.version),
+    body: `<div class="wn">${secs}${more}</div>`,
+    link: { label: t('Wszystkie zmiany na GitHubie ↗'), run: () => post('/api/whatsnew/page', {}).catch(showError) },
+    buttons: [{ label: 'OK', value: true, primary: true }],
+    init: () => { $('#modal .modal-box').classList.add('wn-box'); $('#modalTitle').insertAdjacentHTML('afterbegin', WN_ICON); },
+  });
+  $('#modal .modal-box').classList.remove('wn-box');
+}
+window.fotoWhatsNew = (update) => showWhatsNew(!!update);
+$('#whatsNewBtn').addEventListener('click', () => showWhatsNew(false));

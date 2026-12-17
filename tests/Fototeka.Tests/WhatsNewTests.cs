@@ -1,0 +1,70 @@
+using System.Reflection;
+using Xunit;
+
+namespace Fototeka.Tests;
+
+/// <summary>"Co nowego" once after an update (WhatsNew.cs, 17.12.2026).</summary>
+public class WhatsNewTests
+{
+    static Version V(string s) => Version.Parse(s);
+
+    [Fact]
+    public void Shown_only_after_an_update_never_on_a_fresh_install_or_a_downgrade()
+    {
+        Assert.Equal((true, V("1.2.1")), WhatsNew.Decide(V("1.2.1"), true, true, V("1.3.0")));
+        Assert.False(WhatsNew.Decide(V("1.3.0"), true, true, V("1.3.0")).Show);
+        Assert.False(WhatsNew.Decide(V("1.4.0"), true, true, V("1.3.0")).Show); // older exe on a shared data folder
+        Assert.False(WhatsNew.Decide(null, false, false, V("1.3.0")).Show);      // fresh install
+        Assert.Equal((true, (Version?)null), WhatsNew.Decide(null, false, true, V("1.3.0"))); // a version from before this window
+    }
+
+    [Fact]
+    public void Start_shows_once_and_keeps_the_newest_version()
+    {
+        using var dir = new TempDir();
+        Assert.False(WhatsNew.Start(dir.Path, V("1.2.1"), hasData: false).Pending); // fresh: writes 1.2.1
+        Assert.False(WhatsNew.Start(dir.Path, V("1.2.1"), hasData: true).Pending);
+        var w = WhatsNew.Start(dir.Path, V("1.3.0"), hasData: true);
+        Assert.True(w.Pending);
+        Assert.Equal(V("1.2.1"), w.From);
+        Assert.False(WhatsNew.Start(dir.Path, V("1.3.0"), hasData: true).Pending); // only once
+        Assert.False(WhatsNew.Start(dir.Path, V("1.2.1"), hasData: true).Pending); // the old exe…
+        Assert.False(WhatsNew.Start(dir.Path, V("1.3.0"), hasData: true).Pending); // …does not bring it back
+    }
+
+    [Fact]
+    public void Lists_the_two_newest_versions_since_the_last_start_and_names_the_rest()
+    {
+        var (releases, page) = WhatsNew.Parse("""
+            {"releases":"https://github.com/kindtools-app/fototeka/releases","versions":[
+             {"version":"1.3.0","pl":["a"],"en":["A"]},{"version":"1.2.1","pl":["b"]},
+             {"version":"1.2.0","pl":["c"]},{"version":"1.1.0","pl":["d"]},{"version":"1.4.0","pl":["future"]}]}
+            """);
+        Assert.Equal("https://github.com/kindtools-app/fototeka/releases", page);
+        var w = new WhatsNew(V("1.3.0"), releases, page);
+        // unknown previous version (Store 1.0.0 → 1.3.0): newest two listed, older named
+        var n = w.Get(update: true, "pl");
+        Assert.Equal("1.3.0", n.Version);
+        Assert.Equal(["1.3.0", "1.2.1"], n.Sections.Select(s => s.Version));
+        Assert.Equal(["1.2.0", "1.1.0"], n.More);
+        // English text, else English for a language without notes
+        Assert.Equal(["A"], w.Get(false, "en").Sections[0].Items);
+        Assert.Equal(["A"], w.Get(false, "de").Sections[0].Items);
+        // Settings: only the current version
+        Assert.Equal(["1.3.0"], w.Get(false, "pl").Sections.Select(s => s.Version));
+        Assert.Empty(w.Get(false, "pl").More);
+    }
+
+    [Fact]
+    public void Embedded_notes_cover_this_version_in_every_language()
+    {
+        using var s = typeof(WhatsNew).Assembly.GetManifestResourceStream("whatsnew.json");
+        Assert.NotNull(s);
+        var (releases, page) = WhatsNew.Parse(new StreamReader(s!).ReadToEnd());
+        Assert.StartsWith("https://github.com/kindtools-app/", page);
+        var v = typeof(WhatsNew).Assembly.GetName().Version!;
+        var current = releases.FirstOrDefault(r => r.Version == new Version(v.Major, v.Minor, v.Build));
+        Assert.NotNull(current); // a release without notes would show an empty window
+        foreach (var lang in I18n.Languages) Assert.NotEmpty(current!.Items[lang]);
+    }
+}

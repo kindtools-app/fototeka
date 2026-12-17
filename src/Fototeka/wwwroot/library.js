@@ -115,20 +115,27 @@ window.fotoFoldersAdded = ({ added, already }) => {
 };
 
 // The Odśwież button shows the scan ("⟳ Szukam… 42%"), at one width all the time, so nothing next to it moves.
-const scanBtn = $('#scanBtn'), scanIdle = { text: scanBtn.textContent, title: scanBtn.title };
-const scanBusyText = (pct) => '⟳ ' + (pct == null ? t('Szukam…') : t('Szukam… {0}%', pct));
-(() => {
+// The words are in .lbl: in a narrow window (body.tight1, main.js) only the ⟳ is left and the tooltip says the rest.
+const scanBtn = $('#scanBtn'), scanIdle = { text: scanBtn.textContent.replace(/^⟳\s*/, ''), title: scanBtn.title };
+const scanBusyText = (pct) => (pct == null ? t('Szukam…') : t('Szukam… {0}%', pct));
+const scanHtml = (text, spin) => `<span${spin ? ' class="spin"' : ''}>⟳</span><span class="lbl"> ${esc(text)}</span>`;
+function scanMinWidth() {
+  scanBtn.style.minWidth = '';
+  if (document.body.classList.contains('tight1')) return;
   let w = 0;
-  for (const text of [scanIdle.text, scanBusyText(null), scanBusyText(100)]) { scanBtn.textContent = text; w = Math.max(w, scanBtn.offsetWidth); }
-  scanBtn.textContent = scanIdle.text;
+  for (const text of [scanIdle.text, scanBusyText(null), scanBusyText(100)]) { scanBtn.innerHTML = scanHtml(text); w = Math.max(w, scanBtn.offsetWidth); }
+  scanBtn.innerHTML = scanHtml(scanBusy === false ? scanIdle.text : scanBusyText(scanBusy), scanBusy !== false);
   if (w) scanBtn.style.minWidth = w + 'px';
-})();
+}
+let scanBusy = false; // false = idle, else the percent shown (null = not known yet)
+scanBtn.innerHTML = scanHtml(scanIdle.text);
+scanMinWidth();
 function scanBtnBusy(pct, title) {
   const busy = pct !== false;
   scanBtn.disabled = busy;
+  scanBusy = busy ? pct : false;
   // busy: the ⟳ turns (app.css), so a long search on a slow disk does not look frozen
-  if (busy) { const txt = scanBusyText(pct); scanBtn.innerHTML = `<span class="spin">⟳</span>${esc(txt.slice(1))}`; }
-  else scanBtn.textContent = scanIdle.text;
+  scanBtn.innerHTML = busy ? scanHtml(scanBusyText(pct), true) : scanHtml(scanIdle.text);
   scanBtn.title = busy ? title : scanIdle.title;
 }
 

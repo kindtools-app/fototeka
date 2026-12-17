@@ -156,6 +156,13 @@ function renderCalNav(base) {
   }
 
   const inP = P ? base.filter((p) => inPeriod(p, P)) : base;
+  // what limits the view ("Filtr: zdjęcia, filmy, ulubione") and how many there are in the period without it
+  const lim = limitParts();
+  const filterLine = lim.length ? `<span class="cn-filter">${esc(t('Filtr: {0}', lim.join(', ')))}</span><br>` : '';
+  const all = P ? S.photos.reduce((a, p) => a + (inPeriod(p, P) ? 1 : 0), 0) : S.photos.length;
+  // "(ukrytych przez filtr: 10)": what the filter hides in the period (or the picked days)
+  const hidden = lim.length ? all - inP.length : 0;
+  const hiddenLine = hidden > 0 ? `<br><span class="cn-filter">${esc(t('(ukrytych przez filtr: {0})', nf.format(hidden)))}</span>` : '';
   let sum;
   if (multi) {
     const rows = multi.map((Q, i) => {
@@ -165,9 +172,9 @@ function renderCalNav(base) {
     });
     sum = `<div class="cn-picked"><div class="cn-pt"><b>${esc(t('Wybrane: {0}', multi.length))}</b>`
       + `<button class="cn-clear" title="${et('Wyczyść wybór (Esc)')}">${et('Wyczyść')}</button></div>${rows.join('')}`
-      + `<div class="cn-sum">${esc(t('Razem {0}', countText(inP)))}</div></div>`;
+      + `<div class="cn-sum">${filterLine}${esc(t('Razem {0}', countText(inP)))}${hiddenLine}</div></div>`;
   } else {
-    sum = `<div class="cn-sum">${P ? `<b>${esc(periodText(P))}</b><br>` : `<b>${esc(t('Wszystkie zdjęcia'))}</b><br>`}${countText(inP)}</div>`
+    sum = `<div class="cn-sum"><b>${esc(P ? periodText(P) : t('Wszystkie lata'))}</b><br>${filterLine}${countText(inP)}${hiddenLine}</div>`
       + (P ? `<button class="cn-all">${esc(t('Pokaż wszystkie'))}</button>` : '');
   }
   nav.innerHTML = `

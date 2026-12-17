@@ -339,6 +339,15 @@ function dialogNext() {
       acts.querySelector('.primary')?.click(); // e.g. album name: Enter = "Utwórz album"
     }
   };
+  // a link at the left end of the buttons (e.g. "Wszystkie zmiany na GitHubie ↗"): runs, the dialog stays open
+  if (job.opts.link) {
+    const a = document.createElement('button');
+    a.type = 'button';
+    a.className = 'modal-link';
+    a.textContent = job.opts.link.label;
+    a.addEventListener('click', job.opts.link.run);
+    acts.appendChild(a);
+  }
   for (const b of buttons) {
     const el = document.createElement('button');
     el.textContent = b.label;

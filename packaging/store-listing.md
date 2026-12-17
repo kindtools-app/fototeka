@@ -16,7 +16,7 @@ Same for every language:
 - **Website:** https://kindtools-app.github.io
 - **System requirements:** Windows 10 (1809) or later, x64; 8 GB RAM recommended for AI search; the AI model (about 225 MB) is downloaded on first use
 
-**Version 1.2.1 in the Store:** bullets 1–3 are new in 1.2.1, bullets 4–6 are 1.2.0, the rest is 1.1.0. Keep only the bullets of the versions newer than the one already live in the Store (e.g. 1.0.0 live → the whole text; 1.2.0 live → bullets 1–3). If 1.2.0 was not submitted yet, submit 1.2.1 instead.
+**Version 1.3.0 in the Store:** bullets 1–3 are new in 1.3.0, bullets 4–6 are 1.2.1, bullets 7–9 are 1.2.0, the rest is 1.1.0. Keep only the bullets of the versions newer than the one already live in the Store (1.0.0 live → the whole text; 1.2.1 live → bullets 1–3). A new submission can only be made after the previous one is certified: if 1.2.1 is still in certification, wait, then submit 1.3.0 with the bullets newer than what is live.
 
 ---
 
@@ -24,6 +24,9 @@ Same for every language:
 
 **What's new in this version**
 
+• After an update Fototeka shows once what has changed; you can open this window again in Settings (What's new).
+• Narrow window: the toolbars shrink step by step (shorter search box, icons instead of labels) and no longer wrap or overlap.
+• Below the calendar you can see which filter is on and how many files it hides; the photo count has left the bar above the photos.
 • Duplicates: after you delete or move a copy, its group stays where it is instead of jumping far down the list.
 • The ⟳ of the Refresh button turns while the folders are scanned, so a long scan on a slow PC no longer looks frozen.
 • Slideshow: the last video plays to its end, and a shuffled show never starts a new round with the photo just shown.
@@ -90,6 +93,9 @@ AI photo search
 
 **What's new in this version**
 
+• Po aktualizacji Fototeka raz pokazuje, co się zmieniło; to okienko otworzysz też w Ustawieniach (Co nowego).
+• Wąskie okno: paski zwężają się po kolei (krótsze pole szukania, ikony zamiast napisów) i nie łamią się ani nie nachodzą na siebie.
+• Pod kalendarzem widać, jaki filtr jest włączony i ile plików ukrywa; licznik zdjęć zniknął z paska nad zdjęciami.
 • Duplikaty: po usunięciu lub przeniesieniu kopii jej grupa zostaje na swoim miejscu, zamiast przeskakiwać daleko w dół listy.
 • Ikona ⟳ przycisku Odśwież kręci się podczas skanowania folderów, więc długie skanowanie na wolnym komputerze nie wygląda na zawieszenie.
 • Pokaz slajdów: ostatni film gra do końca, a pokaz losowy nie zaczyna nowej rundy od zdjęcia, które właśnie było.
@@ -156,6 +162,9 @@ wyszukiwanie AI
 
 **What's new in this version**
 
+• Nach einem Update zeigt Fototeka einmal, was sich geändert hat; dieses Fenster öffnest du auch in den Einstellungen (Neuigkeiten).
+• Schmales Fenster: Die Leisten werden schrittweise schmaler (kürzeres Suchfeld, Symbole statt Beschriftungen) und brechen nicht mehr um oder überlappen sich.
+• Unter dem Kalender siehst du, welcher Filter aktiv ist und wie viele Dateien er ausblendet; der Fotozähler ist aus der Leiste über den Fotos verschwunden.
 • Duplikate: Nach dem Löschen oder Verschieben einer Kopie bleibt ihre Gruppe an ihrem Platz, statt weit nach unten in der Liste zu springen.
 • Das ⟳ der Schaltfläche „Aktualisieren“ dreht sich, während die Ordner durchsucht werden – ein langer Scan auf einem langsamen PC wirkt nicht mehr eingefroren.
 • Diashow: Das letzte Video läuft bis zum Ende, und eine zufällige Diashow beginnt eine neue Runde nie mit dem gerade gezeigten Foto.
@@ -222,6 +231,9 @@ KI Fotosuche
 
 **What's new in this version**
 
+• Après une mise à jour, Fototeka montre une fois ce qui a changé ; cette fenêtre s'ouvre aussi dans les Paramètres (Nouveautés).
+• Fenêtre étroite : les barres se resserrent pas à pas (champ de recherche plus court, icônes au lieu des libellés) et ne passent plus à la ligne ni ne se chevauchent.
+• Sous le calendrier, on voit quel filtre est actif et combien de fichiers il masque ; le compteur de photos a quitté la barre au-dessus des photos.
 • Doublons : après la suppression ou le déplacement d’une copie, son groupe reste à sa place au lieu de sauter loin vers le bas de la liste.
 • Le ⟳ du bouton Actualiser tourne pendant l’analyse des dossiers : une longue analyse sur un PC lent ne semble plus figée.
 • Diaporama : la dernière vidéo est lue jusqu’au bout, et un diaporama aléatoire ne commence jamais un nouveau tour par la photo qui vient d’être affichée.
@@ -288,6 +300,9 @@ recherche photo IA
 
 **What's new in this version**
 
+• Tras una actualización, Fototeka muestra una vez qué ha cambiado; también puedes abrir esta ventana en Ajustes (Novedades).
+• Ventana estrecha: las barras se estrechan paso a paso (cuadro de búsqueda más corto, iconos en lugar de textos) y ya no se parten ni se solapan.
+• Bajo el calendario se ve qué filtro está activo y cuántos archivos oculta; el contador de fotos ya no está en la barra sobre las fotos.
 • Duplicados: al eliminar o mover una copia, su grupo se queda en su sitio en lugar de saltar muy abajo en la lista.
 • El ⟳ del botón Actualizar gira mientras se analizan las carpetas, así que un análisis largo en un PC lento ya no parece bloqueado.
 • Presentación: el último vídeo se reproduce hasta el final y una presentación aleatoria nunca empieza una nueva ronda con la foto que se acaba de mostrar.
@@ -354,6 +369,9 @@ búsqueda de fotos IA
 
 **What's new in this version**
 
+• Dopo un aggiornamento Fototeka mostra una volta cosa è cambiato; puoi riaprire questa finestra nelle Impostazioni (Novità).
+• Finestra stretta: le barre si restringono passo dopo passo (campo di ricerca più corto, icone al posto delle scritte) e non vanno più a capo né si sovrappongono.
+• Sotto il calendario si vede quale filtro è attivo e quanti file nasconde; il contatore delle foto non è più nella barra sopra le foto.
 • Duplicati: dopo aver eliminato o spostato una copia, il suo gruppo resta al suo posto invece di saltare molto più in basso nell’elenco.
 • Il ⟳ del pulsante Aggiorna gira mentre le cartelle vengono analizzate, così un’analisi lunga su un PC lento non sembra più bloccata.
 • Presentazione: l’ultimo video viene riprodotto fino alla fine e una presentazione casuale non inizia mai un nuovo giro con la foto appena mostrata.

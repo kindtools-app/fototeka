@@ -107,6 +107,32 @@ body.framed .folder { min-width: 160px; flex-basis: 200px; }
 .rz .tl { top: 0; left: 0; cursor: nwse-resize; } .rz .br { bottom: 0; right: 0; cursor: nwse-resize; }
 .rz .tr { top: 0; right: 0; cursor: nesw-resize; } .rz .bl { bottom: 0; left: 0; cursor: nesw-resize; }
 .folder button { white-space: nowrap; }
+/* Narrow window: the header never wraps a tab in two lines and nothing slides over its neighbour: if it does not fit
+   (main.js), body.tight1 leaves only the icon of Odśwież and body.tight2 also of Urządzenia (their tooltips say what
+   they are). */
+.tabs button { white-space: nowrap; }
+body.framed .top > * { flex-shrink: 0; }
+body.framed .top > .folder { flex: 1 0 auto; min-width: 0; }
+body.tight1 #scanBtn .lbl, body.tight2 #devBtn .lbl { display: none; }
+/* The two photo toolbars in a narrow window (main.js): one stage for both, chosen only from the width, so the same width
+   always looks the same and narrowing only ever takes words away.
+   0: everything; 1 (st1): no Ctrl/Shift hint, search 220 px; 2 (st2): Filtry, Ulubione, Albumy, Pokaz slajdów only
+   icons, short tile slider; 3 (st3): still too narrow – the rows wrap (the kinds go to the next line), icons stay.
+   Nothing in them shrinks or wraps its text, so their widths can be measured. */
+#photoBar > *, #photoBar2 > :not(.spacer) { flex-shrink: 0; }
+#photoBar button, #photoBar2 button, #photoBar2 .hint, #photoBar2 .aibar { white-space: nowrap; }
+body.st1 #photoBar2 .hint { display: none; }
+body.st1 #q { width: 220px; }
+body.st2 #filtersBtn .lbl, body.st2 #favBtn .lbl, body.st2 #smartBtn .lbl, body.st2 #ssBtn .lbl { display: none; }
+body.st2 #tileSize { width: 80px; }
+/* Row 1 may wrap only at stage 3 (the kinds go to the next line); before that it is one line by rule, so no rounding
+   can drop a button to the next line for a few pixels. Row 2 never wraps (Pokaz slajdów stays on the line down to the
+   narrowest window): at stage 3 it gets tighter still. */
+#photoBar, #photoBar2 { flex-wrap: nowrap; }
+body.st3 #photoBar { flex-wrap: wrap; }
+body.st3 #tileSize { width: 60px; }
+body.st3 #photoBar2 { gap: 8px; }
+body.st3 #photoBar2 .seg button { padding: 5px 8px; }
 .pop-anchor { position: relative; min-width: 0; }
 .pop {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 1500; width: min(560px, calc(100vw - 32px));
@@ -214,6 +240,7 @@ main { flex: 1; min-height: 0; display: flex; }
 .cn-picked .cn-sum { margin-top: 6px; }
 .cn-sum { margin-top: 12px; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .cn-sum b { color: var(--text); font-weight: 600; }
+.cn-filter { font-size: 12px; }
 .cn-all { margin-top: 8px; width: 100%; }
 .cn-hint { margin-top: 14px; font-size: 11px; color: var(--muted); line-height: 1.6; }
 .cn-empty { grid-column: 1 / -1; color: var(--muted); font-size: 13px; padding: 10px 0; }
@@ -344,7 +371,8 @@ button:disabled { opacity: .45; cursor: default; }
 #aiBtn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .aibar { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
 .aibar b { color: var(--text); font-weight: 600; }
-.search { width: 320px; max-width: 40vw; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; user-select: text; }
+/* a fixed width (220 px in a narrow window, app.css: body.st1), so it never jumps when the buttons beside it change */
+.search { flex: none; width: 320px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; user-select: text; }
 .search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .pop.filters { width: 300px; display: flex; flex-direction: column; gap: 10px; }
 .pop.filters label { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--muted); }
@@ -586,6 +614,19 @@ svg.ico { vertical-align: -2px; }
 
 /* version line at the end of Settings (Kindtools naming: full name + version) */
 .set-ver { margin: 22px 0 0; font-size: 12px; color: var(--muted); user-select: text; }
+/* "Co nowego": a link-looking button next to the version, and the link at the left of a dialog's buttons */
+.linkbtn, .modal-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-size: inherit; }
+.linkbtn:hover, .modal-link:hover { text-decoration: underline; }
+.modal-link { margin-right: auto; font-size: 13px; }
+.modal-acts:has(.modal-link) { align-items: center; }
+/* the "Co nowego" window (settings.js: showWhatsNew) */
+.wn-box h3 { display: flex; align-items: center; gap: 10px; }
+.wn-ico { width: 28px; height: 28px; flex: none; }
+.wn .wn-ver { color: var(--muted); font-size: 13px; font-weight: 600; margin: 12px 0 2px; }
+.wn .wn-ver:first-child { margin-top: 2px; }
+.wn ul { max-height: none; word-break: normal; font-size: 13.5px; margin: 4px 0 6px; overflow: visible; }
+.wn li { margin: 3px 0; }
+.wn .wn-more { color: var(--muted); font-size: 13px; margin-top: 10px; }
 
 /* slideshow (slideshow.js) */
 .pop.ss-pop { width: 300px; display: flex; flex-direction: column; gap: 10px; }

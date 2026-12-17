@@ -70,6 +70,8 @@ public static class Program
         AppUpdates.CleanUpInBackground();
         using var updates = new AppUpdates(DataDir, AppUpdates.ShouldEnable(), AppInfo.CurrentVersion);
         if (AppUpdates.UpdatedFrom != null) FileOps.Log($"aktualizacje: uruchomiono po aktualizacji z {AppUpdates.UpdatedFrom}");
+        // "Co nowego" once after an update (Store or GitHub); a fresh install has no folders in the library yet
+        var whatsNew = WhatsNew.Start(DataDir, AppInfo.CurrentVersion, hasData: library.Roots.Count > 0);
 
         // Automatic backups from phones / cards / cameras when they are plugged in.
         using var devices = new DeviceManager(DataDir, new WindowsDeviceProvider(), library);
@@ -83,7 +85,7 @@ public static class Program
         updates.Blocked = () => devices.AnyRunning ? T("Poczekaj na koniec kopiowania z urządzenia, potem zainstaluj aktualizację.") : null;
         // a new random key on every start: only our own window gets it (see Guard)
         var key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        var web = BuildServer(library, () => window, devices: devices, updates: updates, key: key);
+        var web = BuildServer(library, () => window, devices: devices, updates: updates, key: key, whatsNew: whatsNew);
         web.StartAsync().GetAwaiter().GetResult();
         var url = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         library.ScanFinished += () => library.Ai?.OnScanFinished(); // AI search in use: index new photos now (else when idle)
@@ -108,7 +110,8 @@ public static class Program
         window = new MainWindow(url, id => library.Get(id) is { Video: true } v ? v.Path : null, id => library.Get(id)?.Path);
         var notices = new List<string>();
         if (addedNotice != null) notices.Add(addedNotice);
-        if (AppUpdates.UpdatedFrom != null) notices.Add($"window.fotoUpdated && window.fotoUpdated({System.Text.Json.JsonSerializer.Serialize(AppInfo.Version)})");
+        // the window replaces the short "Zaktualizowano Fototekę do wersji …" toast of the exe's own update
+        if (whatsNew.Pending) notices.Add("window.fotoWhatsNew && window.fotoWhatsNew(true)");
         if (notices.Count > 0) window.ShowWhenLoaded(string.Join(";", notices));
         var shown = window;
         updates.Found = v => shown.RunScript($"window.fotoUpdateFound && window.fotoUpdateFound({System.Text.Json.JsonSerializer.Serialize(v)})");
@@ -155,7 +158,7 @@ public static class Program
         catch { return 0; }
     }
 
-    public static WebApplication BuildServer(Library library, Func<MainWindow?> window, int? port = null, DeviceManager? devices = null, AppUpdates? updates = null, string? key = null)
+    public static WebApplication BuildServer(Library library, Func<MainWindow?> window, int? port = null, DeviceManager? devices = null, AppUpdates? updates = null, string? key = null, WhatsNew? whatsNew = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
         builder.WebHost.UseUrls($"http://127.0.0.1:{port ?? PickPort()}");
@@ -180,6 +183,7 @@ public static class Program
         app.MapGet("/api/version", () => Results.Json(new { product = AppInfo.Product, version = AppInfo.Version }));
         app.MapPost("/api/support", () => { Shell.OpenUrl(I18n.SupportUrl); return Results.Ok(); });
         if (updates != null) Api.MapUpdates(app, updates);
+        Api.MapWhatsNew(app, whatsNew ?? new WhatsNew(AppInfo.CurrentVersion, [], ""));
         app.MapPost("/api/lang", (LangRequest req) => { I18n.Set(req.Lang ?? ""); Task.Run(() => ExplorerMenu.Sync(DataDir)); return Results.Ok(); });
         // "Dodaj do Fototeki" in Explorer's folder menu: on / off (Settings)
         app.MapGet("/api/explorer-menu", () => Results.Json(new { enabled = ExplorerMenu.Enabled(DataDir) }));

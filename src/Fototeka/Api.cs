@@ -56,6 +56,21 @@ public static class Api
         });
     }
 
+    // ------------------------------------------------------------ "Co nowego" (WhatsNew.cs)
+    public static void MapWhatsNew(IEndpointRouteBuilder app, WhatsNew whatsNew)
+    {
+        // ?update=1: the window after an update (the versions since the last start); else Settings → Co nowego
+        app.MapGet("/api/whatsnew", (HttpContext ctx) =>
+            Results.Json(whatsNew.Get(ctx.Request.Query["update"] == "1", I18n.Lang)));
+        // the page with all releases: a fixed address, never one from the page
+        app.MapPost("/api/whatsnew/page", () =>
+        {
+            if (!whatsNew.ReleasesPage.StartsWith("https://github.com/kindtools-app/", StringComparison.Ordinal)) return Error("—");
+            Shell.OpenUrl(whatsNew.ReleasesPage);
+            return Ok();
+        });
+    }
+
     public sealed record DeviceRequest(string? Id);
     public sealed record SpaceAnswer(string? Id, bool Go);
 

@@ -29,6 +29,7 @@
   <ItemGroup>
     <EmbeddedResource Include="wwwroot\*" LogicalName="www/%(Filename)%(Extension)" />
     <EmbeddedResource Include="lang\*.json" LogicalName="lang/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="whatsnew.json" LogicalName="whatsnew.json" />
     <!-- the windows' own icon (title bar, taskbar, Alt+Tab) -->
     <EmbeddedResource Include="fototeka.ico" LogicalName="fototeka.ico" />
   </ItemGroup>

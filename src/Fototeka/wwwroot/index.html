@@ -14,7 +14,7 @@
   <div class="brand">Fototeka <span class="ver" id="brandVer"></span></div>
   <div class="folder">
     <button type="button" id="scanBtn" title="Przeskanuj ponownie wszystkie foldery">⟳ Odśwież</button>
-    <button type="button" id="devBtn" title="Telefony, karty pamięci, aparaty — automatyczny backup zdjęć"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg> Urządzenia <span class="badge run" id="devBadge"></span></button>
+    <button type="button" id="devBtn" title="Telefony, karty pamięci, aparaty — automatyczny backup zdjęć"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg><span class="lbl"> Urządzenia</span> <span class="badge run" id="devBadge"></span></button>
   </div>
   <nav class="tabs" id="tabs">
     <button data-view="photos" class="active">Zdjęcia</button>
@@ -41,11 +41,11 @@
   <section class="view" id="view-photos">
     <aside class="side" id="sideNav"></aside>
     <div class="content">
-      <div class="toolbar">
+      <div class="toolbar" id="photoBar">
         <input type="search" id="q" class="search" placeholder="Szukaj: nazwa pliku lub folder…" spellcheck="false">
         <button id="aiBtn" class="toggle" title="Wyszukiwanie AI: szuka po tym, co jest na zdjęciu (np. góry, plaża, kot, tort urodzinowy), a nie po nazwie pliku. Działa bez internetu.">✨ AI</button>
         <div class="pop-anchor">
-          <button id="filtersBtn">Filtry <span class="badge blue" id="filtersBadge"></span> ▾</button>
+          <button id="filtersBtn" title="Filtry"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg><span class="lbl"> Filtry</span> <span class="badge blue" id="filtersBadge"></span> ▾</button>
           <div class="pop filters" id="filtersPop" hidden>
             <label>Aparat / telefon <select id="fCam"></select></label>
             <label>Lokalizacja
@@ -62,8 +62,8 @@
             <div class="pop-acts"><button id="fClear">Wyczyść filtry</button></div>
           </div>
         </div>
-        <button id="favBtn" class="toggle" title="Pokaż tylko ulubione">♥ Ulubione</button>
-        <div class="pop-anchor" id="smartAnchor"><button id="smartBtn" title="Albumy inteligentne: zapisane widoki (filtry), które same się aktualizują">✦ Albumy ▾</button><div class="pop smart" id="smartPop" hidden></div></div>
+        <button id="favBtn" class="toggle" title="Pokaż tylko ulubione">♥<span class="lbl"> Ulubione</span></button>
+        <div class="pop-anchor" id="smartAnchor"><button id="smartBtn" title="Albumy inteligentne: zapisane widoki (filtry), które same się aktualizują">✦<span class="lbl"> Albumy</span> ▾</button><div class="pop smart" id="smartPop" hidden></div></div>
         <button id="albumBtn" hidden>📁 Utwórz album</button>
         <div class="seg" id="kindSeg" role="group" aria-label="Rodzaj" title="Kliknij kilka, aby pokazać je razem (np. Zdjęcia + Filmy). Ctrl+klik: tylko ta jedna.">
 
@@ -76,7 +76,7 @@
         <div id="periodChip" class="chip" hidden><span>📅 <span id="periodText"></span></span><button id="periodClear" title="Pokaż wszystkie okresy">✕</button></div>
         <div id="filterChip" class="chip" hidden><span id="filterText"></span><button id="filterClear" title="Usuń filtr">✕</button></div>
       </div>
-      <div class="toolbar toolbar2">
+      <div class="toolbar toolbar2" id="photoBar2">
         <div id="aiBar" class="aibar" hidden><span id="aiText"></span><button id="aiMore" class="chip-btn" hidden>Pokaż więcej</button></div>
         <div class="seg" id="groupSeg" role="group" aria-label="Grupowanie">
           <button data-group="auto" title="Grupuj jak kalendarz z lewej: wszystkie lata — latami, wybrany rok lub miesiące — miesiącami">Auto</button>
@@ -91,9 +91,8 @@
         <label class="slider" title="Rozmiar kafelków">
           <span>▫</span><input type="range" id="tileSize" min="90" max="320" step="10"><span>◻</span>
         </label>
-        <div class="count" id="photoCount"></div>
         <div class="pop-anchor" id="ssAnchor">
-          <button id="ssBtn" title="Pokaz slajdów z widocznych (albo zaznaczonych) zdjęć, na pełnym ekranie">▶ Pokaz slajdów</button>
+          <button id="ssBtn" title="Pokaz slajdów z widocznych (albo zaznaczonych) zdjęć, na pełnym ekranie">▶<span class="lbl"> Pokaz slajdów</span></button>
           <div class="pop ss-pop" id="ssPop" hidden>
             <div class="pop-title" id="ssHead"></div>
             <div class="ss-row"><span>Kolejność</span><div class="seg" id="ssOrderSeg"><button data-v="seq">Po kolei</button><button data-v="rnd">Losowo</button></div></div>
@@ -377,7 +376,7 @@
       </div>
     </div>
 
-    <div class="set-ver" id="setVer"></div>
+    <div class="set-ver"><span id="setVer"></span> · <button type="button" id="whatsNewBtn" class="linkbtn">Co nowego</button></div>
   </div>
 </aside>
 
