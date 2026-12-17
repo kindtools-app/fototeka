@@ -16,7 +16,7 @@ Same for every language:
 - **Website:** https://kindtools-app.github.io
 - **System requirements:** Windows 10 (1809) or later, x64; 8 GB RAM recommended for AI search; the AI model (about 225 MB) is downloaded on first use
 
-**Version 1.1.0 in the Store:** use the *What's new* texts below unchanged (they also cover the unreleased 1.0.1 fixes since 1.0.0).
+**Version 1.2.0 in the Store:** the first three bullets are new in 1.2.0, the rest is 1.1.0. If 1.1.0 was never submitted (or is still waiting), use the whole text; if 1.1.0 is already in the Store, keep only the first three bullets.
 
 ---
 
@@ -24,6 +24,9 @@ Same for every language:
 
 **What's new in this version**
 
+• Slideshow: play the current view, favourites, an album or the selected photos, in order or shuffled, every 5, 10 or 15 seconds, with smooth cross-fades; videos can play in it too.
+• The video volume slider no longer jumps back while you drag it; when muted it shows 0 and goes back to its level when you un-mute.
+• Smoother maximizing and restoring of the window.
 • Clear month headers in the timeline; the circle next to a month selects all its photos.
 • Grouping "Auto": by year for all years, by month once you pick a year or month.
 • Calendar: Ctrl+click or Shift+click to show several months or years at once (e.g. January 2014 and March 2020), with a list to remove them one by one.
@@ -84,6 +87,9 @@ AI photo search
 
 **What's new in this version**
 
+• Pokaz slajdów: bieżący widok, ulubione, album albo zaznaczone zdjęcia, po kolei lub losowo, co 5, 10 lub 15 sekund, z płynnym przenikaniem; mogą w nim grać także filmy.
+• Suwak głośności filmu nie odskakuje przy przesuwaniu; po wyciszeniu pokazuje 0 i wraca na swój poziom po włączeniu dźwięku.
+• Płynniejsze maksymalizowanie i przywracanie okna.
 • Wyraźne nagłówki miesięcy na osi czasu; kółko przy miesiącu zaznacza wszystkie jego zdjęcia.
 • Grupowanie „Auto”: latami przy wszystkich latach, miesiącami po wybraniu roku lub miesiąca.
 • Kalendarz: Ctrl+klik albo Shift+klik pokazuje kilka miesięcy lub lat naraz (np. styczeń 2014 i marzec 2020), z listą do usuwania pojedynczo.
@@ -144,6 +150,9 @@ wyszukiwanie AI
 
 **What's new in this version**
 
+• Diashow: die aktuelle Ansicht, Favoriten, ein Album oder die ausgewählten Fotos, der Reihe nach oder zufällig, alle 5, 10 oder 15 Sekunden, mit weichen Überblendungen; auch Videos können darin laufen.
+• Der Lautstärkeregler für Videos springt beim Ziehen nicht mehr zurück; stummgeschaltet zeigt er 0 und kehrt beim Einschalten des Tons auf seinen Wert zurück.
+• Flüssigeres Maximieren und Wiederherstellen des Fensters.
 • Deutliche Monatsüberschriften in der Zeitleiste; der Kreis neben einem Monat wählt alle seine Fotos aus.
 • Gruppierung „Auto“: nach Jahr bei allen Jahren, nach Monat, sobald ein Jahr oder Monat gewählt ist.
 • Kalender: Strg+Klick oder Umschalt+Klick zeigt mehrere Monate oder Jahre zugleich (z. B. Januar 2014 und März 2020), mit einer Liste zum einzelnen Entfernen.
@@ -204,6 +213,9 @@ KI Fotosuche
 
 **What's new in this version**
 
+• Diaporama : la vue actuelle, les favoris, un album ou les photos sélectionnées, dans l'ordre ou au hasard, toutes les 5, 10 ou 15 secondes, avec des fondus enchaînés ; les vidéos peuvent aussi y être lues.
+• Le curseur de volume des vidéos ne revient plus en arrière pendant qu'on le fait glisser ; en sourdine, il affiche 0 et revient à son niveau quand le son est réactivé.
+• Agrandissement et restauration de la fenêtre plus fluides.
 • En-têtes de mois bien visibles dans la chronologie ; le cercle à côté d’un mois sélectionne toutes ses photos.
 • Regroupement « Auto » : par année pour toutes les années, par mois dès qu’une année ou un mois est choisi.
 • Calendrier : Ctrl+clic ou Maj+clic affiche plusieurs mois ou années à la fois (par ex. janvier 2014 et mars 2020), avec une liste pour les retirer un par un.
@@ -264,6 +276,9 @@ recherche photo IA
 
 **What's new in this version**
 
+• Presentación: la vista actual, los favoritos, un álbum o las fotos seleccionadas, en orden o al azar, cada 5, 10 o 15 segundos, con fundidos suaves; también puede reproducir vídeos.
+• El control de volumen de los vídeos ya no salta hacia atrás al arrastrarlo; silenciado muestra 0 y vuelve a su nivel al reactivar el sonido.
+• Maximizar y restaurar la ventana es más fluido.
 • Encabezados de mes bien visibles en la cronología; el círculo junto a un mes selecciona todas sus fotos.
 • Agrupación «Auto»: por año con todos los años, por mes al elegir un año o un mes.
 • Calendario: Ctrl+clic o Mayús+clic muestra varios meses o años a la vez (p. ej., enero de 2014 y marzo de 2020), con una lista para quitarlos uno a uno.
@@ -324,6 +339,9 @@ búsqueda de fotos IA
 
 **What's new in this version**
 
+• Presentazione: la vista corrente, i preferiti, un album o le foto selezionate, in ordine o in modo casuale, ogni 5, 10 o 15 secondi, con dissolvenze morbide; può riprodurre anche i video.
+• Il cursore del volume dei video non torna più indietro mentre lo trascini; con l'audio disattivato mostra 0 e torna al suo livello quando riattivi l'audio.
+• Ingrandimento e ripristino della finestra più fluidi.
 • Intestazioni dei mesi ben visibili nella cronologia; il cerchio accanto a un mese seleziona tutte le sue foto.
 • Raggruppamento «Auto»: per anno con tutti gli anni, per mese quando scegli un anno o un mese.
 • Calendario: Ctrl+clic o Maiusc+clic mostra più mesi o anni insieme (ad es. gennaio 2014 e marzo 2020), con un elenco per toglierli uno alla volta.

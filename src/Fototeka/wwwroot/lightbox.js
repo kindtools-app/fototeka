@@ -20,20 +20,27 @@ function stopVideo() {
 // ---- built-in VLC player (videos in the app window, including HEVC). The host (EmbeddedPlayer.cs) draws
 // the picture in a native window over #lbVlcPic; this page sends it commands and shows the controls.
 const vlcHost = window.chrome && window.chrome.webview;
-const VLC = { on: false, token: 0, len: 0, seeking: false, hiddenByModal: false };
+// pic: the element the native picture is laid over (null = the preview's #lbVlcPic); onState: the slideshow's
+// listener for the host's reports while it plays a video (null in the preview); hold: the native picture stays hidden
+// (the slideshow shows it only from the first frame, until then its thumbnail stands there)
+const VLC = { on: false, token: 0, len: 0, seeking: false, hiddenByModal: false, volDrag: false, volHold: 0, pic: null, onState: null, hold: false };
 const vlcSend = (m) => vlcHost && vlcHost.postMessage('vlc:' + m);
 
 function vlcRect() {
   if (!VLC.on) return;
-  if (VLC.hiddenByModal) { vlcSend('hide'); return; }
-  const r = $('#lbVlcPic').getBoundingClientRect();
+  if (VLC.hiddenByModal || VLC.hold) { vlcSend('hide'); return; }
+  const r = (VLC.pic || $('#lbVlcPic')).getBoundingClientRect();
   vlcSend(`rect:${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`);
 }
-function vlcPlay(p) {
+// pic / onState: the slideshow plays a video over its own element and gets the reports (the preview's controls stay hidden)
+function vlcPlay(p, pic = null, onState = null, hold = false) {
   VLC.on = true;
+  VLC.hold = hold;
   VLC.token++;
   VLC.len = (p.du || 0) * 1000;
-  $('#lbVlc').hidden = false;
+  VLC.pic = pic;
+  VLC.onState = onState;
+  $('#lbVlc').hidden = !!pic;
   vlcUi({ t: 0, len: VLC.len, playing: true });
   vlcSend(`play:${p.id}:${VLC.token}`);
   requestAnimationFrame(vlcRect);
@@ -41,6 +48,9 @@ function vlcPlay(p) {
 function vlcStop() {
   if (!VLC.on) return;
   VLC.on = false;
+  VLC.pic = null;
+  VLC.onState = null;
+  VLC.hold = false;
   $('#lbVlc').hidden = true;
   vlcSend('stop');
 }
@@ -52,13 +62,22 @@ function vlcUi(s) {
     $('#vcTime').textContent = fmtDur((s.t || 0) / 1000) || '0:00';
     $('#vcSeek').value = VLC.len ? Math.round(1000 * (s.t || 0) / VLC.len) : 0;
   }
-  if (s.vol != null) {
-    $('#vcVol').value = s.vol;
-    $('#vcMute').textContent = s.mute || !s.vol ? '🔇' : '🔊';
-  }
+  // The volume the user set wins: libvlc reports a new volume only some time after it was set (and while paused it
+  // keeps reporting the old one), so taking every report made the slider jump back after a click or during a drag.
+  // Reports are taken only while the user is not touching the slider and some time after the last change.
+  // -1 = no audio output yet (between videos): nothing to show.
+  if (s.vol != null && s.vol >= 0 && !VLC.volDrag && performance.now() > VLC.volHold) vlcVolUi(s.vol, s.mute);
+}
+// Muted: the slider shows 0 and the level is remembered; un-muting puts the dot back where it was.
+function vlcVolUi(vol, mute) {
+  VLC.vol = +vol;
+  VLC.mute = !!mute;
+  $('#vcVol').value = mute ? 0 : vol;
+  $('#vcMute').textContent = mute || !+vol ? '🔇' : '🔊';
 }
 // state from the host: {token, t, len, playing, ended, vol, mute} or {error, init}
 window.fotoVlc = (s) => {
+  if (VLC.onState && VLC.on && (s.error || s.token === VLC.token)) { VLC.onState(s); return; }
   if (s.error) {
     if (s.init) S.vlcEmbed = false;           // VLC cannot be loaded: from now on use the browser player
     if (!VLC.on) return;
@@ -77,8 +96,23 @@ new MutationObserver(() => {
 }).observe($('#modal'), { attributes: true, attributeFilter: ['hidden'] });
 
 $('#vcPlay').addEventListener('click', () => vlcSend('toggle'));
-$('#vcMute').addEventListener('click', () => vlcSend('mute'));
-$('#vcVol').addEventListener('input', (e) => vlcSend('vol:' + e.target.value));
+$('#vcMute').addEventListener('click', () => {
+  // show the change at once (the host's report of the new mute state comes later)
+  VLC.volHold = performance.now() + 1500;
+  vlcVolUi(VLC.vol ?? +$('#vcVol').value, !VLC.mute);
+  vlcSend('mute');
+});
+// the host un-mutes on a volume change: show that at once instead of waiting for its report
+$('#vcVol').addEventListener('input', (e) => {
+  VLC.volHold = performance.now() + 1500;
+  vlcVolUi(e.target.value, false);
+  vlcSend('vol:' + e.target.value);
+});
+$('#vcVol').addEventListener('pointerdown', () => { VLC.volDrag = true; });
+// pointerup may land outside the slider after a drag
+window.addEventListener('pointerup', () => {
+  if (VLC.volDrag) { VLC.volDrag = false; VLC.volHold = performance.now() + 1500; }
+});
 $('#vcSeek').addEventListener('input', (e) => {
   VLC.seeking = true;
   $('#vcTime').textContent = fmtDur(VLC.len * e.target.value / 1000 / 1000) || '0:00';

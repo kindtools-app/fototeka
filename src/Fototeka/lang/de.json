@@ -621,5 +621,22 @@
  "📷 To jest zdjęcie": "📷 Ist ein Foto",
  "📷 To zdjęcia": "📷 Sind Fotos",
  "🗂 Do Inne": "🗂 Zu Sonstiges",
- "🗂 Usuń z Inne": "🗂 Aus Sonstiges entfernen"
+ "🗂 Usuń z Inne": "🗂 Aus Sonstiges entfernen",
+ "10 s": "10 s",
+ "15 s": "15 s",
+ "5 s": "5 s",
+ "{0} s": "{0} s",
+ "Koniec (Esc)": "Beenden (Esc)",
+ "Losowo": "Zufällig",
+ "Pauza (spacja)": "Pause (Leertaste)",
+ "Po kolei": "Der Reihe nach",
+ "Pokaz slajdów": "Diashow",
+ "▶ Pokaz slajdów": "▶ Diashow",
+ "Pokaz slajdów z widocznych (albo zaznaczonych) zdjęć, na pełnym ekranie": "Diashow der angezeigten (oder ausgewählten) Fotos im Vollbild",
+ "Pomiń": "Überspringen",
+ "Spacja pauza · ← → · Esc koniec": "Leertaste Pause · ← → · Esc Ende",
+ "Zaznaczone zdjęcia": "Ausgewählte Fotos",
+ "Zmiana co": "Wechsel alle",
+ "zaznaczone|zaznaczone|zaznaczonych": "ausgewählt|ausgewählt",
+ "▶ Start": "▶ Start"
 }

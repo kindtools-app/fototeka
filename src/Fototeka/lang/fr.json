@@ -621,5 +621,22 @@
  "📷 To jest zdjęcie": "📷 C’est une photo",
  "📷 To zdjęcia": "📷 Ce sont des photos",
  "🗂 Do Inne": "🗂 Vers Autres",
- "🗂 Usuń z Inne": "🗂 Retirer d’Autres"
+ "🗂 Usuń z Inne": "🗂 Retirer d’Autres",
+ "10 s": "10 s",
+ "15 s": "15 s",
+ "5 s": "5 s",
+ "{0} s": "{0} s",
+ "Koniec (Esc)": "Terminer (Échap)",
+ "Losowo": "Aléatoire",
+ "Pauza (spacja)": "Pause (Espace)",
+ "Po kolei": "Dans l\u0027ordre",
+ "Pokaz slajdów": "Diaporama",
+ "▶ Pokaz slajdów": "▶ Diaporama",
+ "Pokaz slajdów z widocznych (albo zaznaczonych) zdjęć, na pełnym ekranie": "Diaporama plein écran des photos affichées (ou sélectionnées)",
+ "Pomiń": "Ignorer",
+ "Spacja pauza · ← → · Esc koniec": "Espace pause · ← → · Échap fin",
+ "Zaznaczone zdjęcia": "Photos sélectionnées",
+ "Zmiana co": "Changer toutes les",
+ "zaznaczone|zaznaczone|zaznaczonych": "sélectionnée|sélectionnées",
+ "▶ Start": "▶ Démarrer"
 }

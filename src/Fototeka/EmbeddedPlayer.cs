@@ -36,8 +36,25 @@ public sealed class EmbeddedPlayer : IDisposable
         _surface.Visibility = Visibility.Collapsed;
         _surface.HorizontalAlignment = HorizontalAlignment.Left;
         _surface.VerticalAlignment = VerticalAlignment.Top;
-        _surface.Clicked += () => { Command("toggle"); Clicked?.Invoke(); };
+        _surface.Clicked += () =>
+        {
+            // in the slideshow the page decides (it pauses the show); in the preview a click toggles the video
+            if (_pageClicks) _send("window.fotoVlcClick && window.fotoVlcClick()");
+            else Command("toggle");
+            Clicked?.Invoke();
+        };
+        _surface.MouseMoved += () =>
+        {
+            // the page gets no mouse moves over the native picture: tell it (at most every 150 ms) to show its controls
+            var now = Environment.TickCount64;
+            if (now - _lastMove < 150) return;
+            _lastMove = now;
+            _send("window.fotoVlcMove && window.fotoVlcMove()");
+        };
     }
+
+    bool _pageClicks; // after "clicks:page", until the next play: a click on the picture goes to the page
+    long _lastMove;
 
     /// <summary>The libvlc folder: an installed 64-bit VLC (all its formats), else the VLC built into the program
     /// (unpacked on first use). FOTOTEKA_VLC=bundled always takes the built-in one (tests).</summary>
@@ -142,7 +159,7 @@ public sealed class EmbeddedPlayer : IDisposable
         _surface.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>"play:&lt;id&gt;:&lt;token&gt;", "toggle", "seek:&lt;ms&gt;", "vol:&lt;0-100&gt;", "mute", "stop", "rect:x,y,w,h", "hide" (UI thread)</summary>
+    /// <summary>"play:&lt;id&gt;:&lt;token&gt;", "toggle", "seek:&lt;ms&gt;", "vol:&lt;0-100&gt;", "mute", "stop", "rect:x,y,w,h", "hide", "alpha:&lt;0-255&gt;", "fade:&lt;0-255&gt;:&lt;ms&gt;" (UI thread)</summary>
     public void Command(string cmd)
     {
         var (name, arg) = cmd.IndexOf(':') is var i and >= 0 ? (cmd[..i], cmd[(i + 1)..]) : (cmd, "");
@@ -154,6 +171,10 @@ public sealed class EmbeddedPlayer : IDisposable
                 if (parts.Length < 2 || !int.TryParse(parts[0], out var id) || !int.TryParse(parts[1], out var token)) return;
                 var path = _resolve(id);
                 if (path == null || !Ensure()) return; // Ensure needs the UI thread (native window)
+                Fade(255, 0);
+                _pageClicks = false;
+                // the page learns whether the picture can fade (the slideshow falls back to a cut)
+                _send($"window.fotoVlcLayered = {(_surface.Layered ? "true" : "false")}");
                 Q(() =>
                 {
                     _token = token;
@@ -163,6 +184,9 @@ public sealed class EmbeddedPlayer : IDisposable
                 });
                 break;
             }
+            case "clicks":
+                _pageClicks = arg == "page";
+                break;
             case "toggle":
                 Q(() =>
                 {
@@ -183,11 +207,22 @@ public sealed class EmbeddedPlayer : IDisposable
                 break;
             case "stop":
                 Hide();
+                Fade(255, 0); // the next video (e.g. in the preview) is opaque again
                 Q(() => { _token = -1; _player?.Stop(); });
                 break;
             case "hide":
                 Hide();
                 break;
+            // "alpha:<0-255>" at once, "fade:<0-255>:<ms>" step by step (the slideshow: a video in / out)
+            case "alpha":
+                if (byte.TryParse(arg, out var a)) Fade(a, 0);
+                break;
+            case "fade":
+            {
+                var parts = arg.Split(':');
+                if (parts.Length == 2 && byte.TryParse(parts[0], out var to) && int.TryParse(parts[1], out var dur)) Fade(to, Math.Clamp(dur, 0, 5000));
+                break;
+            }
             case "rect":
             {
                 var n = arg.Split(',').Select(s => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : -1).ToArray();
@@ -200,6 +235,35 @@ public sealed class EmbeddedPlayer : IDisposable
                 break;
             }
         }
+    }
+
+    // ------------------------------------------------------------------ fading (UI thread)
+    System.Windows.Threading.DispatcherTimer? _fadeTimer;
+    double _alpha = 255, _fadeFrom = 255, _fadeTo = 255;
+    long _fadeStart;
+    int _fadeMs;
+
+    void Fade(byte to, int ms)
+    {
+        _fadeTimer?.Stop();
+        if (ms <= 0) { _alpha = to; _surface.SetAlpha(to); return; }
+        _fadeFrom = _alpha; _fadeTo = to; _fadeMs = ms; _fadeStart = Environment.TickCount64;
+        if (_fadeTimer == null)
+        {
+            _fadeTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
+            _fadeTimer.Tick += FadeTick;
+        }
+        _fadeTimer.Start();
+    }
+
+    void FadeTick(object? sender, EventArgs e)
+    {
+        long el = Environment.TickCount64 - _fadeStart;
+        double k = Math.Min(1, el / (double)_fadeMs);
+        k = k < 0.5 ? 2 * k * k : 1 - Math.Pow(-2 * k + 2, 2) / 2; // ease-in-out
+        _alpha = _fadeFrom + (_fadeTo - _fadeFrom) * k;
+        _surface.SetAlpha((byte)Math.Round(_alpha));
+        if (el >= _fadeMs) _fadeTimer!.Stop();
     }
 
     /// <summary>Runs on the UI thread at exit. libvlc's Stop with a window handle can deadlock when called from the UI
@@ -222,13 +286,39 @@ public sealed class EmbeddedPlayer : IDisposable
     sealed class VideoSurface : HwndHost
     {
         public event Action? Clicked;
+        public event Action? MouseMoved;
+        IntPtr _lastPos = -1;
 
         protected override HandleRef BuildWindowCore(HandleRef parent)
         {
-            var h = CreateWindowEx(0, "static", "", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SS_NOTIFY | SS_BLACKRECT,
-                0, 0, 10, 10, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            // layered, so the slideshow can fade the picture in and out (SetAlpha). Child windows can be layered since
+            // Windows 8, for programs whose manifest says so (app.manifest); otherwise a plain child window as before.
+            const int style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SS_NOTIFY | SS_BLACKRECT;
+            var h = CreateWindowEx(WS_EX_LAYERED, "static", "", style, 0, 0, 10, 10, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (h != IntPtr.Zero && !SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA)) { DestroyWindow(h); h = IntPtr.Zero; }
+            Layered = h != IntPtr.Zero;
+            if (!Layered)
+            {
+                FileOps.Log("VLC: okno warstwowe niedostępne — film bez płynnego wprowadzania");
+                h = CreateWindowEx(0, "static", "", style, 0, 0, 10, 10, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            }
             return new HandleRef(this, h);
         }
+
+        /// <summary>The picture can fade (see <see cref="SetAlpha"/>).</summary>
+        public bool Layered { get; private set; }
+
+        /// <summary>Opacity of the picture, 0–255 (255 = the normal, opaque player).</summary>
+        public void SetAlpha(byte a)
+        {
+            if (Layered && Handle != IntPtr.Zero) SetLayeredWindowAttributes(Handle, 0, a, LWA_ALPHA);
+        }
+
+        const int WS_EX_LAYERED = 0x80000;
+        const uint LWA_ALPHA = 0x2;
+
+        [DllImport("user32.dll")]
+        static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
 
         protected override void DestroyWindowCore(HandleRef hwnd) => DestroyWindow(hwnd.Handle);
 
@@ -246,12 +336,14 @@ public sealed class EmbeddedPlayer : IDisposable
         protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (msg == WM_LBUTTONUP) { Clicked?.Invoke(); handled = true; }
+            // Windows also sends a move when the window changes under a still cursor: only real moves count
+            else if (msg == WM_MOUSEMOVE && lParam != _lastPos) { _lastPos = lParam; MouseMoved?.Invoke(); }
             return base.WndProc(hwnd, msg, wParam, lParam, ref handled);
         }
 
         const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_CLIPCHILDREN = 0x02000000;
         const int SS_NOTIFY = 0x100, SS_BLACKRECT = 0x4;
-        const int WM_LBUTTONUP = 0x202;
+        const int WM_LBUTTONUP = 0x202, WM_MOUSEMOVE = 0x200;
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr CreateWindowEx(int exStyle, string cls, string name, int style, int x, int y, int w, int h,

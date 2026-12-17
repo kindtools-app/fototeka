@@ -64,6 +64,12 @@ public sealed class MainWindow : Window
         });
         StateChanged += (_, _) => { FitMaximized(); SendState(); };
         SizeChanged += (_, _) => FitMaximized();
+        SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(hwnd)?.AddHook(MaxInfoHook);
+            NoTransitions(hwnd);
+        };
 
         Loaded += async (_, _) =>
         {
@@ -110,7 +116,8 @@ public sealed class MainWindow : Window
         core.DocumentTitleChanged += (_, _) => Title = core.DocumentTitle;
         // window commands only from our own page
         core.WebMessageReceived += (_, e) => { if (Own(e.Source)) OnPageMessage(e.TryGetWebMessageAsString()); };
-        core.NavigationCompleted += (_, _) => { SendState(); RunPending(); };
+        // a reloaded page (WebView2 crash) has no slideshow running: no full screen either
+        core.NavigationCompleted += (_, _) => { SetFullScreen(false); SendState(); RunPending(); };
         core.ProcessFailed += OnProcessFailed;
         _web.Source = new Uri(_url);
     }
@@ -218,6 +225,9 @@ public sealed class MainWindow : Window
             case "min": WindowState = WindowState.Minimized; break;
             case "max": WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; break;
             case "close": Close(); break;
+            // the slideshow (slideshow.js): the window over the whole monitor while it runs
+            case "full:1": SetFullScreen(true); break;
+            case "full:0": SetFullScreen(false); break;
             default:
                 if (msg != null && msg.StartsWith("vlc:")) { _player.Command(msg[4..]); break; }
                 // after the message handler returns: the drag loop must not run inside a WebView2 event
@@ -261,6 +271,44 @@ public sealed class MainWindow : Window
     const int WM_SYSCOMMAND = 0x112;
     const int SC_SIZE = 0xF000;
 
+    bool _fullScreen;
+    WindowState _fullPrevState;
+    Rect _fullPrevBounds;
+
+    /// <summary>
+    /// Full screen = a normal (not maximized) window over the whole monitor, taskbar included: maximized, the
+    /// WM_NCCALCSIZE hook would keep it to the work area. Leaving it gives back the window's earlier state and place.
+    /// </summary>
+    void SetFullScreen(bool on)
+    {
+        if (on == _fullScreen) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        if (on)
+        {
+            _fullPrevState = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState;
+            _fullPrevBounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfo(MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */), ref mi)) return;
+            _fullScreen = true;
+            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+            var m = mi.rcMonitor;
+            SetWindowPos(hwnd, IntPtr.Zero, m.Left, m.Top, m.Right - m.Left, m.Bottom - m.Top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        }
+        else
+        {
+            _fullScreen = false;
+            if (!_fullPrevBounds.IsEmpty)
+            {
+                Left = _fullPrevBounds.Left; Top = _fullPrevBounds.Top;
+                Width = _fullPrevBounds.Width; Height = _fullPrevBounds.Height;
+            }
+            if (_fullPrevState == WindowState.Maximized) WindowState = WindowState.Maximized;
+        }
+    }
+
+    const uint SWP_NOOWNERZORDER = 0x200, SWP_FRAMECHANGED = 0x20;
+
     void SendState()
     {
         if (_web.CoreWebView2 == null) return;
@@ -271,6 +319,53 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>
+    /// No DWM animation on maximize / restore for this window: the animation showed the page's picture stretched
+    /// before WebView2 had drawn it in the new size (the flicker, fototeka#5); the window now jumps to its new size.
+    /// </summary>
+    static void NoTransitions(IntPtr hwnd)
+    {
+        try
+        {
+            int on = 1;
+            int hr = DwmSetWindowAttribute(hwnd, 3 /* DWMWA_TRANSITIONS_FORCEDISABLED */, ref on, sizeof(int));
+            if (hr != 0) Marshal.ThrowExceptionForHR(hr);
+        }
+        catch (Exception ex) { FileOps.LogQuiet("Okno: animacje DWM", ex); }
+    }
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    const int WM_NCCALCSIZE = 0x83;
+
+    /// <summary>
+    /// Maximized: the client area (WebView2) = exactly the work area of the monitor. Windows places a maximized window
+    /// larger than the screen by its invisible resize frame (it overrides WM_GETMINMAXINFO for that), and WindowChrome
+    /// makes the whole window the client area, so the page was first laid out over the frame, cut off at the edges, and
+    /// only then padded in by FitMaximized (the jerk on maximize / restore). Here the frame is left out of the client
+    /// area before the first layout. Not maximized: WindowChrome handles the message as before.
+    /// </summary>
+    IntPtr MaxInfoHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WM_NCCALCSIZE || wParam == IntPtr.Zero || !IsZoomed(hwnd)) return IntPtr.Zero;
+        var p = Marshal.PtrToStructure<RECT>(lParam); // NCCALCSIZE_PARAMS.rgrc[0]: the proposed window rectangle
+        var mon = MonitorFromRect(ref p, 2 /* MONITOR_DEFAULTTONEAREST */);
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (mon == IntPtr.Zero || !GetMonitorInfo(mon, ref mi)) return IntPtr.Zero;
+        var w = mi.rcWork;
+        var m = mi.rcMonitor;
+        // an auto-hide taskbar leaves the work area = the whole monitor: keep 1 px free, or the taskbar can't be shown
+        bool full = w.Bottom == m.Bottom && w.Top == m.Top && w.Left == m.Left && w.Right == m.Right;
+        var c = new RECT
+        {
+            Left = Math.Max(p.Left, w.Left), Top = Math.Max(p.Top, w.Top),
+            Right = Math.Min(p.Right, w.Right), Bottom = Math.Min(p.Bottom, full ? w.Bottom - 1 : w.Bottom),
+        };
+        if (c.Right <= c.Left || c.Bottom <= c.Top) return IntPtr.Zero;
+        Marshal.StructureToPtr(c, lParam, false);
+        handled = true;
+        return IntPtr.Zero;
+    }
+    /// <summary>
     /// A maximized window without a caption still has its (invisible) resize frame outside the screen,
     /// so the content would be cut off at the edges: pad it by exactly the part that sticks out.
     /// </summary>
@@ -278,7 +373,11 @@ public sealed class MainWindow : Window
     {
         if (WindowState != WindowState.Maximized) { _root.Padding = new Thickness(0); return; }
         var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var r)) return;
+        // the client area in screen pixels: the whole window under WindowChrome, the work area after WM_NCCALCSIZE above
+        if (hwnd == IntPtr.Zero || !GetClientRect(hwnd, out var cr)) return;
+        var o = new POINT();
+        if (!ClientToScreen(hwnd, ref o)) return;
+        var r = new RECT { Left = o.X, Top = o.Y, Right = o.X + cr.Right, Bottom = o.Y + cr.Bottom };
         var mon = MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
         var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         if (!GetMonitorInfo(mon, ref mi)) return;
@@ -311,6 +410,9 @@ public sealed class MainWindow : Window
     struct RECT { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
+    struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
     struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
 
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
@@ -319,4 +421,9 @@ public sealed class MainWindow : Window
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO info);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromRect(ref RECT rect, uint flags);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
 }

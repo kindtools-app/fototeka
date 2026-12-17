@@ -30,6 +30,8 @@ The pictures in these screenshots are from [Pexels](https://www.pexels.com).
 - **Duplicates and similar photos.** Exact copies, and series of near-identical shots. Removing goes to the Recycle Bin.
 - **Map and calendar.** Photos with GPS on a map with a heatmap; a calendar heatmap of when you took photos.
 - **Preview.** Full-screen viewer with photo info, rotation, motion photos and videos (HEIC, HEVC and phone videos work without extra codecs).
+- **Slideshow.** Play the current view, favorites, an album or the selected photos in full screen, in order or shuffled,
+  every 5, 10 or 15 seconds, with smooth cross-fades; videos can play in it too. Space pauses, ← → skip, Esc ends.
 - **Favorites, albums and smart albums.** ♥ favorites, albums copied to a folder, and saved views that always show what
   currently matches.
 - **Back up your phone.** Fototeka notices a connected phone or camera and copies new photos into a folder you choose

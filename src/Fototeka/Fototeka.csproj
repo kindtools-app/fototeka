@@ -9,6 +9,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <!-- exe icon (Explorer, shortcuts); the same design as the phone app, built by tools\make_icon.py -->
     <ApplicationIcon>fototeka.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <!-- local end-to-end tests of the self-update only (dotnet publish -p:UpdateTest=true; never released) -->

@@ -621,5 +621,22 @@
  "📷 To jest zdjęcie": "📷 It’s a photo",
  "📷 To zdjęcia": "📷 They’re photos",
  "🗂 Do Inne": "🗂 To Other",
- "🗂 Usuń z Inne": "🗂 Remove from Other"
+ "🗂 Usuń z Inne": "🗂 Remove from Other",
+ "10 s": "10 s",
+ "15 s": "15 s",
+ "5 s": "5 s",
+ "{0} s": "{0} s",
+ "Koniec (Esc)": "End (Esc)",
+ "Losowo": "Shuffle",
+ "Pauza (spacja)": "Pause (Space)",
+ "Po kolei": "In order",
+ "Pokaz slajdów": "Slideshow",
+ "▶ Pokaz slajdów": "▶ Slideshow",
+ "Pokaz slajdów z widocznych (albo zaznaczonych) zdjęć, na pełnym ekranie": "Full-screen slideshow of the photos shown (or the selected ones)",
+ "Pomiń": "Skip",
+ "Spacja pauza · ← → · Esc koniec": "Space pause · ← → · Esc end",
+ "Zaznaczone zdjęcia": "Selected photos",
+ "Zmiana co": "Change every",
+ "zaznaczone|zaznaczone|zaznaczonych": "selected|selected",
+ "▶ Start": "▶ Start"
 }

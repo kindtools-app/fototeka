@@ -578,3 +578,36 @@ svg.ico { vertical-align: -2px; }
 
 /* version line at the end of Settings (Kindtools naming: full name + version) */
 .set-ver { margin: 22px 0 0; font-size: 12px; color: var(--muted); user-select: text; }
+
+/* slideshow (slideshow.js) */
+.pop.ss-pop { width: 300px; display: flex; flex-direction: column; gap: 10px; }
+.ss-pop .pop-title { margin-bottom: 0; }
+.ss-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 13px; }
+.ss-pop .pop-acts { margin: 2px 0 0; display: flex; justify-content: flex-end; }
+.ss { position: fixed; inset: 0; z-index: 3000; background: #000; color: #fff; overflow: hidden; user-select: none; }
+.ss.idle { cursor: none; }
+.ss-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity 1.2s ease-in-out; will-change: opacity;
+  pointer-events: none; } /* a see-through photo must not take the controls' clicks */
+.ss-img.inset { height: calc(100% - 64px); } /* a video's thumbnail: exactly where its picture will be (.ss-vid) */
+.ss-img.on { opacity: 1; }
+.ss-vid { position: absolute; left: 0; right: 0; top: 0; bottom: 64px; background: #000; }
+.ss-title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; background: #000; opacity: 0; pointer-events: none; transition: opacity .5s; text-align: center; padding: 0 40px; }
+.ss-title.on { opacity: 1; }
+.ss-t1 { font-size: 40px; font-weight: 300; }
+.ss-t2 { font-size: 15px; color: var(--muted); }
+.ss-date { position: absolute; left: 20px; bottom: 18px; font-size: 13px; color: rgba(255,255,255,.75); text-shadow: 0 1px 3px #000; }
+.ss-hint { position: absolute; top: 16px; right: 20px; font-size: 12px; color: rgba(255,255,255,.6); text-shadow: 0 1px 3px #000; }
+.ss-pill { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px;
+  padding: 6px 10px; border-radius: 22px; background: rgba(30,30,30,.72); font-size: 13px; font-variant-numeric: tabular-nums; }
+.ss-pill button { background: transparent; border: 0; color: #fff; width: 34px; height: 30px; padding: 0; font-size: 15px; border-radius: 15px; }
+.ss-pill button:hover { background: rgba(255,255,255,.15); }
+.ss-pill span { color: #c9cbcf; padding: 0 6px; }
+.ss-ui { transition: opacity .3s; }
+.ss.idle .ss-ui { opacity: 0; pointer-events: none; }
+.ss-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; }
+/* above the photos (z-index 1 / 2 while they cross-fade) */
+.ss-title { z-index: 5; }
+.ss-date, .ss-ui { z-index: 6; }
+body:has(#ss:not([hidden])) .rz { display: none; } /* full screen: no window edges to drag (they lay over the progress bar) */
+.ss-prog div { height: 100%; width: 0; background: var(--accent); }

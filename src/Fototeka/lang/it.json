@@ -621,5 +621,22 @@
  "📷 To jest zdjęcie": "📷 È una foto",
  "📷 To zdjęcia": "📷 Sono foto",
  "🗂 Do Inne": "🗂 In Altro",
- "🗂 Usuń z Inne": "🗂 Togli da Altro"
+ "🗂 Usuń z Inne": "🗂 Togli da Altro",
+ "10 s": "10 s",
+ "15 s": "15 s",
+ "5 s": "5 s",
+ "{0} s": "{0} s",
+ "Koniec (Esc)": "Termina (Esc)",
+ "Losowo": "Casuale",
+ "Pauza (spacja)": "Pausa (Spazio)",
+ "Po kolei": "In ordine",
+ "Pokaz slajdów": "Presentazione",
+ "▶ Pokaz slajdów": "▶ Presentazione",
+ "Pokaz slajdów z widocznych (albo zaznaczonych) zdjęć, na pełnym ekranie": "Presentazione a schermo intero delle foto mostrate (o di quelle selezionate)",
+ "Pomiń": "Salta",
+ "Spacja pauza · ← → · Esc koniec": "Spazio pausa · ← → · Esc fine",
+ "Zaznaczone zdjęcia": "Foto selezionate",
+ "Zmiana co": "Cambia ogni",
+ "zaznaczone|zaznaczone|zaznaczonych": "selezionata|selezionate",
+ "▶ Start": "▶ Avvia"
 }
