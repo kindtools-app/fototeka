@@ -8,7 +8,7 @@
 
 const SS = {
   on: false, list: [], order: [], i: 0, paused: false, timer: 0, left: 0, start: 0, raf: 0,
-  front: null, token: 0, pre: null, idle: 0, video: false, z: 0, leaving: false, afterOut: null,
+  front: null, token: 0, pre: null, idle: 0, video: false, z: 0, leaving: false, afterOut: null, atEnd: false,
   ord: pref('ssOrder', 'seq'), sec: pref('ssSec', 5), vid: pref('ssVideo', 'skip'),
 };
 if (![5, 10, 15].includes(SS.sec)) SS.sec = 5; // 3 s (earlier test builds) is too short
@@ -150,6 +150,7 @@ function ssPreload(k) {
 function ssShow() {
   if (!SS.on) return;
   const token = ++SS.token;
+  SS.atEnd = false;
   clearTimeout(SS.timer);
   cancelAnimationFrame(SS.raf);
   $('#ssProg').style.width = '0';
@@ -198,6 +199,7 @@ function ssShow() {
 // slide comes and the video fades out over it; else the next slide comes at the end.
 function ssVideoIn(p, token) {
   if (SS.token !== token) return;
+  if (!S.vlcEmbed) { ssDropVideos(); return; } // no built-in player (any more): a video can't be shown
   let seen = false;
   const show = () => {
     if (seen || SS.token !== token || !VLC.on) return;
@@ -209,7 +211,11 @@ function ssVideoIn(p, token) {
   $('#ssVid').hidden = false;
   vlcPlay(p, $('#ssVid'), (s) => {
     if (SS.token !== token) return;
-    if (s.error) { ssNext(true); return; }
+    if (s.error) {
+      if (s.init) { S.vlcEmbed = false; ssDropVideos(); return; } // VLC cannot be loaded: no more videos in this show
+      ssNext(true);
+      return;
+    }
     if (s.playing && s.t > 0) show();
     if (s.ended || (window.fotoVlcLayered && seen && !SS.paused && s.len > 2600 && s.len - s.t < 1300)) ssNext(true);
   }, true);
@@ -217,6 +223,16 @@ function ssVideoIn(p, token) {
   vlcSend('alpha:0');
   setTimeout(show, 2500); // no report of the first frame: show it anyway
   if (SS.paused) setTimeout(() => SS.token === token && SS.paused && vlcSend('toggle'), 300);
+}
+// VLC could not be loaded: the show goes on with its photos only (in the same order), or ends if it has none
+function ssDropVideos() {
+  const items = (ks) => ks.map((k) => SS.list[k]).filter((p) => !p.v);
+  const before = items(SS.order.slice(0, SS.i)), rest = items(SS.order.slice(SS.i + 1));
+  SS.list = [...before, ...rest];
+  if (!SS.list.length) { ssStop(); return; }
+  SS.order = SS.list.map((_, i) => i);
+  SS.i = before.length - 1;
+  ssNext(true);
 }
 // fades the playing video out, then stops it and runs then() (the next video)
 function ssVideoOut(then) {
@@ -252,15 +268,30 @@ function ssRun() {
 
 // auto: the timer or the end of a video (at the end of the list: in order → stop on the last, random → shuffle again)
 function ssNext(auto) {
+  if (SS.atEnd) return;
   if (SS.i < SS.list.length - 1) { SS.i++; ssShow(); return; }
-  if (SS.ord === 'rnd') { SS.order = ssShuffle(SS.list.length); SS.i = 0; ssShow(); return; }
-  if (auto) ssPause(true);
+  if (SS.ord === 'rnd') {
+    const last = SS.order[SS.i];
+    SS.order = ssShuffle(SS.list.length);
+    // the new round must not start with the item just shown
+    if (SS.list.length > 1 && SS.order[0] === last) [SS.order[0], SS.order[SS.order.length - 1]] = [SS.order[SS.order.length - 1], SS.order[0]];
+    SS.i = 0;
+    ssShow();
+    return;
+  }
+  if (!auto) return;
+  // in order, after the last one: the show stops there. A last video plays to its end (it is not paused ~1 s before
+  // it, and a short one does not start again); ▶ then does nothing, as after a last photo.
+  if (SS.video) { SS.paused = true; $('#ssPlay').textContent = '▶'; }
+  else ssPause(true);
+  SS.atEnd = true;
 }
 function ssPrev() {
   if (SS.i > 0) { SS.i--; ssShow(); }
 }
 function ssPause(on = !SS.paused) {
   if (on === SS.paused) return;
+  if (SS.atEnd) return; // stopped after the last one: ▶ does nothing (← goes back)
   SS.paused = on;
   $('#ssPlay').textContent = on ? '▶' : '⏸';
   if (SS.video) { vlcSend('toggle'); return; }

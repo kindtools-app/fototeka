@@ -3,7 +3,12 @@
 // ---------------------------------------------------------------- duplicates
 const dupSel = new Set(); // ids of files selected for move / delete
 
-function computeDups() {
+// keep: the groups stay in the order they are shown (after deleting / moving copies in Duplikaty). Sorted by wasted
+// space, a group of 3 that loses one copy would jump far down the list and look gone; it is sorted again only when
+// the user comes back to the tab, changes the mode or the library is reloaded.
+function computeDups(keep = false) {
+  const prev = keep ? dupRanks() : null;
+  S.dupKept = keep;
   let groups;
   if (S.dupMode === 'content') {
     groups = S.hash ? S.hash.groups.map((ids) => ids.map((id) => S.byId.get(id)).filter(Boolean)) : [];
@@ -14,7 +19,7 @@ function computeDups() {
       items.best = S.byId.get(g.best);
       return items;
     }).filter((g) => g.length > 1).sort((a, b) => b[0].t.localeCompare(a[0].t));
-    S.dupGroups = groups;
+    S.dupGroups = prev ? keepOrder(groups, prev) : groups;
     S.dirty.dups = true;
     return; // (the duplicates badge counts real copies only)
   } else {
@@ -26,12 +31,25 @@ function computeDups() {
     }
     groups = [...m.values()];
   }
-  S.dupGroups = groups
+  groups = groups
     .filter((g) => g.length > 1)
     .map((g) => g.sort((a, b) => (a.d + a.n).localeCompare(b.d + b.n)))
     .sort((a, b) => (b.length - 1) * b[0].s - (a.length - 1) * a[0].s);
+  S.dupGroups = prev ? keepOrder(groups, prev) : groups;
   $('#dupBadge').textContent = S.dupGroups.length ? nf.format(S.dupGroups.length) : '';
   S.dirty.dups = true;
+}
+
+// id → position of its group on screen now
+function dupRanks() {
+  const r = new Map();
+  S.dupGroups.forEach((g, i) => { for (const p of g) r.set(p.id, i); });
+  return r;
+}
+// each group where one of its files was shown before (new groups after them, in their own order; the sort is stable)
+function keepOrder(groups, ranks) {
+  const rank = (g) => g.reduce((m, p) => Math.min(m, ranks.get(p.id) ?? Infinity), Infinity);
+  return groups.map((g) => [rank(g), g]).sort((a, b) => (a[0] === b[0] ? 0 : a[0] < b[0] ? -1 : 1)).map(([, g]) => g);
 }
 
 // The copy that stays when auto-selecting: shortest folder path (usually the original, not a backup copy).

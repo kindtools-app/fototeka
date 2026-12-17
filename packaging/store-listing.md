@@ -16,7 +16,7 @@ Same for every language:
 - **Website:** https://kindtools-app.github.io
 - **System requirements:** Windows 10 (1809) or later, x64; 8 GB RAM recommended for AI search; the AI model (about 225 MB) is downloaded on first use
 
-**Version 1.2.0 in the Store:** the first three bullets are new in 1.2.0, the rest is 1.1.0. If 1.1.0 was never submitted (or is still waiting), use the whole text; if 1.1.0 is already in the Store, keep only the first three bullets.
+**Version 1.2.1 in the Store:** bullets 1–3 are new in 1.2.1, bullets 4–6 are 1.2.0, the rest is 1.1.0. Keep only the bullets of the versions newer than the one already live in the Store (e.g. 1.0.0 live → the whole text; 1.2.0 live → bullets 1–3). If 1.2.0 was not submitted yet, submit 1.2.1 instead.
 
 ---
 
@@ -24,6 +24,9 @@ Same for every language:
 
 **What's new in this version**
 
+• Duplicates: after you delete or move a copy, its group stays where it is instead of jumping far down the list.
+• The ⟳ of the Refresh button turns while the folders are scanned, so a long scan on a slow PC no longer looks frozen.
+• Slideshow: the last video plays to its end, and a shuffled show never starts a new round with the photo just shown.
 • Slideshow: play the current view, favourites, an album or the selected photos, in order or shuffled, every 5, 10 or 15 seconds, with smooth cross-fades; videos can play in it too.
 • The video volume slider no longer jumps back while you drag it; when muted it shows 0 and goes back to its level when you un-mute.
 • Smoother maximizing and restoring of the window.
@@ -87,6 +90,9 @@ AI photo search
 
 **What's new in this version**
 
+• Duplikaty: po usunięciu lub przeniesieniu kopii jej grupa zostaje na swoim miejscu, zamiast przeskakiwać daleko w dół listy.
+• Ikona ⟳ przycisku Odśwież kręci się podczas skanowania folderów, więc długie skanowanie na wolnym komputerze nie wygląda na zawieszenie.
+• Pokaz slajdów: ostatni film gra do końca, a pokaz losowy nie zaczyna nowej rundy od zdjęcia, które właśnie było.
 • Pokaz slajdów: bieżący widok, ulubione, album albo zaznaczone zdjęcia, po kolei lub losowo, co 5, 10 lub 15 sekund, z płynnym przenikaniem; mogą w nim grać także filmy.
 • Suwak głośności filmu nie odskakuje przy przesuwaniu; po wyciszeniu pokazuje 0 i wraca na swój poziom po włączeniu dźwięku.
 • Płynniejsze maksymalizowanie i przywracanie okna.
@@ -150,6 +156,9 @@ wyszukiwanie AI
 
 **What's new in this version**
 
+• Duplikate: Nach dem Löschen oder Verschieben einer Kopie bleibt ihre Gruppe an ihrem Platz, statt weit nach unten in der Liste zu springen.
+• Das ⟳ der Schaltfläche „Aktualisieren“ dreht sich, während die Ordner durchsucht werden – ein langer Scan auf einem langsamen PC wirkt nicht mehr eingefroren.
+• Diashow: Das letzte Video läuft bis zum Ende, und eine zufällige Diashow beginnt eine neue Runde nie mit dem gerade gezeigten Foto.
 • Diashow: die aktuelle Ansicht, Favoriten, ein Album oder die ausgewählten Fotos, der Reihe nach oder zufällig, alle 5, 10 oder 15 Sekunden, mit weichen Überblendungen; auch Videos können darin laufen.
 • Der Lautstärkeregler für Videos springt beim Ziehen nicht mehr zurück; stummgeschaltet zeigt er 0 und kehrt beim Einschalten des Tons auf seinen Wert zurück.
 • Flüssigeres Maximieren und Wiederherstellen des Fensters.
@@ -213,6 +222,9 @@ KI Fotosuche
 
 **What's new in this version**
 
+• Doublons : après la suppression ou le déplacement d’une copie, son groupe reste à sa place au lieu de sauter loin vers le bas de la liste.
+• Le ⟳ du bouton Actualiser tourne pendant l’analyse des dossiers : une longue analyse sur un PC lent ne semble plus figée.
+• Diaporama : la dernière vidéo est lue jusqu’au bout, et un diaporama aléatoire ne commence jamais un nouveau tour par la photo qui vient d’être affichée.
 • Diaporama : la vue actuelle, les favoris, un album ou les photos sélectionnées, dans l'ordre ou au hasard, toutes les 5, 10 ou 15 secondes, avec des fondus enchaînés ; les vidéos peuvent aussi y être lues.
 • Le curseur de volume des vidéos ne revient plus en arrière pendant qu'on le fait glisser ; en sourdine, il affiche 0 et revient à son niveau quand le son est réactivé.
 • Agrandissement et restauration de la fenêtre plus fluides.
@@ -276,6 +288,9 @@ recherche photo IA
 
 **What's new in this version**
 
+• Duplicados: al eliminar o mover una copia, su grupo se queda en su sitio en lugar de saltar muy abajo en la lista.
+• El ⟳ del botón Actualizar gira mientras se analizan las carpetas, así que un análisis largo en un PC lento ya no parece bloqueado.
+• Presentación: el último vídeo se reproduce hasta el final y una presentación aleatoria nunca empieza una nueva ronda con la foto que se acaba de mostrar.
 • Presentación: la vista actual, los favoritos, un álbum o las fotos seleccionadas, en orden o al azar, cada 5, 10 o 15 segundos, con fundidos suaves; también puede reproducir vídeos.
 • El control de volumen de los vídeos ya no salta hacia atrás al arrastrarlo; silenciado muestra 0 y vuelve a su nivel al reactivar el sonido.
 • Maximizar y restaurar la ventana es más fluido.
@@ -339,6 +354,9 @@ búsqueda de fotos IA
 
 **What's new in this version**
 
+• Duplicati: dopo aver eliminato o spostato una copia, il suo gruppo resta al suo posto invece di saltare molto più in basso nell’elenco.
+• Il ⟳ del pulsante Aggiorna gira mentre le cartelle vengono analizzate, così un’analisi lunga su un PC lento non sembra più bloccata.
+• Presentazione: l’ultimo video viene riprodotto fino alla fine e una presentazione casuale non inizia mai un nuovo giro con la foto appena mostrata.
 • Presentazione: la vista corrente, i preferiti, un album o le foto selezionate, in ordine o in modo casuale, ogni 5, 10 o 15 secondi, con dissolvenze morbide; può riprodurre anche i video.
 • Il cursore del volume dei video non torna più indietro mentre lo trascini; con l'audio disattivato mostra 0 e torna al suo livello quando riattivi l'audio.
 • Ingrandimento e ripristino della finestra più fluidi.

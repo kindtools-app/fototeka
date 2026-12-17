@@ -131,6 +131,14 @@ body.framed .folder { min-width: 160px; flex-basis: 200px; }
 /* scan progress: drawn over the header's bottom edge, so the photos never move when a scan starts or ends */
 .scanline { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; z-index: 5; pointer-events: none; background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .scanline div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+/* scanning: the ⟳ on the Odśwież button turns; before the file count is known the line runs to and fro */
+#scanBtn .spin { display: inline-block; animation: scanSpin 1s linear infinite; }
+@keyframes scanSpin { to { transform: rotate(360deg); } }
+.scanline.indet div { width: 25% !important; transition: none; animation: dev-busy 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  #scanBtn .spin { animation: aiPulse 1.4s ease-in-out infinite; }
+  .scanline.indet div { animation: aiPulse 1.4s ease-in-out infinite; margin-left: 0; }
+}
 #scanBtn { font-variant-numeric: tabular-nums; }
 
 main { flex: 1; min-height: 0; display: flex; }

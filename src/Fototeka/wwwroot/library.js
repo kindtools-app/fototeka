@@ -44,6 +44,8 @@ $('#tabs').addEventListener('click', (e) => {
 });
 
 function setView(v) {
+  // back in Duplikaty after deleting there: the usual order again (computeDups keep)
+  if (v === 'dups' && S.view !== 'dups' && S.dupKept) computeDups();
   S.view = v;
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.view === v);
   for (const sec of document.querySelectorAll('.view')) sec.hidden = sec.id !== 'view-' + v;
@@ -124,7 +126,9 @@ const scanBusyText = (pct) => '⟳ ' + (pct == null ? t('Szukam…') : t('Szukam
 function scanBtnBusy(pct, title) {
   const busy = pct !== false;
   scanBtn.disabled = busy;
-  scanBtn.textContent = busy ? scanBusyText(pct) : scanIdle.text;
+  // busy: the ⟳ turns (app.css), so a long search on a slow disk does not look frozen
+  if (busy) { const txt = scanBusyText(pct); scanBtn.innerHTML = `<span class="spin">⟳</span>${esc(txt.slice(1))}`; }
+  else scanBtn.textContent = scanIdle.text;
   scanBtn.title = busy ? title : scanIdle.title;
 }
 
@@ -158,6 +162,7 @@ async function pollOnce() {
     prog.hidden = false;
     const pct = st.total ? (100 * st.done / st.total) : 0;
     $('#progressFill').style.width = pct + '%';
+    prog.classList.toggle('indet', !st.total); // still looking for files (count unknown): the line runs to and fro
     scanBtnBusy(st.total ? Math.floor(pct) : null, st.total
       ? t('Skanowanie: {0} / {1} plików', nf.format(st.done), nf.format(st.total))
       : t('Szukanie zdjęć…'));
@@ -221,6 +226,7 @@ function removeLocal(ids, gen) {
   if (!set.size) return;
   S.photos = S.photos.filter((p) => !set.has(p.id));
   for (const id of set) { S.byId.delete(id); S.sel.delete(id); dupSel.delete(id); }
+  const dupsShown = S.view === 'dups';
   if (!lb.hidden) {
     const cur = LB.list[LB.i];
     LB.list = LB.list.filter((p) => !set.has(p.id));
@@ -230,7 +236,7 @@ function removeLocal(ids, gen) {
       showLb();
     }
   }
-  computeDups();
+  computeDups(dupsShown); // in Duplikaty the groups stay where they are (a group of 3 → 2 must not jump away)
   updateSelBar();
   // while the preview is open (deleting one by one) only mark the views; closing the preview re-renders
   if (!lb.hidden) S.dirty = allDirty();

@@ -110,6 +110,7 @@ const S = {
   smartOpen: null,        // {name, key} of the smart album opened / saved last (smart.js)
   dupMode: pref('dupMode', 'name'), // name | content | similar
   dupGroups: [],
+  dupKept: false,         // the groups keep their order on screen (computeDups keep)
   hash: null,             // {groups: [[id…]…]} for content duplicates
   similar: null,          // {groups: [{ids, best}…]} for similar photos / series
   noAskDelete: false,
