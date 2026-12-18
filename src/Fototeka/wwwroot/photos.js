@@ -72,7 +72,7 @@ function initKindSeg(id, key, onChange) {
 }
 const syncKindSeg = initKindSeg('#kindSeg', 'kind', () => { S.dirty.map = S.dirty.cal = true; renderPhotos(); });
 function setKind(k) { S.kind = k; setPref('kind', k); syncKindSeg(); }
-initSeg('#dupModeSeg', 'dupmode', 'dupMode', () => { dupSel.clear(); computeDups(); renderDups(); });
+initSeg('#dupModeSeg', 'dupmode', 'dupMode', () => { dupSel.clear(); computeDups(); renderDups(); }, 'dupMode2');
 
 const playerSel = $('#playerSel');
 playerSel.value = S.player;

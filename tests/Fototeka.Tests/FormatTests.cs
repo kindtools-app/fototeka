@@ -173,6 +173,31 @@ public class FileOpsTests
         Assert.Equal("1", File.ReadAllText(d1));
     }
 
+    [Fact]
+    public void MoveBack_undoes_a_move_to_duplicates_never_overwrites_and_drops_empty_folders()
+    {
+        using var dir = new TempDir();
+        var a = Path.Combine(dir.Sub("backup", "2020"), "A.jpg");
+        var b = Path.Combine(dir.Sub("backup", "2021"), "B.jpg");
+        var c = Path.Combine(dir.Path, "backup", "2021", "C.jpg");
+        File.WriteAllText(a, "a");
+        File.WriteAllText(b, "b");
+        File.WriteAllText(c, "c");
+        var moves = new[] { a, b, c }.Select(f => (From: f, To: FileOps.MoveToDuplicates(f, dir.Path))).ToList();
+
+        File.WriteAllText(b, "new b");      // B's old place is taken again: B stays in "duplicates"
+        File.Delete(moves[2].To);           // C was deleted from "duplicates" in the meantime
+        var (back, failed) = FileOps.MoveBack(moves);
+
+        Assert.Equal([a], back.Select(m => m.From));
+        Assert.Equal("a", File.ReadAllText(a));
+        Assert.Equal("new b", File.ReadAllText(b));
+        Assert.Equal("b", File.ReadAllText(moves[1].To));
+        Assert.Equal(2, failed.Count);
+        Assert.False(Directory.Exists(Path.Combine(dir.Path, "duplicates", "backup", "2020"))); // emptied → removed
+        Assert.True(Directory.Exists(Path.Combine(dir.Path, "duplicates", "backup", "2021")));  // B still there
+    }
+
     [Theory]
     [InlineData(".jpg", "image/jpeg")]
     [InlineData(".JS", "text/javascript; charset=utf-8")]

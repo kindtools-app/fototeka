@@ -108,7 +108,8 @@ const S = {
   dirty: allDirty(),
   mapKeepView: false,     // next map render keeps the current position (no fit to all photos)
   smartOpen: null,        // {name, key} of the smart album opened / saved last (smart.js)
-  dupMode: pref('dupMode', 'name'), // name | content | similar
+  // name | content | similar. 1.4.0: identical content is the default (new key, so it is the default for everyone once)
+  dupMode: pref('dupMode2', 'content'),
   dupGroups: [],
   dupKept: false,         // the groups keep their order on screen (computeDups keep)
   hash: null,             // {groups: [[id…]…]} for content duplicates

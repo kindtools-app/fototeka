@@ -2,6 +2,51 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.4.0",
+   "en": [
+    "Duplicates: “Clean up automatically…” moves every extra copy with identical content to the “duplicates” folder (or to the Recycle Bin) in one go; the original stays in each group, not the file named “copy” or “(2)”.",
+    "Duplicates now opens on “Identical content”, and the number on the tab counts real copies whatever their names (checked in the background after each scan).",
+    "After moving copies to “duplicates” you can undo it with one click (Undo).",
+    "The confirmation before moving or deleting copies is clearer: how many files, how much space, where they go, thumbnails; the list of paths is folded away.",
+    "Clicking anywhere on a copy's grey row ticks it; the thumbnail still opens the preview."
+   ],
+   "pl": [
+    "Duplikaty: „Posprzątaj automatycznie…” jednym ruchem przenosi wszystkie zbędne kopie o identycznej zawartości do folderu „duplicates” (albo do Kosza); w każdej grupie zostaje oryginał, a nie plik z „kopia” czy „(2)” w nazwie.",
+    "Duplikaty otwierają się teraz na „Identyczna zawartość”, a liczba na zakładce pokazuje prawdziwe kopie bez względu na nazwy (sprawdzane w tle po każdym skanowaniu).",
+    "Przeniesienie kopii do „duplicates” można cofnąć jednym kliknięciem (Cofnij).",
+    "Okno przed przeniesieniem lub usunięciem kopii jest czytelniejsze: ile plików, ile miejsca, dokąd trafią, miniaturki; lista ścieżek jest zwinięta.",
+    "Kliknięcie w dowolne miejsce szarego wiersza kopii zaznacza ją; miniaturka dalej otwiera podgląd."
+   ],
+   "de": [
+    "Duplikate: „Automatisch aufräumen…“ verschiebt alle überzähligen Kopien mit identischem Inhalt auf einmal in den Ordner „duplicates“ (oder in den Papierkorb); in jeder Gruppe bleibt das Original, nicht die Datei mit „Kopie“ oder „(2)“ im Namen.",
+    "Duplikate öffnet sich jetzt mit „Identischer Inhalt“, und die Zahl auf dem Reiter zählt echte Kopien unabhängig vom Namen (im Hintergrund nach jedem Scan geprüft).",
+    "Das Verschieben von Kopien nach „duplicates“ lässt sich mit einem Klick rückgängig machen.",
+    "Die Bestätigung vor dem Verschieben oder Löschen von Kopien ist übersichtlicher: wie viele Dateien, wie viel Platz, wohin, Vorschaubilder; die Pfadliste ist eingeklappt.",
+    "Ein Klick irgendwo in die graue Zeile einer Kopie wählt sie aus; das Vorschaubild öffnet weiterhin die Vorschau."
+   ],
+   "fr": [
+    "Doublons : « Nettoyer automatiquement… » déplace d'un coup toutes les copies en trop au contenu identique dans le dossier « duplicates » (ou dans la Corbeille) ; l'original reste dans chaque groupe, pas le fichier nommé « copie » ou « (2) ».",
+    "Doublons s'ouvre désormais sur « Contenu identique », et le nombre sur l'onglet compte les vraies copies quel que soit leur nom (vérifié en arrière-plan après chaque analyse).",
+    "Le déplacement des copies dans « duplicates » s'annule en un clic (Annuler).",
+    "La confirmation avant de déplacer ou supprimer des copies est plus claire : combien de fichiers, combien d'espace, où ils vont, miniatures ; la liste des chemins est repliée.",
+    "Un clic n'importe où sur la ligne grise d'une copie la coche ; la miniature ouvre toujours l'aperçu."
+   ],
+   "es": [
+    "Duplicados: «Limpiar automáticamente…» mueve de una vez todas las copias sobrantes con contenido idéntico a la carpeta «duplicates» (o a la Papelera); en cada grupo queda el original, no el archivo con «copia» o «(2)» en el nombre.",
+    "Duplicados se abre ahora en «Contenido idéntico», y el número de la pestaña cuenta las copias reales sea cual sea su nombre (comprobado en segundo plano tras cada escaneo).",
+    "Mover copias a «duplicates» se puede deshacer con un clic (Deshacer).",
+    "La confirmación antes de mover o eliminar copias es más clara: cuántos archivos, cuánto espacio, adónde van, miniaturas; la lista de rutas está plegada.",
+    "Un clic en cualquier parte de la fila gris de una copia la marca; la miniatura sigue abriendo la vista previa."
+   ],
+   "it": [
+    "Duplicati: «Pulisci automaticamente…» sposta in un colpo tutte le copie in più con contenuto identico nella cartella «duplicates» (o nel Cestino); in ogni gruppo resta l'originale, non il file con «copia» o «(2)» nel nome.",
+    "Duplicati ora si apre su «Contenuto identico», e il numero sulla scheda conta le copie vere qualunque sia il nome (verificato in background dopo ogni scansione).",
+    "Lo spostamento delle copie in «duplicates» si annulla con un clic (Annulla).",
+    "La conferma prima di spostare o eliminare copie è più chiara: quanti file, quanto spazio, dove vanno, miniature; l'elenco dei percorsi è chiuso.",
+    "Un clic in qualsiasi punto della riga grigia di una copia la seleziona; la miniatura apre ancora l'anteprima."
+   ]
+  },
+  {
    "version": "1.3.0",
    "en": [
     "After an update Fototeka shows once what has changed; you can open this window again in Settings (What's new).",

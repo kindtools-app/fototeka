@@ -121,6 +121,46 @@ public static class FileOps
         return dest;
     }
 
+    /// <summary>
+    /// Undo of <see cref="MoveToDuplicates"/>: each file goes back from To to From. Never overwrites: a taken From,
+    /// or a To that is gone, is a failure. Folders inside "duplicates" left empty are removed (only empty ones).
+    /// </summary>
+    public static (List<(string From, string To)> Back, List<Failure> Failed) MoveBack(IReadOnlyList<(string From, string To)> moves)
+    {
+        var back = new List<(string From, string To)>();
+        var failed = new List<Failure>();
+        foreach (var (from, to) in moves)
+        {
+            var name = Path.GetFileName(from);
+            try
+            {
+                if (!File.Exists(to)) { failed.Add(new(name, T("pliku nie ma już w folderze „duplicates”"))); continue; }
+                if (File.Exists(from)) { failed.Add(new(name, T("na starym miejscu jest już inny plik"))); continue; }
+                Directory.CreateDirectory(Path.GetDirectoryName(from)!);
+                File.Move(to, from);
+                back.Add((from, to));
+                RemoveEmptyDupDirs(Path.GetDirectoryName(to)!);
+            }
+            catch (Exception ex) { failed.Add(new(name, ex.Message)); }
+        }
+        return (back, failed);
+    }
+
+    /// <summary>Removes dir and its parents while they are empty, up to and including the "duplicates" folder itself.</summary>
+    static void RemoveEmptyDupDirs(string dir)
+    {
+        try
+        {
+            for (var d = dir; d != null; d = Path.GetDirectoryName(d))
+            {
+                if (Directory.EnumerateFileSystemEntries(d).Any()) return;
+                Directory.Delete(d);
+                if (string.Equals(Path.GetFileName(d), Library.DupFolderName, StringComparison.OrdinalIgnoreCase)) return;
+            }
+        }
+        catch (Exception ex) { LogQuiet("porządki w „duplicates”", ex); }
+    }
+
     /// <summary>"name.jpg", or "name (2).jpg", "name (3).jpg"… if taken.</summary>
     public static string UniqueName(string path)
     {

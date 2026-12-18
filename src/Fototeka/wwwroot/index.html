@@ -136,12 +136,15 @@
         <div class="count" id="dupSummary"></div>
       </div>
       <div class="toolbar dup-bar" id="dupBar">
-        <button id="dupAuto" title="W każdej grupie zostaje plik z najkrótszą ścieżką (zwykle oryginał), pozostałe kopie zostaną zaznaczone">Zaznacz kopie (zostaw 1 w grupie)</button>
+        <button id="dupClean"><span class="full">✨ Posprzątaj automatycznie…</span><span class="short">✨ Posprzątaj…</span></button>
+        <button id="dupAuto" title="W każdej grupie zostaje oryginał: najpierw plik bez „kopia”, „copy” czy „(2)” w nazwie, potem ten z najkrótszą ścieżką; pozostałe kopie zostaną zaznaczone">Zaznacz kopie (zostaw 1 w grupie)</button>
         <button id="dupNone">Odznacz wszystko</button>
         <div class="count" id="dupSelInfo"></div>
         <div class="spacer"></div>
-        <button id="dupMove" class="primary" disabled>Przenieś zaznaczone do „duplicates”</button>
-        <button id="dupTrash" class="danger" disabled>Usuń zaznaczone (do Kosza)</button>
+        <div class="dup-acts">
+          <button id="dupMove" class="primary" disabled>Przenieś zaznaczone do „duplicates”</button>
+          <button id="dupTrash" class="danger" disabled>Usuń zaznaczone (do Kosza)</button>
+        </div>
       </div>
       <div class="scroll" id="dupScroll"><div id="dupList"></div></div>
     </div>

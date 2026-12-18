@@ -14,6 +14,13 @@ public static class Api
 
     public sealed record RootsRequest(List<string?>? Roots);
     public sealed record DupRequest(List<int>? Ids, string? Action, string? Mode);
+    public sealed record UndoRequest(string? Token);
+
+    // The last move of duplicates to "duplicates" (only this one can be undone, only while the app runs):
+    // the paths stay on the server, the page only gets a token.
+    static readonly object _undoLock = new();
+    static string? _undoToken;
+    static List<(string From, string To)> _undoMoves = [];
     public sealed record IdsRequest(List<int>? Ids, bool? On);
     public sealed record TransferRequest(List<int>? Ids, string? Dest, bool? Move);
     public sealed record FolderRequest(string? Path);
@@ -459,6 +466,7 @@ public static class Api
 
             var folders = new List<string>();
             var removed = new List<int>();
+            var moves = new List<(string From, string To)>();
             if (req.Action == "move")
             {
                 foreach (var p in ok)
@@ -466,7 +474,9 @@ public static class Api
                     try
                     {
                         var root = library.RootOf(p.Path) ?? Path.GetDirectoryName(p.Path)!;
-                        library.MovedFile(p.Path, FileOps.MoveToDuplicates(p.Path, root));
+                        var to = FileOps.MoveToDuplicates(p.Path, root);
+                        library.MovedFile(p.Path, to);
+                        moves.Add((p.Path, to));
                         folders.Add(Library.DupFolderFor(root));
                         removed.Add(p.Id);
                     }
@@ -476,14 +486,37 @@ public static class Api
             else removed.AddRange(Trash(ok, failed));
 
             library.Remove(removed);
+            string? undo = null;
+            if (moves.Count > 0)
+                lock (_undoLock) { _undoToken = undo = Guid.NewGuid().ToString("N"); _undoMoves = moves; }
             return Results.Json(new
             {
                 done = removed.Count,
                 removed,
                 failed,
                 folders = folders.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                undo,
                 gen = library.GenText,
             });
+        });
+
+        // "Cofnij" after moving duplicates: every file goes back where it was. Nothing is overwritten: a file whose old
+        // place is taken again (or that was moved / deleted from "duplicates" since) stays where it is and is reported.
+        app.MapPost("/api/dups/undo", (UndoRequest req) =>
+        {
+            if (library.Scanning) return Error(T("Poczekaj na koniec skanowania."), 409);
+            List<(string From, string To)> moves;
+            lock (_undoLock)
+            {
+                if (req.Token == null || req.Token != _undoToken) return Error(T("Tego przeniesienia nie można już cofnąć."), 409);
+                moves = _undoMoves;
+                _undoToken = null;
+                _undoMoves = [];
+            }
+            var (back, failed) = FileOps.MoveBack(moves);
+            foreach (var (from, to) in back) library.MovedFile(to, from);
+            if (back.Count > 0) library.StartScan(); // the files come back into the library
+            return Results.Json(new { done = back.Count, failed });
         });
     }
 

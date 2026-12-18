@@ -219,6 +219,7 @@ async function loadPhotos() {
   fillCameraFilter();
   computeDups();
   markDirty();
+  bgHashes();
 }
 
 function markDirty() {
