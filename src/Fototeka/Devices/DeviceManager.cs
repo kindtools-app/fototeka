@@ -29,8 +29,12 @@ public sealed class DeviceManager : IDisposable
         _indexDir = Path.Combine(dataDir, "backup-index");
         _provider = provider;
         _library = library;
-        _configs = BackupConfig.LoadAll(_file, keepBadCopy: true);
+        _configs = BackupConfig.LoadAll(_file, keepBadCopy: true, out _fileHeld);
     }
+
+    // devices.json could not be read nor copied aside (held by another program): it is not saved over until one of the
+    // two works (SaveConfigs); changes stay in memory meanwhile. Guarded by _lock.
+    bool _fileHeld;
 
     /// <summary>Start watching for devices (every few seconds).</summary>
     public void Start(TimeSpan? every = null)
@@ -498,6 +502,18 @@ public sealed class DeviceManager : IDisposable
 
     void SaveConfigs()
     {
+        if (_fileHeld)
+        {
+            var saved = BackupConfig.LoadAll(_file, keepBadCopy: true, out _fileHeld);
+            if (_fileHeld)
+            {
+                FileOps.LogQuiet("zapis ustawień urządzeń", new IOException("devices.json nadal nieczytelny — zmiana zostaje w pamięci"));
+                return;
+            }
+            // readable again: devices this run did not know yet are kept, the ones changed in this run win
+            foreach (var c in saved)
+                if (!_configs.Any(x => x.Id == c.Id)) _configs.Add(c);
+        }
         try
         {
             FileOps.WriteAtomic(_file, System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(_configs, Json)));

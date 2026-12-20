@@ -134,11 +134,13 @@ function closeLightbox() {
 // Display size of the photo: as large as the window allows, but never above the photo's own
 // resolution (upscaling small images makes them blurry). While the thumbnail is shown it already
 // gets the size of the full image (its aspect ratio is right, the original's size comes from metadata).
-function sizeLbImg() {
+function sizeLbImg(next) {
+  // next: an already decoded Image about to be shown, so the size is right in the same frame as the picture
+  const src = next || lbImg;
   const p = LB.list[LB.i];
-  if (lb.hidden || !p || p.v || !lbImg.naturalWidth) return;
-  let w = lbImg.naturalWidth, h = lbImg.naturalHeight;
-  if (!lbImg.src.includes('/api/view/') && p.w) {
+  if (lb.hidden || !p || p.v || !src.naturalWidth) return;
+  let w = src.naturalWidth, h = src.naturalHeight;
+  if (!src.src.includes('/api/view/') && p.w) {
     const k = Math.max(p.w, p.h) / Math.max(w, h);
     w *= k; h *= k;
   }
@@ -148,8 +150,8 @@ function sizeLbImg() {
   lbImg.style.height = Math.round(h * s) + 'px';
   lbImg.style.visibility = '';
 }
-lbImg.addEventListener('load', sizeLbImg);
-window.addEventListener('resize', sizeLbImg);
+lbImg.addEventListener('load', () => sizeLbImg());
+window.addEventListener('resize', () => sizeLbImg());
 
 function showLb() {
   const p = LB.list[LB.i];
@@ -157,7 +159,9 @@ function showLb() {
   LB.motion = false;
   $('#lbErr').hidden = true;
   stopVideo();
-  lbImg.removeAttribute('src');
+  // a photo stays on screen until the next one can be shown (clearing it first showed black for a moment)
+  const prevShown = !lbImg.hidden && !!lbImg.getAttribute('src') && lbImg.style.visibility !== 'hidden';
+  if (p.v || !prevShown) lbImg.removeAttribute('src');
   lbImg.hidden = p.v;
   lbVideo.hidden = !p.v || S.vlcEmbed;
   lbVideo.loop = false;
@@ -170,13 +174,26 @@ function showLb() {
     // show the (cached) thumbnail at once, swap in the full image when it has loaded —
     // HEIC is converted on first view (~2 s), so the photo is visible right away instead of a blank screen
     const token = (LB.token = (LB.token || 0) + 1);
-    lbImg.style.visibility = 'hidden';   // until sizeLbImg gives it the right size (no flash of a small thumbnail)
-    lbImg.src = thumbUrl(p);
+    let fullShown = false;
+    // swaps the picture only once it is decoded, and sizes it at once: no black frame, no frame in the old size
+    const swapIn = (img) => {
+      sizeLbImg(img);
+      lbImg.src = img.src;
+    };
+    if (!prevShown) lbImg.style.visibility = 'hidden'; // first photo: until sizeLbImg gives it the right size
+    const thumb = new Image();
+    thumb.src = thumbUrl(p);
+    thumb.decode().then(
+      () => { if (LB.token === token && !fullShown) swapIn(thumb); },
+      () => { if (LB.token === token && !fullShown) lbImg.src = thumb.src; }); // a failed thumbnail: the error handler decides
     lbAbortLoads(viewUrl(p));
     const full = lbLoad(viewUrl(p));
-    full.onload = () => {
+    full.onload = async () => {
       if (LB.token !== token) return;
-      lbImg.src = full.src;
+      try { await full.decode(); } catch { /* shown anyway */ }
+      if (LB.token !== token) return;
+      fullShown = true;
+      swapIn(full);
       lbImg.hidden = false;          // the thumbnail may have failed while the full image works
       $('#lbErr').hidden = true;
       // neighbours only now: they must not compete with the photo being looked at (HEIC is converted ~2 s each)
@@ -240,7 +257,7 @@ function renderLbInfo() {
     <div class="acts">
       <button data-act="fav" class="${p.f ? 'on' : ''}" title="${esc(t('Ulubione (F)'))}">${esc(p.f ? t('♥ Ulubione') : t('♡ Do ulubionych'))}</button>
       ${p.mp ? `<button data-act="motion" title="${esc(t('Odtwórz ruch (M)'))}">${esc(LB.motion ? t('◼ Pokaż zdjęcie') : t('▶ Odtwórz ruch'))}</button>` : ''}
-      ${!p.v ? `<button data-act="rotl" title="${esc(t('Obróć w lewo (L)'))}">⟲</button><button data-act="rotr" title="${esc(t('Obróć w prawo (R)'))}">⟳</button>` : ''}
+      ${!p.v ? rotButtons(p) : ''}
       ${p.v && S.vlc ? `<button data-act="vlc">▶ ${esc(t('Otwórz w VLC'))}</button>` : ''}
       <button data-act="shot" title="${esc(t('Zrzut ekranu / obrazek z internetu (S)'))}">${esc(p.ss ? t('📷 To jest zdjęcie') : t('▭ To zrzut ekranu'))}</button>
       <button data-act="other" title="${esc(t('Twoja kategoria „Inne”, np. rachunki (I)'))}">${esc(p.o ? t('🗂 Usuń z Inne') : t('🗂 Do Inne'))}</button>
@@ -286,7 +303,7 @@ function showLbError(video) {
       + `${players}<button data-act="hevc">${esc(t('Rozszerzenie HEVC w Sklepie…'))}</button>`
     : video
       ? `${esc(t('Tego formatu filmu nie da się odtworzyć w aplikacji.'))}<br>${players}`
-      : esc(t('Nie można wyświetlić tego pliku (brak kodeka?).'));
+      : esc(t('Nie można wyświetlić tego pliku. Może być uszkodzony albo w formacie, którego Windows nie obsługuje.'));
 }
 lbImg.addEventListener('error', () => { if (lbImg.getAttribute('src')) { lbImg.hidden = true; showLbError(false); } });
 lbVideo.addEventListener('error', () => { if (lbVideo.getAttribute('src')) { lbVideo.hidden = true; showLbError(true); } });
@@ -309,6 +326,17 @@ $('#lbInfo').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (b) lbAction(b.dataset.act);
 });
+
+// formats Rotate.cs can turn (Rotate.IsJpeg + Rotate.IsLosslessFormat); the others get greyed buttons that say why
+const ROTATABLE = /\.(jpe?g|jpe|png|bmp|tiff?|gif)$/i;
+function rotButtons(p) {
+  if (ROTATABLE.test(p.n))
+    return `<button data-act="rotl" title="${esc(t('Obróć w lewo (L)'))}">⟲</button><button data-act="rotr" title="${esc(t('Obróć w prawo (R)'))}">⟳</button>`;
+  const ext = (p.n.match(/\.([^.]+)$/) || ['', ''])[1].toUpperCase();
+  // aria-disabled, not disabled: a disabled button shows no tooltip in some cases
+  const why = esc(t('Fototeka nie obraca plików {0}.', ext));
+  return `<button class="off" aria-disabled="true" title="${why}">⟲</button><button class="off" aria-disabled="true" title="${why}">⟳</button>`;
+}
 
 function lbAction(act) {
   const p = LB.list[LB.i];

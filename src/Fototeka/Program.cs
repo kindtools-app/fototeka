@@ -182,12 +182,10 @@ public static class Program
         // "Kindtools Fototeka 1.0.0" at the end of Settings (Kindtools naming rule)
         app.MapGet("/api/version", () => Results.Json(new { product = AppInfo.Product, version = AppInfo.Version }));
         app.MapPost("/api/support", () => { Shell.OpenUrl(I18n.SupportUrl); return Results.Ok(); });
+        app.MapPost("/api/report", () => { ReportProblem.Open(); return Results.Ok(); });
         if (updates != null) Api.MapUpdates(app, updates);
         Api.MapWhatsNew(app, whatsNew ?? new WhatsNew(AppInfo.CurrentVersion, [], ""));
         app.MapPost("/api/lang", (LangRequest req) => { I18n.Set(req.Lang ?? ""); Task.Run(() => ExplorerMenu.Sync(DataDir)); return Results.Ok(); });
-        // "Dodaj do Fototeki" in Explorer's folder menu: on / off (Settings)
-        app.MapGet("/api/explorer-menu", () => Results.Json(new { enabled = ExplorerMenu.Enabled(DataDir) }));
-        app.MapPost("/api/explorer-menu", (MenuRequest req) => { ExplorerMenu.SetEnabled(DataDir, req.Enabled); return Results.Ok(); });
         app.MapGet("/{file?}", (string? file, HttpContext ctx) =>
         {
             file = string.IsNullOrEmpty(file) ? "index.html" : file;
@@ -254,7 +252,6 @@ public static class Program
 }
 
 public sealed record LangRequest(string? Lang);
-public sealed record MenuRequest(bool Enabled);
 
 /// <summary>Name and version from the exe (Directory.Build.props): "Kindtools Fototeka", "1.0.0".</summary>
 public static class AppInfo

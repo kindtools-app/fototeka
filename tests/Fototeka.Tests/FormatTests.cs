@@ -43,15 +43,78 @@ public class RotateTests
     }
 
     [Fact]
-    public void Jpeg_without_tag_needs_reencode_and_rotates_when_forced()
+    public void Orientation_stored_as_LONG_is_written_back_as_SHORT()
+    {
+        // e.g. Facebook screenshots on Samsung phones: the WebView and Windows ignore a LONG orientation
+        using var dir = new TempDir();
+        var f = TestFiles.WithOrientationTag(TestFiles.Jpeg(Path.Combine(dir.Path, "l.jpg"), 64, 32), 1);
+        var b = File.ReadAllBytes(f);
+        byte[] shortEntry = [0x12, 0x01, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+        int at = b.AsSpan().IndexOf(shortEntry);
+        Assert.True(at > 0);
+        b[at + 2] = 4; // LONG, value 1 (little-endian: the same bytes)
+        File.WriteAllBytes(f, b);
+        Assert.Equal(1, Library.ReadMeta(f, b.Length, 0).Or);
+
+        Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, 1, true, allowReencode: false));
+        var after = File.ReadAllBytes(f);
+        Assert.Equal(b.Length, after.Length);
+        Assert.Equal(new byte[] { 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0 }, after.AsSpan(at, 12).ToArray());
+        Assert.Equal(6, Library.ReadMeta(f, after.Length, 0).Or);
+    }
+
+    /// <summary>The bytes from the first table / frame segment to the end: the picture itself.</summary>
+    static byte[] Picture(string f)
+    {
+        var b = File.ReadAllBytes(f);
+        int pos = 2;
+        while (b[pos + 1] is >= 0xE0 and <= 0xEF) pos += 2 + (b[pos + 2] << 8 | b[pos + 3]);
+        return b[pos..];
+    }
+
+    [Fact]
+    public void Jpeg_with_exif_but_no_orientation_tag_gets_one_without_reencoding()
     {
         using var dir = new TempDir();
-        var f = TestFiles.Jpeg(Path.Combine(dir.Path, "b.jpg"), 64, 32, taken: new DateTime(2021, 5, 6, 7, 8, 9));
-        Assert.Equal(Rotate.Result.NeedsReencode, Rotate.Apply(f, 1, true, false));
-        Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, 1, true, true));
+        var f = TestFiles.Jpeg(Path.Combine(dir.Path, "b.jpg"), 64, 32, taken: new DateTime(2021, 5, 6, 7, 8, 9), gps: (52.23, 21.01));
+        var picture = Picture(f);
+        Assert.Equal(1, Library.ReadMeta(f, new FileInfo(f).Length, 0).Or);
+
+        Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, 1, true, allowReencode: false)); // no question asked
         var m = Library.ReadMeta(f, new FileInfo(f).Length, 0);
-        Assert.Equal((32, 64), (m.W, m.H));
-        Assert.Equal("2021-05-06T07:08:09", m.Taken); // metadata kept
+        Assert.Equal(6, m.Or);
+        Assert.Equal((32, 64), (m.W, m.H));                // reported as displayed
+        Assert.Equal("2021-05-06T07:08:09", m.Taken);      // date kept
+        Assert.Equal(52.23, m.Lat!.Value, 3);              // GPS kept
+        Assert.Equal("TestMake Cam 1", m.Cam);
+        Assert.Equal(picture, Picture(f));                 // the picture itself untouched
+        Assert.Equal(["b.jpg"], Directory.GetFiles(dir.Path).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void Jpeg_without_exif_gets_an_orientation_tag_and_turns_four_times_without_loss()
+    {
+        using var dir = new TempDir();
+        var f = Path.Combine(dir.Path, "c.jpg");
+        var px = new byte[64 * 32 * 3];
+        for (int i = 0; i < px.Length; i++) px[i] = (byte)(i % 251);
+        var enc = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 90 };
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(64, 32, 96, 96, System.Windows.Media.PixelFormats.Bgr24, null, px, 64 * 3)));
+        using (var fs = File.Create(f)) enc.Save(fs); // no metadata at all (like a screenshot or a picture from a messenger)
+        var picture = Picture(f);
+        int or = Library.ReadMeta(f, new FileInfo(f).Length, 0).Or;
+        Assert.Equal(1, or);
+
+        long size = 0;
+        foreach (var expected in new[] { 6, 3, 8, 1 })
+        {
+            Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, or, true, allowReencode: false));
+            or = Library.ReadMeta(f, new FileInfo(f).Length, 0).Or;
+            Assert.Equal(expected, or);
+            Assert.Equal(picture, Picture(f));
+            if (size == 0) size = new FileInfo(f).Length;
+            else Assert.Equal(size, new FileInfo(f).Length); // only the first turn adds the small EXIF block
+        }
     }
 
     [Fact]

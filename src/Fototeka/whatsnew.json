@@ -2,6 +2,69 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.4.1",
+   "en": [
+    "New: “Report a problem” at the bottom of Settings opens a ready report on GitHub with the app and system version.",
+    "The calendar on the left can be folded away with the 📅 « button at its top and opened again; Fototeka remembers your choice.",
+    "Rotating a JPEG no longer asks about quality and no longer re-compresses it: like Windows, Fototeka only sets the photo's orientation tag, so you can turn it as often as you like; the date taken, GPS and camera always stay. Photos whose orientation was stored in an unusual way now turn in the preview too.",
+    "The preview no longer flashes black when you move to the next photo, and the rotate buttons are greyed out for formats Fototeka can't rotate (such as WEBP).",
+    "Duplicate clean-up is safer and faster: the copy that stays must be unchanged since the scan (size and modification date).",
+    "Fototeka checks connected cards and disks more gently: network and DVD drives are skipped and external disks are no longer woken up every few seconds.",
+    "Less work in the background: duplicate checks run at low priority and the AI search index is saved once a minute instead of every few hundred photos.",
+    "Cards without a name are shown in the program's language, and device settings are kept even when another program holds their file for a moment."
+   ],
+   "pl": [
+    "Nowe: „Zgłoś problem” na dole Ustawień otwiera gotowe zgłoszenie na GitHubie z wersją programu i systemu.",
+    "Kalendarz po lewej można zwinąć przyciskiem 📅 « na jego górze i rozwinąć z powrotem; Fototeka to zapamiętuje.",
+    "Obracanie JPEG nie pyta już o jakość i nie kompresuje zdjęcia od nowa: tak jak Windows, Fototeka zmienia tylko znacznik orientacji, więc można obracać dowolnie wiele razy; data zrobienia, GPS i aparat zawsze zostają. Zdjęcia z nietypowo zapisaną orientacją obracają się teraz także w podglądzie.",
+    "Podgląd nie miga już na czarno przy przechodzeniu do następnego zdjęcia, a przyciski obracania są wyszarzone dla formatów, których Fototeka nie obraca (np. WEBP).",
+    "Sprzątanie duplikatów jest bezpieczniejsze i szybsze: kopia, która ma zostać, musi być niezmieniona od skanowania (rozmiar i data zmiany).",
+    "Fototeka łagodniej sprawdza podłączone karty i dyski: pomija dyski sieciowe i napędy DVD i nie budzi już co kilka sekund dysków zewnętrznych.",
+    "Mniej pracy w tle: sprawdzanie duplikatów działa z niskim priorytetem, a indeks wyszukiwania AI zapisuje się raz na minutę zamiast co kilkaset zdjęć.",
+    "Karty bez nazwy mają nazwę w języku programu, a ustawienia urządzeń nie giną, gdy inny program na chwilę blokuje ich plik."
+   ],
+   "de": [
+    "Neu: „Problem melden“ unten in den Einstellungen öffnet eine vorbereitete Meldung auf GitHub mit App- und Systemversion.",
+    "Der Kalender links lässt sich mit der Schaltfläche 📅 « oben einklappen und wieder öffnen; Fototeka merkt sich die Wahl.",
+    "Beim Drehen eines JPEG fragt Fototeka nicht mehr nach der Qualität und komprimiert nicht neu: Wie Windows setzt Fototeka nur die Ausrichtungsmarkierung, du kannst also beliebig oft drehen; Aufnahmedatum, GPS und Kamera bleiben immer erhalten. Fotos mit ungewöhnlich gespeicherter Ausrichtung drehen sich jetzt auch in der Vorschau.",
+    "Die Vorschau blitzt beim Wechsel zum nächsten Foto nicht mehr schwarz auf, und die Drehen-Schaltflächen sind bei Formaten ausgegraut, die Fototeka nicht dreht (z. B. WEBP).",
+    "Das Aufräumen von Duplikaten ist sicherer und schneller: Die Kopie, die bleibt, muss seit dem Scan unverändert sein (Größe und Änderungsdatum).",
+    "Fototeka prüft angeschlossene Karten und Laufwerke schonender: Netzwerk- und DVD-Laufwerke werden übersprungen, externe Festplatten nicht mehr alle paar Sekunden geweckt.",
+    "Weniger Arbeit im Hintergrund: Die Duplikatprüfung läuft mit niedriger Priorität, der Index der KI-Suche wird einmal pro Minute statt alle paar hundert Fotos gespeichert.",
+    "Karten ohne Namen erscheinen in der Sprache des Programms, und Geräteeinstellungen bleiben erhalten, auch wenn ein anderes Programm ihre Datei kurz sperrt."
+   ],
+   "fr": [
+    "Nouveau : « Signaler un problème », en bas des Paramètres, ouvre un signalement prêt sur GitHub avec la version de l'application et du système.",
+    "Le calendrier de gauche se replie avec le bouton 📅 « en haut ; Fototeka s'en souvient.",
+    "Faire pivoter un JPEG ne demande plus rien sur la qualité et ne le recompresse plus : comme Windows, Fototeka modifie seulement l'indicateur d'orientation, vous pouvez donc pivoter autant de fois que vous voulez ; la date de prise de vue, le GPS et l'appareil sont toujours conservés. Les photos dont l'orientation est enregistrée de façon inhabituelle pivotent maintenant aussi dans l'aperçu.",
+    "L'aperçu ne clignote plus en noir quand vous passez à la photo suivante, et les boutons de rotation sont grisés pour les formats que Fototeka ne fait pas pivoter (comme WEBP).",
+    "Le nettoyage des doublons est plus sûr et plus rapide : la copie conservée doit être inchangée depuis l'analyse (taille et date de modification).",
+    "Fototeka vérifie les cartes et disques connectés plus en douceur : les lecteurs réseau et DVD sont ignorés et les disques externes ne sont plus réveillés toutes les quelques secondes.",
+    "Moins de travail en arrière-plan : la recherche de doublons tourne en priorité basse et l'index de recherche IA est enregistré une fois par minute au lieu de toutes les quelques centaines de photos.",
+    "Les cartes sans nom s'affichent dans la langue du programme, et les réglages des appareils sont conservés même si un autre programme bloque leur fichier un instant."
+   ],
+   "es": [
+    "Nuevo: «Informar de un problema», al final de Configuración, abre un informe listo en GitHub con la versión de la aplicación y del sistema.",
+    "El calendario de la izquierda se puede plegar con el botón 📅 « de arriba y volver a abrir; Fototeka lo recuerda.",
+    "Girar un JPEG ya no pregunta por la calidad ni lo vuelve a comprimir: como Windows, Fototeka solo cambia la marca de orientación, así que puedes girarlo tantas veces como quieras; la fecha de captura, el GPS y la cámara siempre se conservan. Las fotos con la orientación guardada de forma poco habitual ahora también giran en la vista previa.",
+    "La vista previa ya no parpadea en negro al pasar a la siguiente foto, y los botones de girar aparecen atenuados en los formatos que Fototeka no gira (como WEBP).",
+    "La limpieza de duplicados es más segura y rápida: la copia que se conserva debe estar sin cambios desde el análisis (tamaño y fecha de modificación).",
+    "Fototeka revisa las tarjetas y discos conectados con más suavidad: omite las unidades de red y de DVD y ya no despierta los discos externos cada pocos segundos.",
+    "Menos trabajo en segundo plano: la búsqueda de duplicados funciona con prioridad baja y el índice de búsqueda IA se guarda una vez por minuto en lugar de cada pocos cientos de fotos.",
+    "Las tarjetas sin nombre se muestran en el idioma del programa, y los ajustes de los dispositivos se conservan aunque otro programa bloquee su archivo un momento."
+   ],
+   "it": [
+    "Novità: «Segnala un problema», in fondo alle Impostazioni, apre una segnalazione pronta su GitHub con la versione dell'app e del sistema.",
+    "Il calendario a sinistra si può chiudere con il pulsante 📅 « in alto e riaprire; Fototeka ricorda la scelta.",
+    "Ruotare un JPEG non chiede più nulla sulla qualità e non lo ricomprime: come Windows, Fototeka cambia solo l'indicatore di orientamento, quindi puoi ruotarlo quante volte vuoi; data di scatto, GPS e fotocamera restano sempre. Le foto con l'orientamento salvato in modo insolito ora ruotano anche nell'anteprima.",
+    "L'anteprima non lampeggia più di nero quando passi alla foto successiva, e i pulsanti di rotazione sono disattivati per i formati che Fototeka non ruota (come WEBP).",
+    "La pulizia dei duplicati è più sicura e veloce: la copia che resta deve essere invariata dalla scansione (dimensione e data di modifica).",
+    "Fototeka controlla schede e dischi collegati con più delicatezza: salta le unità di rete e DVD e non risveglia più i dischi esterni ogni pochi secondi.",
+    "Meno lavoro in background: il controllo dei duplicati gira a bassa priorità e l'indice della ricerca IA viene salvato una volta al minuto invece che ogni poche centinaia di foto.",
+    "Le schede senza nome appaiono nella lingua del programma e le impostazioni dei dispositivi restano anche se un altro programma blocca per un attimo il loro file."
+   ]
+  },
+  {
    "version": "1.4.0",
    "en": [
     "Duplicates: “Clean up automatically…” moves every extra copy with identical content to the “duplicates” folder (or to the Recycle Bin) in one go; the original stays in each group, not the file named “copy” or “(2)”.",

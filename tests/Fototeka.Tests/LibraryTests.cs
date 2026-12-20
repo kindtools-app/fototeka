@@ -112,14 +112,14 @@ public class LibraryTests
         var l = Scan(data.Path, lib.Path);
 
         var first = l.All.First(p => p.Dir.EndsWith("\\a"));
-        Assert.Equal(2, l.SameAs(first).Count());
+        Assert.Equal(2, l.GroupLookup("name")(first).Count);
 
         l.StartHashing();
         var until = DateTime.UtcNow.AddSeconds(10);
         while (l.Hashing && DateTime.UtcNow < until) Thread.Sleep(20);
         var group = Assert.Single(l.ContentGroups());
         Assert.Equal(3, group.Count);
-        Assert.Equal(3, l.SameContent(first).Count());
+        Assert.Equal(3, l.GroupLookup("content")(first).Count);
 
         // removing an item keeps the other ids valid
         var ids = l.All.Select(p => p.Id).ToList();

@@ -31,7 +31,7 @@ public class SingleInstanceTests
     }
 
     [Fact]
-    public void A_show_request_reaches_the_running_Fototeka_without_folders()
+    public async Task A_show_request_reaches_the_running_Fototeka_without_folders()
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") return; // see ExplorerMenuTests
         using var data = new TempDir();
@@ -40,8 +40,7 @@ public class SingleInstanceTests
         ExplorerMenu.Listen(data.Path, f => got.TrySetResult(f), cts.Token);
         var until = DateTime.UtcNow.AddSeconds(10);
         while (!ExplorerMenu.ShowRunning(data.Path) && DateTime.UtcNow < until) Thread.Sleep(50);
-        Assert.True(got.Task.Wait(5000));
-        Assert.Empty(got.Task.Result);
+        Assert.Empty(await got.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         cts.Cancel();
     }
 }

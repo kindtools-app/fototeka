@@ -19,6 +19,9 @@ namespace Fototeka;
 public sealed class AiIndex : IDisposable
 {
     public const int Dim = 512;
+
+    /// <summary>While indexing, progress is saved this often (it survives closing the program).</summary>
+    static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(60);
     const int Size = 224;
     static readonly float[] Mean = [0.48145466f, 0.4578275f, 0.40821073f];
     static readonly float[] Std = [0.26862954f, 0.26130258f, 0.27577711f];
@@ -158,7 +161,9 @@ public sealed class AiIndex : IDisposable
                 vision = Session(Model.PathOf("clip-vision-q8.onnx"));
                 var inName = vision.InputMetadata.Keys.First();
                 var outName = vision.OutputMetadata.ContainsKey("image_embeds") ? "image_embeds" : vision.OutputMetadata.Keys.First();
-                int sinceSave = 0;
+                // the index is written whole (~1 kB per photo): every minute, not every few hundred photos, so the
+                // first indexing of a big library does not write gigabytes
+                var sinceSave = System.Diagnostics.Stopwatch.StartNew();
                 using var cts = new CancellationTokenSource();
                 _runCts = cts;
                 try
@@ -171,7 +176,7 @@ public sealed class AiIndex : IDisposable
                         if (file == null) { Interlocked.Increment(ref _failed); return; }
                         var v = await Work.Low(() => EmbedImage(vision, inName, outName, file));
                         bool save;
-                        lock (_lock) { vecs[x.key] = v; save = ++sinceSave >= 300; if (save) sinceSave = 0; }
+                        lock (_lock) { vecs[x.key] = v; save = sinceSave.Elapsed >= SaveEvery; if (save) sinceSave.Restart(); }
                         if (save) Save(); // progress survives closing the program
                     }
                     catch (Exception ex)

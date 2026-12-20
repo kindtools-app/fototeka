@@ -163,7 +163,6 @@ public static class Api
         // AI search by picture content (AiIndex.cs). Results: ids with their match score, best first.
         var ai = library.Ai ??= new AiIndex(library, library.DataDir, (p, ct) => ThumbFile(library, p, ct));
         app.MapGet("/api/ai", () => Results.Json(ai.State()));
-        app.MapPost("/api/ai/start", () => { ai.StartForSearch(); return Results.Json(ai.State()); });
         // the model is downloaded only when the user asks (AiModel.cs)
         app.MapGet("/api/ai/model", () => Results.Json(ai.Model.State()));
         app.MapPost("/api/ai/model/download", () => { ai.Model.StartDownload(); return Results.Json(ai.Model.State()); });
@@ -224,7 +223,7 @@ public static class Api
         // Same cache key as library thumbnails, so they are reused after the folder is added.
         app.MapGet("/api/fthumb", async (string? path, HttpContext ctx) =>
         {
-            if (string.IsNullOrEmpty(path) || !Browse.IsMedia(path)) return Results.NotFound();
+            if (string.IsNullOrEmpty(path) || !Library.IsMedia(path)) return Results.NotFound();
             var fi = new FileInfo(path);
             if (!fi.Exists) return Results.NotFound();
             bool video = Library.VideoExtensions.Contains(fi.Extension);
@@ -276,9 +275,13 @@ public static class Api
             if (p == null || p.Video) return Results.NotFound();
             Rotate.Result r;
             try { r = Rotate.Apply(p.Path, p.M.Or, dir != "left", force == true); }
+            catch (Rotate.MetadataLostException ex) { return Error(ex.Message, 409); } // the file is unchanged; the message says why
             catch (Exception ex) { return Error(T("Nie udało się obrócić: {0}", ex.Message), 500); }
             if (r == Rotate.Result.NeedsReencode) return Results.Json(new { needsReencode = true });
-            if (r == Rotate.Result.Unsupported) return Error(T("Tego pliku nie można obrócić bez strat (nieobsługiwany format, animowany GIF albo wielostronicowy TIFF)."));
+            if (r == Rotate.Result.Unsupported)
+                return Error(Rotate.IsLosslessFormat(Path.GetExtension(p.Path))
+                    ? T("Animowanego GIF-a ani wielostronicowego TIFF-a nie da się obrócić. Plik został bez zmian.")
+                    : T("Fototeka nie obraca plików {0}. Plik został bez zmian.", Path.GetExtension(p.Path).TrimStart('.').ToUpperInvariant()));
             var np = library.Refresh(id);
             return np == null ? Results.NotFound() : Results.Json(new { item = library.ClientItem(np), gen = library.GenText });
           }
@@ -449,18 +452,14 @@ public static class Api
             var selected = items.Select(p => p.Id).ToHashSet();
             var failed = new List<FileOps.Failure>();
             var ok = new List<Photo>();
+            var groupOf = library.GroupLookup(req.Mode); // once per request: fast on large libraries
+            var there = new Dictionary<int, bool>();     // each kept copy is checked on disk only once
+            bool KeptCopy(Photo o) => there.TryGetValue(o.Id, out var b) ? b : there[o.Id] = StillThere(o);
             foreach (var p in items)
             {
-                var group = (req.Mode switch
-                {
-                    "content" => library.SameContent(p),
-                    "similar" => (library.Similar.GroupOf(p.Id) ?? []).Select(library.Get).Where(o => o != null).Cast<Photo>(),
-                    _ => library.SameAs(p),
-                }).ToList();
-                if (!group.Any(o => o.Id != p.Id && !selected.Contains(o.Id) && StillThere(o)))
+                if (!groupOf(p).Any(o => o.Id != p.Id && !selected.Contains(o.Id) && KeptCopy(o)))
                 { failed.Add(new(p.Name, T("zaznaczono wszystkie kopie — jedna musi zostać"))); continue; }
-                var fi = new FileInfo(p.Path);
-                if (!fi.Exists || fi.Length != p.M.Size) { failed.Add(new(p.Name, T("plik zmienił się lub zniknął od skanowania"))); continue; }
+                if (!StillThere(p)) { failed.Add(new(p.Name, T("plik zmienił się lub zniknął od skanowania"))); continue; }
                 ok.Add(p);
             }
 
@@ -522,13 +521,13 @@ public static class Api
 
     // ------------------------------------------------------------ helpers
 
-    /// <summary>The file is still on disk with the size it had when scanned.</summary>
+    /// <summary>The file is still on disk with the size and modification time it had when scanned.</summary>
     static bool StillThere(Photo p)
     {
         try
         {
             var fi = new FileInfo(p.Path);
-            return fi.Exists && fi.Length == p.M.Size;
+            return fi.Exists && fi.Length == p.M.Size && fi.LastWriteTimeUtc.Ticks == p.M.MTime;
         }
         catch { return false; }
     }

@@ -28,7 +28,7 @@ public sealed class DriveSource(string root) : IMediaSource
         foreach (var f in Directory.EnumerateFiles(start, "*", Opts))
         {
             ct.ThrowIfCancellationRequested();
-            if (!Backup.IsMedia(f)) continue;
+            if (!Library.IsMedia(f)) continue;
             var rel = Path.GetRelativePath(root, f);
             // our temp folder at any depth (it is hidden, but FAT cards / other tools may lose the attribute)
             if (rel.Split('\\').Any(part => part.Equals(Backup.TempFolder, StringComparison.OrdinalIgnoreCase))) continue;

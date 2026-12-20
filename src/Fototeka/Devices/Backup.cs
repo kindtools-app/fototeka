@@ -102,8 +102,13 @@ public sealed class BackupConfig
     /// it is first copied aside as devices.json.bad-&lt;time&gt;, so the settings and dates of the last backups are not lost
     /// when the list is saved again.
     /// </summary>
-    public static List<BackupConfig> LoadAll(string file, bool keepBadCopy)
+    public static List<BackupConfig> LoadAll(string file, bool keepBadCopy) => LoadAll(file, keepBadCopy, out _);
+
+    /// <param name="unsafeToSave">the file exists, can't be read and could not be copied aside either (e.g. another
+    /// program holds it): saving over it now would lose it for good</param>
+    public static List<BackupConfig> LoadAll(string file, bool keepBadCopy, out bool unsafeToSave)
     {
+        unsafeToSave = false;
         Exception? last = null;
         for (int attempt = 1; attempt <= 3; attempt++)
         {
@@ -120,6 +125,7 @@ public sealed class BackupConfig
             }
         }
         var copy = keepBadCopy ? FileOps.KeepBadCopy(file) : null;
+        unsafeToSave = copy == null;
         FileOps.Log($"{Path.GetFileName(file)} nie daje się odczytać ({last?.GetType().Name}: {last?.Message})" + (copy != null ? $"; kopia: {Path.GetFileName(copy)}" : ""));
         return [];
     }
@@ -242,8 +248,6 @@ public static partial class Backup
     const int MaxFailuresInRow = 20;
     static readonly TimeSpan StaleTemp = TimeSpan.FromHours(1);
     static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(5);
-
-    public static bool IsMedia(string name) => Library.IsMedia(name);
 
     /// <summary>Key of a device file in the backup index: same path, size and date = already backed up.</summary>
     public static string Key(SourceFile f) => $"{f.Rel.ToLowerInvariant()}|{f.Size}|{f.Modified.ToUniversalTime().Ticks / TimeSpan.TicksPerSecond}";

@@ -55,7 +55,7 @@ public sealed class WpdSource(string devicePath) : IMediaSource, IDisposable
         var items = dev.List(folderId, ct);
         // the files first: they are copied as they are found, while the subfolders are still unread
         foreach (var it in items)
-            if (!it.IsFolder && Backup.IsMedia(it.Name))
+            if (!it.IsFolder && Library.IsMedia(it.Name))
                 yield return new SourceFile(rel + "\\" + it.Name, Backup.Safe(it.Name), it.Size, it.Modified, it.Id);
         foreach (var it in items)
         {

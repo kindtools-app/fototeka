@@ -18,6 +18,9 @@ public static class Rotate
 
     static readonly HashSet<string> Lossless = new(StringComparer.OrdinalIgnoreCase) { ".png", ".bmp", ".tif", ".tiff", ".gif" };
 
+    /// <summary>PNG, BMP, TIFF, GIF: turned by re-encoding without loss (one frame / page only).</summary>
+    public static bool IsLosslessFormat(string ext) => Lossless.Contains(ext);
+
     // EXIF orientation as (clockwise rotation in quarter turns, mirrored first)
     static readonly (int Rot, bool Flip)[] Ori =
     [
@@ -43,7 +46,11 @@ public static class Rotate
         if (currentOrientation is < 1 or > 8) currentOrientation = 1;
         if (IsJpeg(ext))
         {
-            if (PatchJpegOrientation(path, Compose(currentOrientation, clockwise))) return Result.Done;
+            int target = Compose(currentOrientation, clockwise);
+            if (PatchJpegOrientation(path, target)) return Result.Done;
+            // no Orientation tag to change (no EXIF at all: screenshots, pictures from messengers…): add one, as Windows does.
+            // The picture itself stays untouched, so turning it again and again never costs quality.
+            if (AddJpegOrientation(path, target)) return Result.Done;
             if (!allowReencode) return Result.NeedsReencode;
             ReencodeJpeg(path, currentOrientation, clockwise);
             return Result.Done;
@@ -60,7 +67,8 @@ public static class Rotate
             // animated GIF / multi-page TIFF: re-encoding would keep only the first frame (and WPF drops GIF timing)
             if (FrameCount(path) != 1) return Result.Unsupported;
             var frame = Decode(File.ReadAllBytes(path));
-            Replace(path, EncodeWithMetadata(frame, Rotated(frame, currentOrientation, clockwise), enc, "/ifd/{ushort=274}"));
+            bool tiff = enc is TiffBitmapEncoder; // TIFF keeps EXIF (date, GPS) like JPEG
+            Replace(path, EncodeWithMetadata(frame, Rotated(frame, currentOrientation, clockwise), enc, "/ifd/{ushort=274}", keepRequired: tiff));
             return Result.Done;
         }
         return Result.Unsupported;
@@ -105,21 +113,41 @@ public static class Rotate
         return enc;
     }
 
-    /// <summary>Re-encodes with the original metadata (its Orientation reset to 1); without metadata when the encoder
-    /// can't write some block back.</summary>
-    static byte[] EncodeWithMetadata(BitmapFrame original, BitmapSource rotated, BitmapEncoder enc, string orientationQuery)
+    /// <summary>The photo can't be turned without losing its metadata (date taken, GPS, camera): the file stays as it is.</summary>
+    public sealed class MetadataLostException(string message) : IOException(message);
+
+    /// <summary>
+    /// Re-encodes with the original metadata (its Orientation reset to 1). When the encoder can't write some block back:
+    /// a format that keeps the date taken and GPS there (<paramref name="keepRequired"/>: JPEG, TIFF) is not rotated at
+    /// all (<see cref="MetadataLostException"/>; a photo must never quietly move to another day and off the map), the
+    /// others (PNG, BMP, GIF) are written without metadata as before.
+    /// </summary>
+    static byte[] EncodeWithMetadata(BitmapFrame original, BitmapSource rotated, BitmapEncoder enc, string orientationQuery, bool keepRequired)
     {
-        try
+        BitmapMetadata? meta;
+        try { meta = original.Metadata?.Clone() as BitmapMetadata; }
+        catch (Exception ex) when (!keepRequired)
         {
-            var meta = original.Metadata?.Clone() as BitmapMetadata;
-            if (meta != null)
-                try { if (meta.ContainsQuery(orientationQuery)) meta.SetQuery(orientationQuery, (ushort)1); } catch { }
-            return Encode(enc, BitmapFrame.Create(rotated, null, meta, null));
+            // e.g. BMP: the format has no metadata at all
+            FileOps.LogQuiet("obrót: metadane nieczytelne", ex);
+            meta = null;
         }
-        catch
+        catch (Exception ex) { throw Lost(ex); }
+        if (meta == null) return Encode(enc, BitmapFrame.Create(rotated));
+        try { if (meta.ContainsQuery(orientationQuery)) meta.SetQuery(orientationQuery, (ushort)1); } catch { }
+        try { return Encode(enc, BitmapFrame.Create(rotated, null, meta, null)); }
+        catch (Exception ex) when (!keepRequired)
         {
+            FileOps.LogQuiet("obrót: zapis bez metadanych", ex);
             return Encode(Fresh(enc), BitmapFrame.Create(rotated));
         }
+        catch (Exception ex) { throw Lost(ex); }
+    }
+
+    static MetadataLostException Lost(Exception cause)
+    {
+        FileOps.LogQuiet("obrót: metadanych nie da się zachować, plik bez zmian", cause);
+        return new MetadataLostException(T("Tego zdjęcia nie da się obrócić bez utraty jego danych (data zrobienia, GPS, aparat). Plik został bez zmian."));
     }
 
     /// <summary>Writes the new file atomically (temp file next to it, then replace: nothing half-written, no temp file
@@ -133,7 +161,7 @@ public static class Rotate
 
     // ------------------------------------------------------------ JPEG re-encode keeping the surrounding data
 
-    static void ReencodeJpeg(string path, int orientation, bool clockwise)
+    internal static void ReencodeJpeg(string path, int orientation, bool clockwise)
     {
         var orig = File.ReadAllBytes(path);
         var frame = Decode(orig);
@@ -142,7 +170,7 @@ public static class Rotate
         // a structure that is not understood (or an Orientation tag that can't be set): WIC's own metadata copy,
         // without the data appended after the picture
         var data = Splice(orig, picture, rotated.PixelWidth, rotated.PixelHeight)
-                   ?? EncodeWithMetadata(frame, rotated, new JpegBitmapEncoder { QualityLevel = 95 }, "/app1/ifd/{ushort=274}");
+                   ?? EncodeWithMetadata(frame, rotated, new JpegBitmapEncoder { QualityLevel = 95 }, "/app1/ifd/{ushort=274}", keepRequired: true);
         Replace(path, data);
     }
 
@@ -273,6 +301,20 @@ public static class Rotate
             return -1;
         }
 
+        /// <summary>
+        /// Sets the Orientation entry, always written back as the SHORT the EXIF standard asks for: some programs (e.g.
+        /// Facebook screenshots on Samsung phones) store it as a LONG, which the WebView, Windows and other viewers ignore
+        /// (the preview stayed unturned while the thumbnail turned). Same 12 bytes, nothing else moves.
+        /// </summary>
+        public bool SetOrientation(int entry, int value)
+        {
+            if (U32(entry + 4) != 1 || U16(entry + 2) is not (3 or 4 or 8 or 9)) return false;
+            W16(entry + 2, 3);
+            W32(entry + 8, 0);
+            W16(entry + 8, value);
+            return true;
+        }
+
         /// <summary>Sets a single SHORT / LONG (or signed) value stored in the entry itself. False if it is not one.</summary>
         public bool Set(int entry, long value)
         {
@@ -294,7 +336,7 @@ public static class Rotate
         if (!t.Valid) return false;
         int ifd0 = t.FirstIfd;
         int or = t.Entry(ifd0, 0x0112);
-        if (or >= 0 && !t.Set(or, orientation)) return false;
+        if (or >= 0 && !t.SetOrientation(or, orientation)) return false;
         if (width > 0)
         {
             int ptr = t.Entry(ifd0, 0x8769);
@@ -331,6 +373,124 @@ public static class Rotate
         catch { /* leave it as it was */ }
     }
 
+    /// <summary>
+    /// Writes the Orientation tag into a JPEG that has none (or whose EXIF lies beyond the part read for the in-place
+    /// patch), without touching the picture: a file without EXIF gets a small EXIF block with only the Orientation
+    /// (after the JFIF block, if any); an EXIF block without the tag gets a new IFD0 = the old entries + Orientation,
+    /// added at the end of the block (all other offsets stay valid, the date, GPS, camera… stay). False when the
+    /// structure is not understood, an MPF block (multi-picture offsets) would move, or the block would grow too big.
+    /// </summary>
+    internal static bool AddJpegOrientation(string path, int orientation)
+    {
+        try
+        {
+            var b = File.ReadAllBytes(path);
+            if (b.Length < 4 || b[0] != 0xFF || b[1] != 0xD8) return false;
+            int pos = 2, insertAt = 2, exifStart = -1, exifEnd = -1;
+            bool mpfBefore = false;
+            while (true)
+            {
+                if (pos + 4 > b.Length || b[pos] != 0xFF) return false;
+                int m = b[pos + 1];
+                if (m == 0xFF) { pos++; continue; }
+                if (m is 0xDA or 0xD9) break; // picture data starts (tables and the frame header before it are walked too)
+                int len = b[pos + 2] << 8 | b[pos + 3];
+                int end = pos + 2 + len;
+                if (len < 2 || end > b.Length) return false;
+                if (m == 0xE0 && pos == 2) insertAt = end; // JFIF stays first
+                if (m == 0xE1 && len >= 16 && b.AsSpan(pos + 4, 6).SequenceEqual("Exif\0\0"u8)) { exifStart = pos; exifEnd = end; break; }
+                if (m == 0xE2 && len >= 8 && b.AsSpan(pos + 4, 4).SequenceEqual("MPF\0"u8)) mpfBefore = true;
+                pos = end;
+            }
+
+            byte[] seg;
+            int from, to;
+            if (exifStart < 0)
+            {
+                // a new EXIF block (little-endian TIFF): header, IFD0 with one entry, no next IFD
+                byte[] tiff = [(byte)'I', (byte)'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, (byte)orientation, 0, 0, 0, 0, 0, 0, 0];
+                seg = [0xFF, 0xE1, 0, (byte)(2 + 6 + tiff.Length), .. "Exif\0\0"u8, .. tiff];
+                // at the very start (after JFIF): an MPF block comes later and moves together with its pictures (its
+                // offsets count from the block itself)
+                from = to = insertAt;
+            }
+            else
+            {
+                seg = b[exifStart..exifEnd];
+                var t = new Tiff(seg, 10, seg.Length);
+                if (!t.Valid) return false;
+                int ifd0 = t.FirstIfd;
+                if (ifd0 < 0) return false;
+                int have = t.Entry(ifd0, 0x0112);
+                if (have >= 0)
+                {
+                    if (!t.SetOrientation(have, orientation)) return false; // e.g. stored as text: leave it to the re-encode
+                }
+                else
+                {
+                    int n = t.U16(ifd0);
+                    if (ifd0 + 2 + n * 12 + 4 > seg.Length) return false;
+                    int pad = (seg.Length - 10) % 2; // IFDs start on a word boundary
+                    int newIfd = seg.Length + pad;
+                    int newEnd = newIfd + 2 + (n + 1) * 12 + 4;
+                    if (newEnd - 2 > 0xFFFF) return false;
+                    var g = new byte[newEnd];
+                    seg.CopyTo(g, 0);
+                    var nt = new Tiff(g, 10, g.Length);
+                    nt.W16(newIfd, n + 1);
+                    int w = newIfd + 2;
+                    bool placed = false;
+                    for (int i = 0; i < n; i++)
+                    {
+                        int e = ifd0 + 2 + i * 12;
+                        if (!placed && t.U16(e) > 0x0112) { WriteOrientation(nt, w, orientation); w += 12; placed = true; }
+                        Array.Copy(seg, e, g, w, 12);
+                        w += 12;
+                    }
+                    if (!placed) { WriteOrientation(nt, w, orientation); w += 12; }
+                    Array.Copy(seg, ifd0 + 2 + n * 12, g, w, 4); // the next IFD (thumbnail) as before
+                    nt.W32(10 + 4, newIfd - 10);                // the header points to the new IFD0
+                    g[2] = (byte)((newEnd - 2) >> 8);
+                    g[3] = (byte)(newEnd - 2);
+                    // the block grows: an MPF block after it would move away from its pictures
+                    if (mpfBefore || MpfAfter(b, exifEnd)) return false;
+                    seg = g;
+                }
+                from = exifStart;
+                to = exifEnd;
+            }
+            Replace(path, [.. b.AsSpan(0, from), .. seg, .. b.AsSpan(to)]);
+            return true;
+        }
+        catch (Exception logEx) { FileOps.LogQuiet("obrót: dopisanie orientacji do EXIF", logEx); }
+        return false;
+    }
+
+    static void WriteOrientation(Tiff t, int at, int orientation)
+    {
+        t.W16(at, 0x0112);
+        t.W16(at + 2, 3);       // SHORT
+        t.W32(at + 4, 1);       // one value
+        t.W32(at + 8, 0);
+        t.W16(at + 8, orientation);
+    }
+
+    /// <summary>An MPF block (APP2 "MPF\0") among the segments from <paramref name="pos"/> to the picture data (true
+    /// also when the segments are not understood).</summary>
+    static bool MpfAfter(byte[] b, int pos)
+    {
+        while (pos + 4 <= b.Length && b[pos] == 0xFF)
+        {
+            int m = b[pos + 1];
+            if (m == 0xFF) { pos++; continue; }
+            if (m is 0xDA or 0xD9) return false;
+            int len = b[pos + 2] << 8 | b[pos + 3];
+            if (m == 0xE2 && len >= 8 && pos + 8 <= b.Length && b.AsSpan(pos + 4, 4).SequenceEqual("MPF\0"u8)) return true;
+            pos += 2 + len;
+        }
+        return true; // not understood: assume the worst
+    }
+
     /// <summary>Overwrites the Orientation value in IFD0 of the EXIF block in place. Returns false if there is no such
     /// tag that can be set (then the photo needs re-encoding).</summary>
     static bool PatchJpegOrientation(string path, int orientation)
@@ -356,9 +516,9 @@ public static class Rotate
                     var t = new Tiff(buf, pos + 10, segEnd);
                     if (!t.Valid) return false;
                     int e = t.Entry(t.FirstIfd, 0x0112);
-                    if (e < 0 || !t.Set(e, orientation)) return false;
-                    fs.Position = e + 8;
-                    fs.Write(buf, e + 8, 4); // the value field (a SHORT leaves its padding bytes as they were)
+                    if (e < 0 || !t.SetOrientation(e, orientation)) return false;
+                    fs.Position = e;
+                    fs.Write(buf, e, 12); // the whole entry: its type may have changed from LONG to SHORT
                     return true;
                 }
                 pos = segEnd;

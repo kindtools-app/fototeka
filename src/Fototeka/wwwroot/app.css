@@ -197,6 +197,20 @@ main { flex: 1; min-height: 0; display: flex; }
   background: var(--panel); padding: 10px 10px 30px; font-size: 13px;
 }
 
+/* fold / unfold the calendar: "📅 «" at the top of the panel, a narrow strip "📅 »" when folded */
+.side-toggle {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 2px auto; padding: 3px 8px;
+  background: transparent; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 13px;
+}
+.side-toggle:hover { background: var(--panel2); color: inherit; }
+.side-toggle .st-ico { font-size: 15px; }
+.side-toggle .st-arr { color: var(--text); font-weight: 700; }
+.side.folded { flex-basis: 40px; padding: 8px 4px; overflow: hidden; cursor: pointer; }
+.side.folded:hover { background: var(--panel2); }
+.side.folded #calBody { display: none; }
+.side.folded .side-toggle { flex-direction: column; gap: 2px; margin: 0 auto; padding: 6px 4px; }
+.side.nophotos .side-toggle { display: none; }
+
 /* ---------- calendar navigator (sidebar) ---------- */
 .calnav { user-select: none; }
 .cn-head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
@@ -270,6 +284,7 @@ main { flex: 1; min-height: 0; display: flex; }
 
 button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 button:disabled { opacity: .45; cursor: default; }
+button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .dup-bar { padding-top: 6px; padding-bottom: 6px; }
 .dup-r { cursor: pointer; }
 .dup-r:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }

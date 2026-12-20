@@ -236,6 +236,22 @@ public sealed class ApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Duplicates_keep_one_copy_also_when_the_kept_copy_was_changed_outside_the_app()
+    {
+        var dups = (await Photos()).GetProperty("photos").EnumerateArray().Where(p => p.GetProperty("n").GetString() == "IMG_1.jpg").ToArray();
+        Assert.Equal(2, dups.Length);
+        string PathOf(JsonElement p) => Path.Combine(p.GetProperty("d").GetString()!, p.GetProperty("n").GetString()!);
+        // edited in another program since the scan (same size, new time): it may no longer be the same picture
+        File.SetLastWriteTimeUtc(PathOf(dups[0]), DateTime.UtcNow.AddMinutes(5));
+
+        var r = await (await Post("/api/dups/apply", new { ids = new[] { dups[1].GetProperty("id").GetInt32() }, action = "trash", mode = "name" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, r.GetProperty("done").GetInt32());
+        Assert.Equal(1, r.GetProperty("failed").GetArrayLength());
+        Assert.True(File.Exists(PathOf(dups[1])));
+    }
+
+    [Fact]
     public async Task Transfer_copy_and_move()
     {
         using var dest = new TempDir();
@@ -262,10 +278,12 @@ public sealed class ApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await Post("/api/fav", new { ids = new[] { id }, on = true })).StatusCode);
         Assert.True((await Photos()).GetProperty("photos").EnumerateArray().First(x => x.GetProperty("id").GetInt32() == id).GetProperty("f").GetBoolean());
 
+        // a WIC-written JPEG has no orientation tag: it gets one, without asking about a re-encode
         var rot = await (await Post($"/api/rotate/{id}?dir=right")).Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(rot.GetProperty("needsReencode").GetBoolean()); // WIC-written JPEG has no orientation tag
-        var forced = await (await Post($"/api/rotate/{id}?dir=right&force=true")).Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(id, forced.GetProperty("item").GetProperty("id").GetInt32());
+        Assert.False(rot.TryGetProperty("needsReencode", out _));
+        Assert.Equal(id, rot.GetProperty("item").GetProperty("id").GetInt32());
+        var again = await (await Post($"/api/rotate/{id}?dir=right")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(id, again.GetProperty("item").GetProperty("id").GetInt32());
     }
 
     [Fact]

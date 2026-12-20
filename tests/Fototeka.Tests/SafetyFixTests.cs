@@ -377,8 +377,8 @@ public class SafetyFixTests
         File.WriteAllBytes(f, [.. d.Take(2), .. pad, .. d.Skip(2)]);
         Assert.Equal(6, Library.ReadMeta(f, new FileInfo(f).Length, 0).Or);
 
-        Assert.Equal(Rotate.Result.NeedsReencode, Rotate.Apply(f, 6, clockwise: true, allowReencode: false));
-        Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, 6, clockwise: true, allowReencode: true));
+        // (an ordinary rotation now sets this tag without re-encoding: the re-encode itself is tested here)
+        Rotate.ReencodeJpeg(f, 6, clockwise: true);
 
         // shown turned 90° (tag 6) + 90° more = stored picture turned 180°, written with orientation 1
         var m = Library.ReadMeta(f, new FileInfo(f).Length, 0);
@@ -401,8 +401,7 @@ public class SafetyFixTests
         File.WriteAllBytes(f, [.. jpg, .. new byte[70_000], .. "MotionPhoto_Data"u8.ToArray(), .. mp4, .. "MotionPhoto_Data....SEFT"u8.ToArray()]);
         Assert.True(Motion.LooksLikeMotionPhoto(f));
 
-        Assert.Equal(Rotate.Result.NeedsReencode, Rotate.Apply(f, 1, true, false)); // WIC-written JPEG: no orientation tag
-        Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, 1, true, true));
+        Rotate.ReencodeJpeg(f, 1, clockwise: true); // (an ordinary rotation adds the tag instead: the re-encode is tested here)
 
         var m = Library.ReadMeta(f, new FileInfo(f).Length, 0);
         Assert.Equal((300, 400), (m.W, m.H));

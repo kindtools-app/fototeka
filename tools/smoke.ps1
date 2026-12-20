@@ -50,7 +50,8 @@ try {
     $ready = $false
     for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
         Start-Sleep -Milliseconds 500
-        try { $ready = (Invoke-Page 'document.readyState') -eq 'complete' } catch { }
+        # the page's scripts must have run too (S comes from core.js): readyState alone raced with them once
+        try { $ready = (Invoke-Page "document.readyState === 'complete' && typeof S !== 'undefined'") -eq $true } catch { }
     }
     if (-not $ready) { throw 'strona nie wystartowała w 30 s' }
 

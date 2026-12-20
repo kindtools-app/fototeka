@@ -21,7 +21,7 @@ public class ExplorerMenuTests
     }
 
     [Fact]
-    public void A_running_Fototeka_gets_the_folders_and_none_running_means_false()
+    public async Task A_running_Fototeka_gets_the_folders_and_none_running_means_false()
     {
         // GitHub's runner is elevated: its pipe owner check differs and the menu is not offered anyway (ExplorerMenu.Offered)
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") return;
@@ -32,8 +32,7 @@ public class ExplorerMenuTests
         ExplorerMenu.Listen(data.Path, f => got.TrySetResult(f), cts.Token);
         var until = DateTime.UtcNow.AddSeconds(10);
         while (!ExplorerMenu.SendToRunning(data.Path, [@"D:\A", @"D:\B ć"]) && DateTime.UtcNow < until) Thread.Sleep(50);
-        Assert.True(got.Task.Wait(5000));
-        Assert.Equal([@"D:\A", @"D:\B ć"], got.Task.Result);
+        Assert.Equal([@"D:\A", @"D:\B ć"], await got.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         using var other = new TempDir(); // another data folder (test profile) has its own Fototeka
         Assert.False(ExplorerMenu.SendToRunning(other.Path, [@"D:\A"]));
         cts.Cancel();

@@ -132,3 +132,4 @@ async function showWhatsNew(update) {
 }
 window.fotoWhatsNew = (update) => showWhatsNew(!!update);
 $('#whatsNewBtn').addEventListener('click', () => showWhatsNew(false));
+$('#reportBtn').addEventListener('click', () => fire('/api/report'));

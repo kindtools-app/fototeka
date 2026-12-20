@@ -38,6 +38,36 @@ public class DevicesFileTests
     }
 
     [Fact]
+    public void Devices_file_held_by_another_program_is_not_saved_over_until_it_can_be_read()
+    {
+        using var data = new TempDir();
+        using var card = new TempDir();
+        var file = Path.Combine(data.Path, "devices.json");
+        const string Saved = "[{\"Id\":\"drive:OLD\",\"Name\":\"Stara karta\",\"LastOk\":\"2026-01-02T10:00:00\"}]";
+        File.WriteAllText(file, Saved);
+        var dev = new DeviceInfo("drive:X", "Karta", DeviceInfo.Drive, card.Path, "X:");
+
+        DeviceManager mgr;
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None)) // e.g. a backup program holds it
+        {
+            mgr = new DeviceManager(data.Path, new OneDevice(dev), null);
+            mgr.Poll();
+            Assert.Null(mgr.Configure(new DeviceManager.ConfigRequest(dev.Id, false, "copy", null, null, null, null)));
+        }
+        using (mgr)
+        {
+            Assert.Equal(Saved, File.ReadAllText(file));         // not saved over while it could not be read or copied
+            Assert.Empty(Directory.GetFiles(data.Path, "devices.json.bad-*"));
+
+            // readable again: the next change goes on top of what the file holds
+            Assert.Null(mgr.Configure(new DeviceManager.ConfigRequest(dev.Id, false, "move", null, null, null, null)));
+            var all = BackupConfig.LoadAll(file, keepBadCopy: false);
+            Assert.Contains(all, c => c.Id == "drive:OLD" && c.LastOk == "2026-01-02T10:00:00");
+            Assert.Contains(all, c => c.Id == "drive:X" && c.Mode == "move");
+        }
+    }
+
+    [Fact]
     public async Task Device_list_counts_photos_to_sort_in_the_background()
     {
         using var data = new TempDir();

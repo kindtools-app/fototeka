@@ -115,7 +115,7 @@ public sealed class MtpSource(string devicePath) : IMediaSource, IDisposable
             // The display name hides the extension when Explorer is set to hide extensions: use the real file name.
             string name = display;
             try { if (it.ExtendedProperty("System.FileName") is string fn && fn.Length > 0) name = fn; } catch { }
-            if (!Backup.IsMedia(name)) continue;
+            if (!Library.IsMedia(name)) continue;
             long size = 0;
             try { size = Convert.ToInt64(it.ExtendedProperty("System.Size") ?? 0); } catch { }
             string handle = (string)it.Path;

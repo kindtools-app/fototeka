@@ -17,8 +17,6 @@ public static class Browse
     /// <summary>Media files returned for previews of the current folder.</summary>
     public const int PreviewFiles = 120;
 
-    public static bool IsMedia(string path) => Library.IsMedia(path);
-
     static bool IsVideo(string path) => Library.VideoExtensions.Contains(System.IO.Path.GetExtension(path));
 
     static readonly EnumerationOptions Shallow = new()
@@ -78,7 +76,7 @@ public static class Browse
             {
                 foreach (var f in Directory.EnumerateFiles(d.FullName, "*", Shallow))
                 {
-                    if (!IsMedia(f)) continue;
+                    if (!Library.IsMedia(f)) continue;
                     if (++media >= DirCountCap) { more = true; break; }
                 }
                 sub = Directory.EnumerateDirectories(d.FullName, "*", Shallow).Any();
@@ -91,7 +89,7 @@ public static class Browse
         int count = 0;
         foreach (var f in Directory.EnumerateFiles(di.FullName, "*", Shallow).Order(StringComparer.CurrentCultureIgnoreCase))
         {
-            if (!IsMedia(f)) continue;
+            if (!Library.IsMedia(f)) continue;
             count++;
             if (files.Count < PreviewFiles) files.Add(new(System.IO.Path.GetFileName(f), f, IsVideo(f)));
         }

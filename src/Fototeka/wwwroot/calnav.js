@@ -110,9 +110,10 @@ function calCounts() {
 }
 
 function renderCalNav(base) {
-  const nav = $('#sideNav');
+  const nav = $('#calBody');
   const c = S.cal, P = S.period;
   calBase = base;
+  $('#sideNav').classList.toggle('nophotos', !S.photos.length);
   if (!S.photos.length) { nav.innerHTML = ''; return; }
   const multi = P && P.list ? P.list : null;
   // a cell is chosen (frame) when it is in the Ctrl choice, or has a dot when a part of it is
@@ -190,10 +191,24 @@ function renderCalNav(base) {
     </div>`;
 }
 
+// the calendar can be folded into a narrow strip (📅 «) and opened again (📅 »); remembered between runs
+function setCalHidden(hidden) {
+  $('#sideNav').classList.toggle('folded', hidden);
+  const b = $('#calToggle');
+  b.querySelector('.st-arr').textContent = hidden ? '»' : '«';
+  b.title = hidden ? t('Pokaż kalendarz') : t('Ukryj kalendarz');
+  b.setAttribute('aria-expanded', String(!hidden));
+  setPref('calHidden', hidden);
+}
+setCalHidden(pref('calHidden', false));
+
 $('#sideNav').addEventListener('click', (e) => {
   const c = S.cal;
+  const folded = $('#sideNav').classList.contains('folded');
+  if (folded) { setCalHidden(false); return; } // the whole narrow strip opens it
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.id === 'calToggle') { setCalHidden(true); return; }
   if (b.classList.contains('cn-title')) { calUp(); return; }
   if (b.classList.contains('cn-all') || b.classList.contains('cn-clear')) { calClear(); return; }
   if (b.dataset.rm) {
@@ -231,7 +246,9 @@ $('#sideNav').addEventListener('click', (e) => {
 });
 // Shift+click must not select the page's text
 $('#sideNav').addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); });
-$('#sideNav').addEventListener('contextmenu', (e) => { e.preventDefault(); calUp(); });
+// folded: right click / mouse back must not change the period of a calendar you can't see
+const calOpen = () => !$('#sideNav').classList.contains('folded');
+$('#sideNav').addEventListener('contextmenu', (e) => { e.preventDefault(); if (calOpen()) calUp(); });
 // mouse "back" button over the calendar also goes up
-$('#sideNav').addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); calUp(); } });
+$('#sideNav').addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); if (calOpen()) calUp(); } });
 $('#periodClear').addEventListener('click', calClear);

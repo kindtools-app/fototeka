@@ -49,28 +49,58 @@ public sealed class WindowsDeviceProvider : IDeviceProvider
     public IMediaSource Open(DeviceInfo device, bool forMove) =>
         device.IsDrive ? new DriveSource(device.Root) : forMove ? new MtpSource(device.Root) : new WpdSource(device.Root);
 
-    static List<DeviceInfo> Drives()
+    // Fixed disks checked for a camera's DCIM folder, by root ("E:\\"): looked at once, again only when the set of drive
+    // letters changes (a disk plugged in or out). An external USB disk is "fixed" too: asking it every few seconds would keep
+    // it from sleeping, or wake it up. Guarded by _drivesLock.
+    readonly object _drivesLock = new();
+    readonly Dictionary<string, bool> _fixedCamera = new(StringComparer.OrdinalIgnoreCase);
+    uint _driveMask;
+
+    List<DeviceInfo> Drives()
     {
         var list = new List<DeviceInfo>();
         var system = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
-        foreach (var d in DriveInfo.GetDrives())
+        lock (_drivesLock)
         {
-            try
+            uint mask = GetLogicalDrives(); // only asks Windows which letters exist, touches no disk
+            if (mask != _driveMask) { _fixedCamera.Clear(); _driveMask = mask; }
+            foreach (var d in DriveInfo.GetDrives())
             {
-                if (!d.IsReady || d.Name.Equals(system, StringComparison.OrdinalIgnoreCase)) continue;
-                // removable media, or any other disk that looks like a camera card (has DCIM)
-                bool camera = Directory.Exists(Path.Combine(d.Name, "DCIM"));
-                if (d.DriveType != DriveType.Removable && !(camera && d.DriveType == DriveType.Fixed)) continue;
-                uint serial = VolumeSerial(d.Name);
-                var label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? (camera ? "Karta aparatu" : "Dysk wymienny") : d.VolumeLabel;
-                var letter = d.Name.TrimEnd('\\');
-                // id: volume serial number (same card in another USB port / with another letter = same device)
-                list.Add(new DeviceInfo($"drive:{serial:X8}:{label}", label, DeviceInfo.Drive, d.RootDirectory.FullName, letter));
+                try
+                {
+                    if (d.Name.Equals(system, StringComparison.OrdinalIgnoreCase)) continue;
+                    // the type first: it costs nothing, while asking a network drive or a DVD drive whether it is ready can
+                    // take seconds (or spin the disc up)
+                    var type = d.DriveType;
+                    if (type is not (DriveType.Removable or DriveType.Fixed)) continue;
+                    bool camera;
+                    if (type == DriveType.Fixed)
+                    {
+                        // any other disk counts only when it looks like a camera card (has DCIM)
+                        if (!_fixedCamera.TryGetValue(d.Name, out camera))
+                            _fixedCamera[d.Name] = camera = d.IsReady && Directory.Exists(Path.Combine(d.Name, "DCIM"));
+                        if (!camera) continue;
+                    }
+                    if (!d.IsReady) continue;
+                    camera = type == DriveType.Fixed || Directory.Exists(Path.Combine(d.Name, "DCIM"));
+                    uint serial = VolumeSerial(d.Name);
+                    // a card without a label: the name in the program's language, the id with the Polish words it always had
+                    // (devices.json of earlier versions knows the card by it: its settings and dates must stay with it)
+                    bool unlabeled = string.IsNullOrWhiteSpace(d.VolumeLabel);
+                    var idLabel = unlabeled ? (camera ? "Karta aparatu" : "Dysk wymienny") : d.VolumeLabel;
+                    var label = unlabeled ? (camera ? T("Karta aparatu") : T("Dysk wymienny")) : d.VolumeLabel;
+                    var letter = d.Name.TrimEnd('\\');
+                    // id: volume serial number (same card in another USB port / with another letter = same device)
+                    list.Add(new DeviceInfo($"drive:{serial:X8}:{idLabel}", label, DeviceInfo.Drive, d.RootDirectory.FullName, letter));
+                }
+                catch { /* removed meanwhile */ }
             }
-            catch { /* removed meanwhile */ }
         }
         return list;
     }
+
+    [DllImport("kernel32.dll")]
+    static extern uint GetLogicalDrives();
 
     static uint VolumeSerial(string root)
     {

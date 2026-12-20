@@ -330,7 +330,9 @@ public sealed partial class Library
         var all = All.ToList();
         var cands = all.GroupBy(p => p.M.Size).Where(g => g.Count() > 1).SelectMany(g => g).ToList();
         _hashJob.Total = cands.Count;
-        Parallel.ForEach(cands, new ParallelOptions { MaxDegreeOfParallelism = 4 }, p =>
+        // runs in the background after every load (the count on the Duplikaty tab): 2 readers at below-normal priority, so
+        // a spinning disk or a network folder is not kept busy with jumps between files while the user browses
+        Parallel.ForEach(cands, new ParallelOptions { MaxDegreeOfParallelism = 2 }, p => Work.LowPriority(() =>
         {
             try
             {
@@ -343,7 +345,7 @@ public sealed partial class Library
             }
             catch (Exception logEx) { FileOps.LogQuiet("skrót pliku (duplikaty)", logEx); }
             Interlocked.Increment(ref _hashJob.Done);
-        });
+        }));
         // forget files that are gone (but not while a folder is missing, e.g. an unplugged drive)
         if (LastScanComplete) Prune(_hashes, all);
         SaveHashes();
@@ -364,11 +366,23 @@ public sealed partial class Library
         All.Select(p => (p, h: HashOf(p))).Where(x => x.h != null).GroupBy(x => x.h)
             .Select(g => g.Select(x => x.p).ToList()).Where(g => g.Count > 1);
 
-    /// <summary>Files with identical content (same hash).</summary>
-    public IEnumerable<Photo> SameContent(Photo p)
+    /// <summary>
+    /// The duplicate group of each photo under one rule ("content", "similar", otherwise name + size), worked out once
+    /// for a whole request instead of a pass over the library per file.
+    /// </summary>
+    public Func<Photo, IReadOnlyList<Photo>> GroupLookup(string? mode)
     {
-        var h = HashOf(p);
-        return h == null ? [p] : All.Where(o => HashOf(o) == h);
+        if (mode == "similar")
+            return p => (Similar.GroupOf(p.Id) ?? []).Select(Get).Where(o => o != null).Cast<Photo>().ToList();
+        var all = All.ToList();
+        if (mode == "content")
+        {
+            var byHash = all.Select(p => (p, h: HashOf(p))).Where(x => x.h != null)
+                .GroupBy(x => x.h!).ToDictionary(g => g.Key, g => g.Select(x => x.p).ToList());
+            return p => HashOf(p) is { } h && byHash.TryGetValue(h, out var g) ? g : [p];
+        }
+        var byName = all.GroupBy(o => (o.Name.ToUpperInvariant(), o.M.Size)).ToDictionary(g => g.Key, g => g.ToList());
+        return p => byName.TryGetValue((p.Name.ToUpperInvariant(), p.M.Size), out var g) ? g : [p];
     }
 
     void LoadHashes()
@@ -502,10 +516,6 @@ public sealed partial class Library
     /// <summary>The (innermost) selected folder that contains this file.</summary>
     public string? RootOf(string path) =>
         Roots.Where(r => IsUnder(path, r)).OrderByDescending(r => r.Length).FirstOrDefault();
-
-    /// <summary>All current items with the same name + size (the duplicate rule).</summary>
-    public IEnumerable<Photo> SameAs(Photo p) =>
-        All.Where(o => o.M.Size == p.M.Size && o.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase));
 
     public static bool IsUnder(string path, string root) =>
         path.StartsWith(root.EndsWith('\\') ? root : root + "\\", StringComparison.OrdinalIgnoreCase);
