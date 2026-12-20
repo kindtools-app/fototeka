@@ -72,6 +72,10 @@ public class BackupTests
         Assert.Equal(["list 0", "list 1", "list 2", "copy 0", "copy 1", "copy 2"], src.Log);
         Assert.Equal(("done", 3, 3, 3), (prog.Phase, prog.Total, prog.Done, prog.Copied));
         Assert.Equal(9, prog.ReadBytes);
+        // progress by bytes (the bar moves during one big video): all new bytes known up front, all dealt with at the end
+        Assert.Equal((9L, 9L), (prog.TotalBytes, prog.DoneBytes));
+        Assert.Null(prog.CurrentTemp);
+        Assert.Equal(0, prog.CurrentBytes());
     }
 
     [Fact]

@@ -374,7 +374,8 @@ button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .dev-last { font-size: 12px; color: var(--muted); flex: 1; min-width: 200px; }
 .dev-prog { margin-top: 10px; font-size: 12px; color: var(--muted); }
 .dev-prog .bar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; margin-bottom: 6px; }
-.dev-prog .bar > div { height: 100%; background: var(--accent); transition: width .3s; }
+.dev-prog .bar > div { height: 100%; background: var(--accent); transition: width 1.5s linear; }
+.dev-prog .bar.live > div { background: linear-gradient(90deg, #2f6fed, #8a4dff, #e0479e, #f0a030, #2f6fed); background-size: 300% 100%; animation: devhue 5s linear infinite; }
 .dev-prog .err { color: var(--danger); }
 /* listing the device: the number of files is not known yet */
 .dev-prog .bar.busy > div { width: 30% !important; animation: dev-busy 1.4s ease-in-out infinite; }
@@ -709,3 +710,67 @@ body:has(#ss:not([hidden])) .rz { display: none; } /* full screen: no window edg
 @container (max-width: 1200px) { #dupClean .full { display: none; } #dupClean .short { display: inline; } }
 /* the "Zaznaczono N plików (…)" text keeps its place even when empty: ticking a copy must not make the bar wrap */
 #dupSelInfo { min-width: 15em; white-space: nowrap; }
+
+/* backup running: the ⟳ next to "Urządzenia" turns (a long video copy must not look stuck) */
+.badge .spin { display: inline-block; animation: devspin 1.2s linear infinite; }
+@keyframes devspin { to { transform: rotate(360deg); } }
+/* copying: a slowly shimmering colour instead of plain blue; the digits keep their width so the badge doesn't wobble */
+.badge.copying { background: linear-gradient(90deg, #2f6fed, #8a4dff, #e0479e, #f0a030, #2f6fed); background-size: 300% 100%; animation: devhue 5s linear infinite; font-variant-numeric: tabular-nums; }
+@keyframes devhue { to { background-position: 300% 0; } }
+@media (prefers-reduced-motion: reduce) { .badge .spin, .badge.copying, .dev-prog .bar.live > div { animation: none; } }
+
+/* ---- Personalizacja (personalize.js): hidden parts, the button with sliders, its window */
+body.hide-search #q, body.hide-ai #aiBtn, body.hide-ai #aiBar, body.hide-filters .pop-anchor:has(#filtersBtn), body.hide-albums #smartAnchor, body.hide-grouping #groupSeg, body.hide-order #orderSeg, body.hide-favs #favBtn, body.hide-zoom .slider:has(#tileSize),
+body.hide-slideshow #ssAnchor, body.hide-sidecal #sideNav, body.hide-devices #devBtn,
+body.hide-tabcal #tabs [data-view="cal"], body.hide-tabdups #tabs [data-view="dups"],
+body.hide-tabmap #tabs [data-view="map"], body.hide-tabmap button[data-act="map"] { display: none !important; }
+.persbtn { display: inline-flex; align-items: center; padding: 6px 8px; }
+.persbtn svg { display: block; }
+.persbtn + .setbtn { margin-left: 0; }
+.modal-box.pers-modal { width: min(1000px, 100%); }
+.pers-presets { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.pers-custom { padding: 5px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
+.pers-custom.on { color: var(--text); border-color: var(--accent); }
+.pers-custom.on::after { content: ' ✓'; }
+.pers-note { font-size: 12px; margin-left: 6px; }
+.pers-cols { display: flex; gap: 24px; align-items: flex-start; }
+.pers-list { flex: 0 0 330px; }
+.pers-picwrap { flex: 1; min-width: 0; }
+.pers-h { font-weight: 600; margin-bottom: 6px; }
+.switch.pers-row { display: flex; margin: 0; padding: 5px 0; border-bottom: 1px solid var(--line); user-select: none; }
+.pers-row > span:last-child { display: flex; flex-direction: column; }
+.pers-row small { color: var(--muted); font-size: 12px; }
+.pers-bar { width: 5px; height: 22px; border-radius: 3px; background: var(--c); flex: none; }
+.pers-row input { flex: none; }
+.pers-row input:checked { background: var(--c); border-color: var(--c); }
+.pers-pic { position: relative; height: 300px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.pers-box { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; text-align: center;
+  padding: 2px 4px; font-size: 11px; line-height: 1.2; border-radius: 5px; overflow: hidden; color: var(--text);
+  border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); cursor: pointer; }
+.pers-box:hover { background: color-mix(in srgb, var(--c) 28%, transparent); }
+.pers-box.off { border-style: dashed; border-color: color-mix(in srgb, var(--c) 60%, transparent); background: transparent;
+  color: var(--muted); text-decoration: line-through; }
+.pers-box.fixed { border: 2px solid var(--line); background: var(--panel2); color: var(--muted); cursor: default; }
+.pers-legend { font-size: 12px; margin-top: 6px; }
+@media (max-width: 860px) { .pers-cols { flex-direction: column; } .pers-list { flex-basis: auto; width: 100%; } .pers-picwrap { width: 100%; } }
+
+/* ---- zooming out into months and years (zoomout.js) */
+#photoScroll.zo-hide { flex: 0 0 0; height: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; }
+.zo[hidden] { display: none; }
+.zo-hint { color: var(--muted); font-size: 12px; margin: 10px 0 4px; }
+.zo-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-bottom: 8px; }
+.zo-cards:has(.big) { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.zo-card { display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--text); }
+.zo-cover { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--panel2);
+  transition: transform .15s, box-shadow .15s; }
+.zo-cover img, .zo-cover span { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--panel2); }
+.zo-card:hover .zo-cover, .zo-card:focus-visible .zo-cover { transform: scale(1.03); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.zo-name { font-size: 13px; line-height: 1.3; }
+.zo-name small { color: var(--muted); font-size: 12px; }
+.zo-year { margin: 14px 0 8px; }
+.zo-anim-out { animation: zoOut .32s cubic-bezier(.2,.8,.2,1); }
+.zo-anim-in { animation: zoIn .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes zoOut { from { transform: scale(1.35); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes zoIn { from { transform: scale(.75); opacity: 0; } to { transform: none; opacity: 1; } }
+.tile.zo-flash { animation: zoFlash 1.2s ease-out; }
+@keyframes zoFlash { 0%, 40% { box-shadow: 0 0 0 4px var(--accent); } 100% { box-shadow: 0 0 0 4px transparent; } }

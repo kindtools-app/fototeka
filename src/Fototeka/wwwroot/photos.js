@@ -108,6 +108,7 @@ $('#photoScroll').addEventListener('wheel', (e) => {
   const steps = Math.trunc(wheelZoom / 50);
   if (!steps) return;
   wheelZoom -= steps * 50;
+  if (zoFromGrid(steps, e)) return; // already the smallest: on into months (zoomout.js)
   let v = S.tile - Math.sign(steps) * Math.min(3, Math.abs(steps)) * +tileSize.step;
   // squares: only a new number of columns changes the picture, so a notch goes on to the next size that gives one
   if (S.shape === 'square') {
@@ -425,6 +426,7 @@ function renderPhotos() {
   const P = S.period;
   const list = P ? base.filter((p) => inPeriod(p, P)) : base;
   S.list = list;
+  if (typeof zoRefresh === 'function') zoRefresh(); // months / years cards, when shown (zoomout.js)
 
   // selection only keeps what is visible, so actions never touch hidden files
   const visible = new Set(list.map((p) => p.id));

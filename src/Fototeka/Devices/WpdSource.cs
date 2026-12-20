@@ -24,7 +24,7 @@ public sealed class WpdSource(string devicePath) : IMediaSource, IDisposable
         var dev = Dev;
         int found = 0;
         var top = dev.List(WpdDevice.Root, ct);
-        if (!top.Any(o => o.IsFolder)) throw new IOException(MtpSource.Locked);
+        if (!top.Any(o => o.IsFolder)) throw new DeviceLockedException();
         // top level = storages ("Internal shared storage", "SD card")
         foreach (var storage in top.Where(o => o.IsFolder))
         {

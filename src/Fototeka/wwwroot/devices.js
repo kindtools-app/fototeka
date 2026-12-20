@@ -5,6 +5,32 @@
 const DEV = { list: [], jobs: new Map(), timer: 0, fast: false };
 const DEV_ICON = { phone: '📱', drive: '💾' };
 
+// The badge next to "Urządzenia" while a backup runs: a turning ⟳ and the percentage, which counts up smoothly to each
+// new value (the server is asked every 1.5 s) instead of jumping; built once so the turning does not restart.
+const DEVB = { shown: 0, target: null, from: 0, at: 0, raf: 0 };
+function devBadge(on, pct) {
+  const b = $('#devBadge');
+  if (!on) { b.textContent = ''; b.classList.remove('copying'); DEVB.target = null; return; }
+  if (!b.querySelector('.spin')) b.innerHTML = '<span class="spin">⟳</span><span class="pct"></span>';
+  b.classList.toggle('copying', pct != null);
+  if (pct == null) { b.querySelector('.pct').textContent = ''; DEVB.target = null; return; }
+  if (DEVB.target == null) DEVB.shown = pct; // first value: no count-up from 0
+  DEVB.from = DEVB.shown; DEVB.target = pct; DEVB.at = performance.now();
+  if (!DEVB.raf) DEVB.raf = requestAnimationFrame(devBadgeStep);
+}
+function devBadgeStep(now) {
+  DEVB.raf = 0;
+  if (DEVB.target == null) return;
+  const k = Math.min(1, (now - DEVB.at) / 1500); // about one refresh interval
+  DEVB.shown = DEVB.from + (DEVB.target - DEVB.from) * k;
+  const el = $('#devBadge .pct');
+  if (el) el.textContent = ' ' + Math.floor(DEVB.shown) + '%';
+  if (k < 1) DEVB.raf = requestAnimationFrame(devBadgeStep);
+}
+
+// bytes of a backup's new files dealt with so far, the file being read included
+const devBytesDone = (j) => Math.min(j.totalBytes, j.doneBytes + (j.current ? j.currentBytes : 0));
+
 function devRunning(d) { return d.job && (d.job.phase === 'scan' || d.job.phase === 'copy' || d.job.phase === 'ask'); }
 
 // Little space would be left on the backup drive after the copy: the backup waits for the user's answer.
@@ -31,8 +57,13 @@ async function devFetch(refresh) {
 function devUpdate(list, reminder) {
   DEV.list = list;
   if (reminder) DEV.reminder = reminder;
-  const running = list.filter(devRunning);
-  $('#devBadge').textContent = running.length ? '⟳' : '';
+  // (a quick re-check of a locked phone does not count as a running backup)
+  const running = list.filter((d) => devRunning(d) && !(d.job.retry && d.job.phase === 'scan'));
+  // a turning ⟳ with the percentage while a backup copies: a big video takes minutes and must not look stuck
+  const copying = running.filter((d) => d.job.phase === 'copy' && d.job.totalBytes > 0);
+  const all = copying.reduce((a, d) => a + d.job.totalBytes, 0);
+  const got = copying.reduce((a, d) => a + devBytesDone(d.job), 0);
+  devBadge(running.length > 0, all ? Math.min(99, 100 * got / all) : null);
   $('#devBtn').title = running.length
     ? t('Trwa backup: {0}', running.map((d) => d.name).join(', '))
     : t('Telefony, karty pamięci, aparaty — automatyczny backup zdjęć');
@@ -43,7 +74,9 @@ function devUpdate(list, reminder) {
     }
     const prev = DEV.jobs.get(d.id);
     const key = d.job ? d.job.started + d.job.phase : '';
-    if (d.job && prev !== undefined && prev !== key) {
+    // a locked phone is tried again every few seconds: quiet, unless a try gets somewhere
+    const quiet = d.job && d.job.retry && (devRunning(d) || d.job.waiting);
+    if (d.job && prev !== undefined && prev !== key && !quiet) {
       if (devRunning(d) && d.job.auto && !(prev && prev.startsWith(d.job.started))) toast(t('Automatyczny backup: {0}…', d.name));
       else if (!devRunning(d) && d.job.kind === 'sort') {
         const j = d.job;
@@ -162,7 +195,9 @@ function devLive(card, d) {
   pr.hidden = false;
   const scanning = j.phase === 'scan';
   // while listing, the total still grows (and files are already copied): no percentage, a moving bar instead
-  const pct = j.total && !scanning ? Math.round(100 * j.done / j.total) : 0;
+  // by bytes when the sizes are known (a big video moves the bar while it is read), else by files
+  const pct = scanning ? 0 : j.totalBytes > 0 ? Math.min(100, Math.floor(100 * devBytesDone(j) / j.totalBytes))
+    : j.total ? Math.round(100 * j.done / j.total) : 0;
   const sig = `${j.phase}|${j.total}|${j.done}`, st = devStill.get(d.id);
   if (!st || st.sig !== sig) devStill.set(d.id, { sig, at: Date.now() });
   // a phone lists a big folder (thousands of photos) in one go: the counter stands still meanwhile
@@ -180,9 +215,23 @@ function devLive(card, d) {
     : j.phase === 'ask' ? et('Czekam na Twoją decyzję: po kopii zostanie mało miejsca na dysku {0}.', j.space ? j.space.drive : '')
     : j.phase === 'error' ? `<span class="err">${et('Błąd: {0}', j.message)}</span>`
     : j.phase === 'cancelled' ? (j.message ? esc(j.message) : et('Przerwano.')) : et('Gotowe.');
-  pr.innerHTML = `<div class="bar${scanning ? ' busy' : ''}"><div style="width:${devRunning(d) ? pct : 100}%"></div></div>${head}`
-    + (j.current && devRunning(d) ? `<br><span title="${esc(j.current)}">${esc(j.current)}</span>` : '')
+  // the bar is kept between refreshes, so its width glides to the new value (CSS transition) instead of jumping
+  if (!pr.querySelector('.bar')) pr.innerHTML = '<div class="bar"><div></div></div><div class="dev-prog-text"></div>';
+  const bar = pr.querySelector('.bar');
+  bar.classList.toggle('busy', scanning);
+  bar.classList.toggle('live', devRunning(d) && !scanning);
+  bar.firstElementChild.style.width = (devRunning(d) ? pct : 100) + '%';
+  pr.querySelector('.dev-prog-text').innerHTML = head
+    + (j.current && devRunning(d) ? `<br><span title="${esc(j.current)}">${esc(j.current)}</span>${devFileProgress(j)}` : '')
     + (j.failed ? `<div class="err">${et('Nie udało się ({0}):', j.failed)} ${j.errors.map(esc).join('<br>')}</div>` : '');
+}
+
+// " · 1,2 GB z 3,4 GB (35%)" for the file being read; only the bytes so far when the device gives no size
+function devFileProgress(j) {
+  if (j.kind === 'sort' || !j.currentBytes) return '';
+  if (j.currentSize > 0)
+    return ' · ' + et('{0} z {1} ({2}%)', fmtSize(j.currentBytes), fmtSize(j.currentSize), Math.min(100, Math.floor(100 * j.currentBytes / j.currentSize)));
+  return ' · ' + esc(fmtSize(j.currentBytes)) + '…';
 }
 
 async function devConfig(id, patch) {

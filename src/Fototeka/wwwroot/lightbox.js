@@ -390,7 +390,7 @@ document.addEventListener('keydown', (e) => {
   if (typing || S.view !== 'photos') return;
   if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) { e.preventDefault(); selectItems(S.list, true); updateSelBar(); }
   else if (e.key === 'Escape' && S.sel.size) clearSel();
-  else if (e.key === 'Escape' && S.period && S.period.list) calClear(); // the calendar's Ctrl choice (calnav.js)
+  else if (e.key === 'Escape' && S.period) calClear(); // the period chosen in the calendar or by zooming out: all photos again (calnav.js)
   else if (e.key === 'Delete' && S.sel.size) trashItems(selectedItems());
 });
 let lastWheel = 0;

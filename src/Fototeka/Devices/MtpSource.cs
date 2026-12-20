@@ -7,6 +7,9 @@ namespace Fototeka;
 /// Phone / camera over MTP, through the Windows Shell (the same view as in Explorer): enumerate with Shell.Application,
 /// read files as streams, delete with IFileOperation. Must be used on an STA thread (the backup job runs on one).
 /// </summary>
+/// <summary>The phone is connected but shows no storage: locked, or not in "file transfer" mode (yet).</summary>
+public sealed class DeviceLockedException() : IOException(MtpSource.Locked);
+
 public sealed class MtpSource(string devicePath) : IMediaSource, IDisposable
 {
     // Folders that never hold the user's photos but can be huge on phones.
@@ -65,7 +68,7 @@ public sealed class MtpSource(string devicePath) : IMediaSource, IDisposable
         int found = 0;
         // top level = storages ("Internal shared storage", "SD card", or directly folders on some cameras)
         var storages = Children(devObj, foldersOnly: true).ToList();
-        if (storages.Count == 0) throw new IOException(Locked);
+        if (storages.Count == 0) throw new DeviceLockedException();
         foreach (var (storage, storageName) in storages)
         {
             ct.ThrowIfCancellationRequested();

@@ -44,6 +44,7 @@ $('#tabs').addEventListener('click', (e) => {
 });
 
 function setView(v) {
+  if (persTabHidden(v)) v = 'photos'; // its tab is hidden in Personalizacja (personalize.js)
   // back in Duplikaty after deleting there: the usual order again (computeDups keep)
   if (v === 'dups' && S.view !== 'dups' && S.dupKept) computeDups();
   S.view = v;

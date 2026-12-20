@@ -148,8 +148,27 @@ public sealed class BackupProgress
     public TimeSpan ReadTime { get; set; }
     public long ReadBytes { get; set; }
     public string? Current { get; set; }
+    /// <summary>Size of <see cref="Current"/> as the device reports it (-1: unknown).</summary>
+    public long CurrentSize { get; set; } = -1;
+    /// <summary>The temp file the current file is being read into: its length is how far the read has got.</summary>
+    public volatile string? CurrentTemp;
+    /// <summary>Bytes of the files to copy (new ones, known before copying) and of those already dealt with.</summary>
+    public long TotalBytes { get; set; }
+    public long DoneBytes { get; set; }
+
+    /// <summary>How much of the current file is read so far (the temp file grows while a big video is copied).</summary>
+    public long CurrentBytes()
+    {
+        try { return CurrentTemp is { } t && new FileInfo(t) is { Exists: true } fi ? fi.Length : 0; }
+        catch { return 0; }
+    }
+
     public string? Message { get; set; }
     public bool Auto { get; set; }
+    /// <summary>Another try of an automatic backup that found the phone locked (no toasts for these).</summary>
+    public bool Retry { get; set; }
+    /// <summary>Ended because the phone is locked; tried again until it is unlocked or unplugged.</summary>
+    public bool Waiting { get; set; }
     /// <summary>First errors (for the UI); <see cref="Failed"/> counts all of them.</summary>
     public List<string> Errors { get; } = [];
     public int Failed { get; private set; }
@@ -326,6 +345,7 @@ public static partial class Backup
         bool Known(SourceFile f) { var k = Key(f); return index.ContainsKey(k) || inStorage != null && inStorage.ContainsKey(KeyInStorage(k)); }
         var space = new SpaceCheck(DriveName(cfg.Dest), files.Where(f => !Known(f)).Sum(f => Math.Max(0, f.Size)), FreeSpace(cfg.Dest));
         prog.Space = space;
+        prog.TotalBytes = space.Needed; // progress by bytes: one big video moves the bar too
         switch (Judge(space.Needed, space.Free))
         {
             case SpaceVerdict.TooLittle:
@@ -353,6 +373,8 @@ public static partial class Backup
             {
                 if (ct.IsCancellationRequested) { prog.Phase = BackupPhase.Cancelled; break; }
                 prog.Current = f.Rel;
+                prog.CurrentSize = f.Size > 0 ? f.Size : -1;
+                bool counted = !Known(f); // in TotalBytes (decided before BackupOne adds it to the index)
                 try
                 {
                     BackupOne(src, cfg, f, Tmp, index, inStorage, mayDelete, prog, ct);
@@ -370,7 +392,12 @@ public static partial class Backup
                     if (++failedInRow >= MaxFailuresInRow)
                         throw new IOException(T("Przerwano po {0} błędach z rzędu — czy urządzenie jest nadal podłączone i odblokowane? Ostatni błąd: {1}", MaxFailuresInRow, ex.Message));
                 }
-                finally { prog.Done++; }
+                finally
+                {
+                    prog.Done++;
+                    if (counted) prog.DoneBytes += Math.Max(0, f.Size);
+                    prog.CurrentTemp = null;
+                }
             }
         }
         finally
@@ -490,6 +517,7 @@ public static partial class Backup
     static void Read(IMediaSource src, SourceFile f, string dest, BackupProgress prog, CancellationToken ct)
     {
         long t0 = Stopwatch.GetTimestamp();
+        prog.CurrentTemp = dest;
         try { src.CopyTo(f, dest, ct); }
         finally
         {

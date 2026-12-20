@@ -2,6 +2,45 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.5.0",
+   "pl": [
+    "Kopia z telefonu, karty lub aparatu pokazuje postęp na bieżąco: pasek liczy bajty, przy kopiowanym pliku widać, ile już przeszło (np. 1,2 GB z 3,4 GB), a ⟳ przy „Urządzenia” obraca się i podaje procent. Duży film nie wygląda już na zawieszenie.",
+    "Telefon podłączony zablokowany (albo jeszcze bez „Przesyłania plików”) nie kończy automatycznego backupu błędem: Fototeka czeka i zaczyna kopię sama, gdy tylko go odblokujesz.",
+    "Nowy przycisk Personalizacja (suwaki obok ⚙): ukryj to, czego nie używasz, np. pokaz slajdów, wyszukiwarkę, AI, filtry, ulubione, albumy, kolejność, grupowanie, kalendarz, zakładki albo Urządzenia. Wybierasz na liście albo klikając na obrazku okna; zestaw „Prosty” zrobi to jednym kliknięciem. Nic nie jest kasowane.",
+    "Oddalanie aż do kalendarza: przy najmniejszych kafelkach Ctrl + kółko w dół zamienia zdjęcia w kafelki miesięcy, a dalej lat. Ctrl + kółko w górę albo kliknięcie wraca do zdjęć z tego miesiąca."
+   ],
+   "en": [
+    "Backups from a phone, card or camera show live progress: the bar counts bytes, the file being copied shows how far it is (e.g. 1.2 GB of 3.4 GB), and the ⟳ next to “Devices” turns and shows a percentage. A big video no longer looks stuck.",
+    "A phone plugged in while locked (or before “File transfer” is chosen) no longer ends the automatic backup with an error: Fototeka waits and starts the copy by itself as soon as you unlock it.",
+    "New Personalize button (sliders next to ⚙): hide what you don’t use, e.g. the slideshow, search, AI, filters, favourites, albums, order, grouping, calendar, tabs or Devices. Choose from a list or by clicking a picture of the window; the “Simple” set does it in one click. Nothing is deleted.",
+    "Zoom out to the calendar: at the smallest tiles, Ctrl + wheel down turns the photos into month tiles, then year tiles. Ctrl + wheel up or a click goes back to that month’s photos."
+   ],
+   "de": [
+    "Backups vom Telefon, von der Karte oder Kamera zeigen den Fortschritt live: Der Balken zählt Bytes, bei der kopierten Datei sieht man, wie weit sie ist (z. B. 1,2 GB von 3,4 GB), und das ⟳ neben „Geräte“ dreht sich und zeigt Prozent. Ein großes Video wirkt nicht mehr hängengeblieben.",
+    "Ein gesperrt angeschlossenes Telefon (oder noch ohne „Dateiübertragung“) beendet das automatische Backup nicht mehr mit einem Fehler: Fototeka wartet und startet die Kopie von selbst, sobald du es entsperrst.",
+    "Neue Schaltfläche Personalisieren (Regler neben ⚙): Blende aus, was du nicht nutzt, z. B. Diashow, Suche, KI, Filter, Favoriten, Alben, Reihenfolge, Gruppierung, Kalender, Tabs oder Geräte. Wähle in einer Liste oder durch Klicken auf ein Bild des Fensters; der Satz „Einfach“ erledigt es mit einem Klick. Nichts wird gelöscht.",
+    "Herauszoomen bis zum Kalender: Bei den kleinsten Kacheln macht Strg + Mausrad nach unten aus den Fotos Monatskacheln, dann Jahreskacheln. Strg + Mausrad nach oben oder ein Klick führt zurück zu den Fotos dieses Monats."
+   ],
+   "fr": [
+    "Les sauvegardes depuis un téléphone, une carte ou un appareil photo affichent la progression en direct : la barre compte les octets, le fichier en cours indique où il en est (p. ex. 1,2 Go sur 3,4 Go) et le ⟳ à côté de « Appareils » tourne et affiche un pourcentage. Une grosse vidéo ne semble plus bloquée.",
+    "Un téléphone branché verrouillé (ou avant d'avoir choisi « Transfert de fichiers ») ne fait plus échouer la sauvegarde automatique : Fototeka attend et lance la copie dès que vous le déverrouillez.",
+    "Nouveau bouton Personnaliser (curseurs à côté de ⚙) : masquez ce que vous n’utilisez pas, p. ex. diaporama, recherche, IA, filtres, favoris, albums, ordre, regroupement, calendrier, onglets ou Appareils, dans une liste ou en cliquant sur une image de la fenêtre. Rien n’est supprimé.",
+    "Dézoom jusqu’au calendrier : aux plus petites vignettes, Ctrl + molette vers le bas regroupe les photos par mois, puis par année. Ctrl + molette vers le haut ou un clic revient aux photos de ce mois."
+   ],
+   "es": [
+    "Las copias desde un teléfono, una tarjeta o una cámara muestran el progreso en directo: la barra cuenta bytes, el archivo que se copia indica cuánto lleva (p. ej. 1,2 GB de 3,4 GB) y el ⟳ junto a «Dispositivos» gira y muestra un porcentaje. Un vídeo grande ya no parece atascado.",
+    "Un teléfono conectado bloqueado (o antes de elegir «Transferencia de archivos») ya no termina la copia automática con un error: Fototeka espera y empieza a copiar en cuanto lo desbloqueas.",
+    "Nuevo botón Personalizar (controles junto a ⚙): oculta lo que no usas, p. ej. la presentación, la búsqueda, la IA, los filtros, los favoritos, los álbumes, el orden, la agrupación, el calendario, pestañas o Dispositivos. Elige en una lista o haciendo clic en una imagen de la ventana; el conjunto «Sencillo» lo hace con un clic. No se borra nada.",
+    "Alejar hasta el calendario: con las miniaturas más pequeñas, Ctrl + rueda hacia abajo agrupa las fotos en meses y luego en años. Ctrl + rueda hacia arriba o un clic vuelve a las fotos de ese mes."
+   ],
+   "it": [
+    "I backup da telefono, scheda o fotocamera mostrano l'avanzamento dal vivo: la barra conta i byte, il file in copia indica a che punto è (ad es. 1,2 GB di 3,4 GB) e il ⟳ accanto a «Dispositivi» gira e mostra la percentuale. Un video grande non sembra più bloccato.",
+    "Un telefono collegato bloccato (o prima di scegliere «Trasferimento file») non fa più fallire il backup automatico: Fototeka attende e avvia la copia da sola appena lo sblocchi.",
+    "Nuovo pulsante Personalizza (cursori accanto a ⚙): nascondi ciò che non usi, ad es. presentazione, ricerca, IA, filtri, preferiti, album, ordine, raggruppamento, calendario, schede o Dispositivi. Scegli da un elenco o cliccando un’immagine della finestra; il set «Semplice» lo fa con un clic. Non viene eliminato nulla.",
+    "Zoom indietro fino al calendario: con le miniature più piccole, Ctrl + rotellina giù raggruppa le foto per mese, poi per anno. Ctrl + rotellina su o un clic torna alle foto di quel mese."
+   ]
+  },
+  {
    "version": "1.4.1",
    "en": [
     "New: “Report a problem” at the bottom of Settings opens a ready report on GitHub with the app and system version.",

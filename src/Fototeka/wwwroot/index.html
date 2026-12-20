@@ -22,6 +22,7 @@
     <button data-view="map">Mapa ciepła</button>
     <button data-view="cal">Kalendarz</button>
   </nav>
+  <button type="button" id="persBtn" class="setbtn persbtn" title="Personalizacja: wybierz, co ma być widoczne"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></g><circle cx="9" cy="6" r="2.7" fill="#2f6fed"/><circle cx="16" cy="12" r="2.7" fill="#e0479e"/><circle cx="7" cy="18" r="2.7" fill="#1aa37a"/></svg></button>
   <button type="button" id="setBtn" class="setbtn" title="Ustawienia: foldery, wygląd, język">⚙</button>
   <!-- window buttons: shown only inside the app window (title bar is part of this header) -->
   <div class="winbtns" id="winBtns" hidden>
@@ -108,6 +109,7 @@
         <div id="photoGrid"></div>
         <div class="empty" id="photoEmpty" hidden></div>
       </div>
+      <div class="scroll zo" id="zoGrid" hidden></div>
       <div class="selbar" id="selBar" hidden>
         <b id="selInfo"></b>
         <button id="selClear" title="Odznacz (Esc)">✕ Odznacz</button>
@@ -397,6 +399,7 @@
 <script src="devices.js"></script>
 <script src="grid.js"></script>
 <script src="photos.js"></script>
+<script src="zoomout.js"></script>
 <script src="calnav.js"></script>
 <script src="ctxmenu.js"></script>
 <script src="albums.js"></script>
@@ -407,6 +410,7 @@
 <script src="lightbox.js"></script>
 <script src="slideshow.js"></script>
 <script src="settings.js"></script>
+<script src="personalize.js"></script>
 <script src="frame.js"></script>
 <script src="main.js"></script>
 </body>

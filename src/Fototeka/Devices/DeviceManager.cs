@@ -17,6 +17,13 @@ public sealed class DeviceManager : IDisposable
     List<BackupConfig> _configs = [];
     Dictionary<string, DeviceInfo> _connected = new();
     readonly Dictionary<string, (BackupProgress Prog, CancellationTokenSource Cts)> _jobs = new();
+    /// <summary>
+    /// Phones plugged in locked (or before "file transfer" was chosen): their automatic backup found no storage. It is
+    /// tried again on every check while the phone stays connected, so it starts by itself once the phone is unlocked.
+    /// </summary>
+    readonly HashSet<string> _waitUnlock = new();
+    public static TimeSpan RetryLockedEvery { get; set; } = TimeSpan.FromSeconds(8);
+    DateTime _lastLockedTry;
     Timer? _timer;
     int _polling;
     bool _firstPoll = true;
@@ -51,12 +58,19 @@ public sealed class DeviceManager : IDisposable
         {
             List<DeviceInfo> now;
             try { now = _provider.List(); } catch { return; }
-            List<string> appeared;
+            List<string> appeared, retry = [];
             lock (_lock)
             {
                 var map = now.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First());
                 appeared = map.Keys.Where(id => !_connected.ContainsKey(id)).ToList();
                 _connected = map;
+                _waitUnlock.RemoveWhere(id => !map.ContainsKey(id)); // unplugged: stop waiting
+                // still locked phones: try again now and then (each try lists the phone's top folders only)
+                if (_waitUnlock.Count > 0 && DateTime.UtcNow - _lastLockedTry >= RetryLockedEvery)
+                {
+                    _lastLockedTry = DateTime.UtcNow;
+                    retry = _waitUnlock.Where(id => !appeared.Contains(id) && !IsActive(id)).ToList();
+                }
                 _firstPoll = false;
                 // keep the name / drive letter of remembered devices up to date
                 foreach (var c in _configs)
@@ -68,6 +82,7 @@ public sealed class DeviceManager : IDisposable
                 lock (_lock) cfg = _configs.FirstOrDefault(c => c.Id == id);
                 if (cfg is { Auto: true }) StartJob(id, auto: true);
             }
+            foreach (var id in retry) StartJob(id, auto: true, retry: true);
         }
         finally { Volatile.Write(ref _polling, 0); }
     }
@@ -141,9 +156,15 @@ public sealed class DeviceManager : IDisposable
                             failed = job.Prog.Failed,
                             bytes = job.Prog.Bytes,
                             current = job.Prog.Current,
+                            currentSize = job.Prog.CurrentSize,
+                            currentBytes = job.Prog.Current == null ? 0 : job.Prog.CurrentBytes(),
+                            totalBytes = job.Prog.TotalBytes,
+                            doneBytes = job.Prog.DoneBytes,
                             message = job.Prog.Message,
                             errors = job.Prog.ErrorsSnapshot(10),
                             auto = job.Prog.Auto,
+                            retry = job.Prog.Retry,
+                            waiting = job.Prog.Waiting,
                             started = job.Prog.Started,
                             space = job.Prog.Space is { } s ? new { drive = s.Drive, needed = s.Needed, free = s.Free } : null,
                         },
@@ -364,7 +385,7 @@ public sealed class DeviceManager : IDisposable
     }
 
     /// <summary>Starts a backup of a connected device on a background (STA, for the Windows Shell) thread.</summary>
-    public string? StartJob(string id, bool auto = false)
+    public string? StartJob(string id, bool auto = false, bool retry = false)
     {
         DeviceInfo? dev;
         BackupConfig cfg;
@@ -382,7 +403,7 @@ public sealed class DeviceManager : IDisposable
                 SaveConfigs();
             }
             cfg = c.Snapshot();
-            prog = new BackupProgress { Auto = auto };
+            prog = new BackupProgress { Auto = auto, Retry = retry };
             cts = new CancellationTokenSource();
             _jobs[id] = (prog, cts);
         }
@@ -448,11 +469,23 @@ public sealed class DeviceManager : IDisposable
             finally { (src as IDisposable)?.Dispose(); }
         }
         catch (OperationCanceledException) { prog.Phase = BackupPhase.Cancelled; }
+        catch (DeviceLockedException) when (prog.Auto)
+        {
+            // plugged in locked: not an error yet — wait for the unlock (Poll tries again) and say so on the card
+            bool first;
+            lock (_lock) first = _waitUnlock.Add(dev.Id);
+            prog.Message = T("Odblokuj telefon i wybierz „Przesyłanie plików” — kopia ruszy sama.");
+            prog.Waiting = true;
+            prog.Phase = BackupPhase.Cancelled;
+            if (first) FileOps.Log($"kopia z {dev.Name} (auto): telefon zablokowany, czekam na odblokowanie");
+            return; // nothing is recorded as the device's last run
+        }
         catch (Exception ex)
         {
             prog.Message = ex.Message;
             prog.Phase = BackupPhase.Error;
         }
+        lock (_lock) _waitUnlock.Remove(dev.Id);
 
         string result = prog.Phase switch
         {

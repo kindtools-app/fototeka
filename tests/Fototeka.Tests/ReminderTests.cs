@@ -54,7 +54,7 @@ public class ReminderTests
 
     sealed class LockedSource : IMediaSource
     {
-        public IEnumerable<SourceFile> Enumerate(string scope, CancellationToken ct) => throw new IOException(MtpSource.Locked);
+        public IEnumerable<SourceFile> Enumerate(string scope, CancellationToken ct) => throw new DeviceLockedException();
         public void CopyTo(SourceFile file, string destPath, CancellationToken ct) => throw new InvalidOperationException();
         public void Delete(SourceFile file) => throw new InvalidOperationException();
     }
@@ -96,6 +96,44 @@ public class ReminderTests
         Assert.Equal("Skopiowano 1, pominięto 0", c.LastResult);
         Assert.Equal(c.LastRun, c.LastOk);
         Assert.Empty(Reminder.DueDevices([c], new ReminderSettings { Days = 1 }, DateTime.Now));
+    }
+
+    [Fact]
+    public void An_automatic_backup_of_a_phone_plugged_in_locked_starts_by_itself_once_it_is_unlocked()
+    {
+        using var data = new TempDir();
+        using var card = new TempDir();
+        using var dest = new TempDir();
+        TestFiles.Jpeg(Path.Combine(card.Sub("DCIM"), "IMG_1.jpg"), shade: 60);
+        var dev = new DeviceInfo("mtp:test", "Galaxy", DeviceInfo.Phone, card.Path);
+        File.WriteAllText(Path.Combine(data.Path, "devices.json"), JsonSerializer.Serialize(new[]
+        {
+            new { Id = dev.Id, Name = dev.Name, Kind = dev.Kind, Auto = true, Mode = "copy", Dest = dest.Path, Scope = "dcim", Layout = "flat", AddToLibrary = false },
+        }));
+        var phone = new Phone(dev) { Locked = true };
+        var every = DeviceManager.RetryLockedEvery;
+        DeviceManager.RetryLockedEvery = TimeSpan.Zero;
+        try
+        {
+            using var mgr = new DeviceManager(data.Path, phone, null);
+            mgr.Poll(); // plugged in: automatic backup, phone locked
+            var first = mgr.Wait(dev.Id, TimeSpan.FromSeconds(30))!;
+            Assert.True(first.Waiting);
+            Assert.Equal("cancelled", first.Phase);
+            Assert.Null(Reminder.LoadConfigs(data.Path).Single().LastRun); // waiting is not a failed backup
+
+            mgr.Poll(); // still locked: tried again, still waiting
+            Assert.True(mgr.Wait(dev.Id, TimeSpan.FromSeconds(30))!.Waiting);
+
+            phone.Locked = false;
+            mgr.Poll(); // unlocked: the backup runs without a click
+            var done = mgr.Wait(dev.Id, TimeSpan.FromSeconds(30))!;
+            Assert.Equal(("done", 1, true), (done.Phase, done.Copied, done.Retry));
+
+            mgr.Poll(); // nothing more to wait for: no new backup
+            Assert.Same(done, mgr.Wait(dev.Id, TimeSpan.FromSeconds(30)));
+        }
+        finally { DeviceManager.RetryLockedEvery = every; }
     }
 
     [Fact]
