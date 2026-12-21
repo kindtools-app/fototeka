@@ -15,6 +15,10 @@ public static class Work
     /// HEVC videos cannot hold up the photo thumbnails.</summary>
     public static readonly SemaphoreSlim VideoGate = new(4);
 
+    /// <summary>Big-tile thumbnails (1080 px): several are on screen at once. Not more than 4: a 50 Mpx photo takes
+    /// hundreds of MB while it is decoded.</summary>
+    public static readonly SemaphoreSlim BigTileGate = new(Math.Min(4, Slots));
+
     /// <summary>Full-size previews the user is waiting for: separate, so they don't queue behind thumbnails.</summary>
     public static readonly SemaphoreSlim ViewGate = new(2);
 

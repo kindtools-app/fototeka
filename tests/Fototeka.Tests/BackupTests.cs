@@ -333,4 +333,33 @@ public class BackupTests
         mgr2.Poll();
         Assert.Equal(dest.Path, mgr2.DestOf(dev.Id));
     }
+
+    [Fact]
+    public void First_backup_into_a_folder_that_already_holds_the_copies_adds_it_to_library()
+    {
+        var (card, a, b) = Card();
+        using var c = card;
+        using var dest = new TempDir();
+        using var data = new TempDir();
+        File.Copy(a, Path.Combine(dest.Path, Path.GetFileName(a)));
+        File.Copy(b, Path.Combine(dest.Path, Path.GetFileName(b)));
+        var provider = new FakeProvider();
+        var dev = new DeviceInfo("drive:TEST", "Karta", "drive", card.Path, "X:");
+        var library = new Library(data.Path);
+        using var mgr = new DeviceManager(data.Path, provider, library);
+
+        provider.Devices.Add(dev);
+        mgr.Poll();
+        Assert.Null(mgr.Configure(new DeviceManager.ConfigRequest(dev.Id, true, "copy", dest.Path, "dcim", "flat", true)));
+        provider.Devices.Clear(); mgr.Poll();
+        provider.Devices.Add(dev); mgr.Poll();            // auto backup: nothing new, both files already there
+        var prog = mgr.Wait(dev.Id, TimeSpan.FromSeconds(30));
+        Assert.NotNull(prog);
+        Assert.Equal("done", prog!.Phase);
+        Assert.Equal(0, prog.Copied);
+        Assert.Equal(2, prog.Skipped);
+        for (int i = 0; i < 250 && !library.Roots.Contains(dest.Path); i++) Thread.Sleep(20);
+        Assert.Contains(dest.Path, library.Roots);
+        for (int i = 0; i < 1500 && library.Scanning; i++) Thread.Sleep(20);
+    }
 }

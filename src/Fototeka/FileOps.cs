@@ -110,6 +110,43 @@ public static class FileOps
         }
     }
 
+    /// <summary>
+    /// <see cref="CopyComplete(string, string)"/> that reports the bytes copied so far (a big video moves the progress bar)
+    /// and can be cancelled inside a file. Like File.Copy, the copy keeps the original's modification date (photos
+    /// without EXIF are sorted by it) and its read-only / hidden marks.
+    /// </summary>
+    public static void CopyComplete(string source, string dest, Action<long> progress, CancellationToken ct)
+    {
+        var tmp = dest + "." + Guid.NewGuid().ToString("N")[..8] + ".fototeka.tmp";
+        try
+        {
+            using (var from = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan))
+            using (var to = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1))
+            {
+                var buffer = new byte[1 << 20];
+                long done = 0;
+                int n;
+                while ((n = from.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    to.Write(buffer, 0, n);
+                    done += n;
+                    progress(done);
+                }
+            }
+            var info = new FileInfo(source);
+            File.SetLastWriteTimeUtc(tmp, info.LastWriteTimeUtc);
+            var marks = info.Attributes & (FileAttributes.ReadOnly | FileAttributes.Hidden);
+            if (marks != 0) File.SetAttributes(tmp, File.GetAttributes(tmp) | marks);
+            File.Move(tmp, dest);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) { File.SetAttributes(tmp, FileAttributes.Normal); File.Delete(tmp); } } catch { }
+            throw;
+        }
+    }
+
     /// <summary>Moves the file to &lt;root&gt;\duplicates\&lt;same relative folder&gt;\name, adding " (2)" etc. on name clashes.</summary>
     public static string MoveToDuplicates(string path, string root)
     {

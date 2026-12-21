@@ -193,6 +193,8 @@ if (new URLSearchParams(location.search).has('k')) {
 }
 const thumbUrl = (p) => `${IMG}/api/thumb/${p.id}?v=${S.loadGen}-${p.mt}&${KEYQ}`;
 const viewUrl = (p) => `${IMG}/api/view/${p.id}?v=${S.loadGen}-${p.mt}&${KEYQ}`;
+const fullUrl = (p) => `${IMG}/api/full/${p.id}?v=${S.loadGen}-${p.mt}&${KEYQ}`; // HEIC / TIFF in full size, for zooming in
+const bigTileUrl = (p) => `${IMG}/api/bigthumb/${p.id}?v=${S.loadGen}-${p.mt}&${KEYQ}`; // 1080 px, for big tiles (Api.cs)
 const fullPath = (p) => p.d.replace(/\\$/, '') + '\\' + p.n;
 // lower-case without Polish diacritics, for search
 const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
@@ -359,10 +361,48 @@ function dialogNext() {
   }
   document.addEventListener('keydown', onKey, true);
   modal.hidden = false;
-  (acts.querySelector('.primary') || acts.firstChild).focus(); // destructive buttons never get default focus
+  (acts.querySelector('.primary') || acts.firstChild).focus({ preventScroll: true }); // destructive buttons never get default focus; a long text starts at its top
   if (init) init($('#modalBody'));
 }
 const modalOpen = () => !$('#modal').hidden;
+
+// Progress window of a background copy (an album, moving / copying a selection): bar, file count, MB, current file and
+// "Przerwij". Esc only hides the window: the job goes on and its result is shown at the end. job: the id from the
+// request that started it (Jobs.cs). Returns the job's last state, or null when it could not be read.
+async function jobProgress(title, job) {
+  const url = `/api/job/${job}`;
+  const shown = dialog({
+    title,
+    body: `<div class="alp"><div class="alp-bar"><div id="alpFill"></div></div>
+      <p id="alpText">${esc(t('Przygotowanie…'))}</p><p class="muted" id="alpCur"></p></div>`,
+    buttons: [{ label: t('Przerwij'), value: 'cancel' }],
+  });
+  let cancelled = false;
+  shown.then((v) => {
+    if (v !== 'cancel') return;
+    cancelled = true;
+    fire(url + '/cancel');
+    toast(t('Przerywanie po bieżącym pliku…'));
+  });
+  for (;;) {
+    let st;
+    try { st = await api(url); } catch (err) { shown.close(false); showError(err); return null; }
+    if (!cancelled && $('#alpFill')) {
+      // a job that counts the bytes inside the file being copied goes by bytes (a big video moves the bar), else by files
+      const bytes = st.bytes + (st.currentBytes || 0);
+      const pct = st.currentBytes != null && st.totalBytes ? 100 * Math.min(1, bytes / st.totalBytes)
+        : st.total ? 100 * st.processed / st.total : 0;
+      $('#alpFill').style.width = pct.toFixed(1) + '%';
+      $('#alpText').textContent = t('{0} z {1}', nf.format(st.processed), plikow(st.total)) + ' · ' + t('{0} z {1}', fmtSize(bytes), fmtSize(st.totalBytes));
+      $('#alpCur').textContent = st.current || '';
+    }
+    if (st.finished) {
+      shown.close('done'); // no-op when the window was closed already
+      return st;
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
 
 function failedList(failed) {
   return failed && failed.length

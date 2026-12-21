@@ -244,7 +244,7 @@ public static class Program
     {
         var path = ctx.Request.Path;
         if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)) return false;
-        if (!(path.StartsWithSegments("/api/thumb") || path.StartsWithSegments("/api/fthumb") || path.StartsWithSegments("/api/view")
+        if (!(path.StartsWithSegments("/api/thumb") || path.StartsWithSegments("/api/bigthumb") || path.StartsWithSegments("/api/fthumb") || path.StartsWithSegments("/api/view") || path.StartsWithSegments("/api/full")
               || path.StartsWithSegments("/api/motion") || path.StartsWithSegments("/api/tile"))) return false;
         if (!Uri.TryCreate(ctx.Request.Headers.Referer.ToString(), UriKind.Absolute, out var r)) return false;
         return r.Scheme == "http" && (r.Host is "127.0.0.1" or "localhost") && r.Port == ctx.Connection.LocalPort;

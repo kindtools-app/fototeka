@@ -263,6 +263,15 @@ public sealed partial class Library
         var keys = new Dictionary<string, string>(StringComparer.Ordinal); // old CacheKey → new
         lock (_lock)
         {
+            // the items follow at once (thumbnails, Kosz, "Pokaż w folderze" use the path): the rescan comes only at the end
+            var to = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (f, t) in moves) to[f] = t;
+            var arr = _photos;
+            for (int i = 0; i < arr.Length; i++)
+                if (arr[i] is { } ph && to.TryGetValue(ph.Path, out var np))
+                    arr[i] = ph with { Path = np, Name = System.IO.Path.GetFileName(np), Dir = System.IO.Path.GetDirectoryName(np) ?? ph.Dir };
+            Gen = DateTime.UtcNow.Ticks; // the page loads the list again
+
             var c = new Dictionary<string, Meta>(_cache, StringComparer.OrdinalIgnoreCase); // copy: a running scan reads the old one
             foreach (var (f, t) in moves)
             {
@@ -569,7 +578,7 @@ public sealed partial class Library
                     // ".ts" is also TypeScript source: accept only real MPEG-TS (sync byte 0x47 every 188 bytes).
                     if (fi.Extension.Equals(".ts", StringComparison.OrdinalIgnoreCase) && !IsMpegTs(f)) { Interlocked.Increment(ref _done); return; }
                     long mtime = fi.LastWriteTimeUtc.Ticks;
-                    if (!cache.TryGetValue(f, out var m) || m.Size != fi.Length || m.MTime != mtime || video && m.Rot == null) // Rot: older cache
+                    if (!cache.TryGetValue(f, out var m) || m.Size != fi.Length || m.MTime != mtime || video && m.Rot == null || m.W == 0 && IsTiff(f)) // Rot, a TIFF's size: older cache
                         m = video ? ReadVideoMeta(f, fi.Length, mtime) : ReadMeta(f, fi.Length, mtime);
                     fresh[f] = m;
                     result[i] = new Photo(0, f, fi.Name, fi.DirectoryName ?? "", video, m);

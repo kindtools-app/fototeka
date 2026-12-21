@@ -208,12 +208,15 @@ public sealed class DeviceManager : IDisposable
         BackupConfig cfg;
         BackupProgress prog;
         CancellationTokenSource cts;
+        // it moves files the library shows: never at the same time as Kosz, duplicates or moving a selection
+        var gate = FileJobs.TryEnter();
+        if (gate == null) return FileJobs.BusyText;
         lock (_lock)
         {
             var c = _configs.FirstOrDefault(x => x.Id == id);
-            if (c == null) return T("Nieznane urządzenie.");
-            if (IsActive(id)) return T("Poczekaj na koniec (albo przerwij) trwającego kopiowania.");
-            if (!Directory.Exists(c.Dest)) return T("Folder kopii jeszcze nie istnieje.");
+            if (c == null) { gate.Dispose(); return T("Nieznane urządzenie."); }
+            if (IsActive(id)) { gate.Dispose(); return T("Poczekaj na koniec (albo przerwij) trwającego kopiowania."); }
+            if (!Directory.Exists(c.Dest)) { gate.Dispose(); return T("Folder kopii jeszcze nie istnieje."); }
             c.Layout = BackupLayout.Month;
             SaveConfigs();
             cfg = c.Snapshot();
@@ -222,7 +225,7 @@ public sealed class DeviceManager : IDisposable
             _jobs[id] = (prog, cts);
             _flat.Remove(c.Dest);
         }
-        var t = new Thread(() => RunReorganize(id, cfg, prog, cts.Token)) { IsBackground = true, Name = "Porządkowanie " + cfg.Name };
+        var t = new Thread(() => { using (gate) RunReorganize(id, cfg, prog, cts.Token); }) { IsBackground = true, Name = "Porządkowanie " + cfg.Name };
         t.Start();
         Track(t);
         return null;
@@ -507,8 +510,9 @@ public sealed class DeviceManager : IDisposable
             }
         }
 
-        // Show the backed-up photos in the library.
-        if (_library != null && cfg.AddToLibrary && prog.Copied > 0 && Directory.Exists(cfg.Dest))
+        // Show the backed-up photos in the library. Also when nothing was new (all already in the folder, e.g. the
+        // first backup into a folder that already held the copies): the folder holds this device's photos all the same.
+        if (_library != null && cfg.AddToLibrary && (prog.Copied > 0 || prog.Skipped > 0) && Directory.Exists(cfg.Dest))
             _library.AddRoot(cfg.Dest);
     }
 

@@ -22,7 +22,6 @@ public static class Api
     static string? _undoToken;
     static List<(string From, string To)> _undoMoves = [];
     public sealed record IdsRequest(List<int>? Ids, bool? On);
-    public sealed record TransferRequest(List<int>? Ids, string? Dest, bool? Move);
     public sealed record FolderRequest(string? Path);
 
     static IResult Ok() => Results.Json(new { ok = true });
@@ -35,6 +34,8 @@ public static class Api
         MapFiles(app, library, window);
         Tiles.Map(app, library.TileDir);
         Albums.Map(app, library);
+        Transfer.Map(app, library);
+        Jobs.Map(app);
         SmartAlbums.Map(app, library.DataDir);
     }
 
@@ -197,6 +198,10 @@ public static class Api
     }
 
     // ------------------------------------------------------------ thumbnails, viewing, playing, rotating
+    /// <summary>Shorter side of the big-tile thumbnail (/api/bigthumb); the usual ones have 320.</summary>
+    internal const int BigTile = 1080;
+    internal const string BigTileSuffix = "_t1080";
+
     static void MapMedia(IEndpointRouteBuilder app, Library library)
     {
         // Generated JPEG (thumbnail, or a preview with a suffix) from the disk cache (thumbs\ab\<key><suffix>.jpg), made on
@@ -237,6 +242,15 @@ public static class Api
             return await CachedThumb(p, ctx);
         });
 
+        // Big tiles (one or two photos on the screen): a 1080 px thumbnail (shorter side), made once and kept like the
+        // thumbnails. The original would do too, but a dozen 12-50 MP photos decoded at once take gigabytes of memory.
+        app.MapGet("/api/bigthumb/{id:int}", async (int id, HttpContext ctx) =>
+        {
+            var p = library.Get(id);
+            if (p == null || p.Video || !File.Exists(p.Path)) return Results.NotFound();
+            return await Cached(p, BigTileSuffix, () => Work.Low<byte[]?>(() => BigTileFromPreview(library, p) ?? Imaging.Thumbnail(p.Path, BigTile, p.M.Or)), ctx);
+        });
+
         app.MapGet("/api/view/{id:int}", async (int id, HttpContext ctx) =>
         {
             var p = library.Get(id);
@@ -249,6 +263,23 @@ public static class Api
             return await Cached(p, "_2560", () => Task.Run<byte[]?>(() => Imaging.Preview(p.Path, 2560, p.M.Or)), ctx);
         });
 
+        // HEIC, TIFF… in full size, when the preview is zoomed in beyond its 2560 px. Not kept on disk (several MB each).
+        app.MapGet("/api/full/{id:int}", async (int id, HttpContext ctx) =>
+        {
+            var p = library.Get(id);
+            if (p == null || p.Video || !File.Exists(p.Path)) return Results.NotFound();
+            try { await Work.ViewGate.WaitAsync(ctx.RequestAborted); }
+            catch (OperationCanceledException) { return Results.StatusCode(499); }
+            try
+            {
+                var jpeg = await Task.Run(() => Imaging.Preview(p.Path, int.MaxValue, p.M.Or));
+                ctx.Response.Headers.CacheControl = Immutable;
+                return Results.Bytes(jpeg, "image/jpeg");
+            }
+            catch (Exception ex) { FileOps.LogQuiet($"pełny rozmiar {Ext(p)}", ex); return Results.NotFound(); }
+            finally { Work.ViewGate.Release(); }
+        });
+
         // Motion photo: the MP4 embedded in a JPEG.
         app.MapGet("/api/motion/{id:int}", async (int id, HttpContext ctx) =>
         {
@@ -256,7 +287,7 @@ public static class Api
             if (p == null || !p.M.Mp) return Results.NotFound();
             string? file;
             try { file = await Task.Run(() => Motion.Extract(p.Path, library.MotionDir, Library.CacheKey(p))); }
-            catch { return Results.NotFound(); }
+            catch (Exception ex) { FileOps.LogQuiet("film z motion photo", ex); return Results.NotFound(); }
             if (file == null) return Results.NotFound();
             ctx.Response.Headers.CacheControl = Immutable;
             return Results.File(file, "video/mp4", enableRangeProcessing: true);
@@ -273,6 +304,13 @@ public static class Api
           {
             var p = library.Get(id);
             if (p == null || p.Video) return Results.NotFound();
+            // changed since the scan (e.g. rotated in another program): read it again, so the new orientation is
+            // composed from the one the file has now, not the remembered one
+            if (!StillThere(p))
+            {
+                if (library.Refresh(id) is not { } fresh) return Results.NotFound();
+                p = fresh;
+            }
             Rotate.Result r;
             try { r = Rotate.Apply(p.Path, p.M.Or, dir != "left", force == true); }
             catch (Rotate.MetadataLostException ex) { return Error(ex.Message, 409); } // the file is unchanged; the message says why
@@ -297,7 +335,7 @@ public static class Api
         var key = Library.CacheKey(p);
         var file = Path.Combine(library.ThumbDir, key[..2], key + suffix + ".jpg");
         if (File.Exists(file)) return file;
-        var gate = suffix.Length > 0 ? Work.ViewGate : p.Video ? Work.VideoGate : Work.Gate;
+        var gate = suffix == BigTileSuffix ? Work.BigTileGate : suffix.Length > 0 ? Work.ViewGate : p.Video ? Work.VideoGate : Work.Gate;
         await gate.WaitAsync(ct);
         try
         {
@@ -310,8 +348,28 @@ public static class Api
             return file;
         }
         catch (OperationCanceledException) { throw; } // cancelled, not "can't be made": no 404 the page would remember
-        catch { return null; }
+        catch (Exception ex) { FileOps.LogQuiet($"miniatura / podgląd {Ext(p)}", ex); return null; }
         finally { gate.Release(); }
+    }
+
+    /// <summary>The big-tile thumbnail from the photo's preview, when one was made already (HEIC opened before): a few
+    /// dozen ms instead of decoding the whole HEIC again. Null when there is none or it is too small (a panorama).</summary>
+    internal static byte[]? BigTileFromPreview(Library library, Photo p)
+    {
+        var key = Library.CacheKey(p);
+        var file = Path.Combine(library.ThumbDir, key[..2], key + "_2560.jpg");
+        if (!File.Exists(file)) return null;
+        try
+        {
+            using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                var f = System.Windows.Media.Imaging.BitmapDecoder.Create(fs, System.Windows.Media.Imaging.BitmapCreateOptions.DelayCreation,
+                    System.Windows.Media.Imaging.BitmapCacheOption.None).Frames[0];
+                if (Math.Min(f.PixelWidth, f.PixelHeight) < BigTile) return null;
+            }
+            return Imaging.Thumbnail(file, BigTile, 1); // the preview is already turned the right way up
+        }
+        catch (Exception ex) { FileOps.LogQuiet("duży kafelek z podglądu", ex); return null; }
     }
 
     /// <summary>The library thumbnail file (made if needed) — also what the AI index looks at.</summary>
@@ -324,10 +382,10 @@ public static class Api
         if (!p.Video)
         {
             try { return await Work.Low(() => Imaging.Thumbnail(p.Path, 320, p.M.Or)); }
-            catch { /* fall through to the shell */ }
+            catch (Exception ex) { FileOps.LogQuiet($"miniatura WIC {Ext(p)}", ex); } // falls through to the shell
         }
         try { if (await ShellThumb.GetJpegAsync(p.Path, 640) is { } shell) return shell; }
-        catch { /* e.g. HEVC video without the Windows codec */ }
+        catch (Exception ex) { FileOps.LogQuiet($"miniatura Windows {Ext(p)}", ex); } // e.g. HEVC video without the Windows codec
         return p.Video ? await VideoFrame.GrabAsync(p.Path, p.M.Dur, 640, ct) : null;
     }
 
@@ -371,10 +429,13 @@ public static class Api
 
         app.MapPost("/api/trash", (IdsRequest req) =>
         {
+            using var gate = FileJobs.TryEnter();
+            if (gate == null) return Error(FileJobs.BusyText, 409);
             var failed = new List<FileOps.Failure>();
-            var removed = Trash(Items(library, req.Ids), failed);
+            var removed = Trash(Items(library, req.Ids), failed, out var missing);
             library.Remove(removed);
-            return Results.Json(new { done = removed.Count, removed, failed, gen = library.GenText });
+            if (missing) library.StartScan();
+            return Results.Json(new { done = removed.Count, removed, failed, gen = library.GenText, rescan = missing });
         });
 
         // Copy full paths to the Windows clipboard (works even when the page has no focus, unlike navigator.clipboard).
@@ -407,40 +468,6 @@ public static class Api
             return Results.Json(new { path });
         });
 
-        // Copy / move a selection to another folder. Nothing is overwritten.
-        app.MapPost("/api/transfer", (TransferRequest req) =>
-        {
-            if (string.IsNullOrWhiteSpace(req.Dest) || !Directory.Exists(req.Dest)) return Error(T("Folder docelowy nie istnieje."));
-            if (library.Scanning) return Error(T("Poczekaj na koniec skanowania."), 409);
-            var dest = Path.GetFullPath(req.Dest);
-            var failed = new List<FileOps.Failure>();
-            var removed = new List<int>();
-            int done = 0;
-            foreach (var p in Items(library, req.Ids))
-            {
-                try
-                {
-                    if (string.Equals(Path.GetDirectoryName(p.Path), dest, StringComparison.OrdinalIgnoreCase))
-                    { failed.Add(new(p.Name, T("plik już jest w tym folderze"))); continue; }
-                    var target = FileOps.UniqueName(Path.Combine(dest, p.Name));
-                    if (req.Move == true)
-                    {
-                        File.Move(p.Path, target);
-                        library.MovedFile(p.Path, target);
-                        removed.Add(p.Id);
-                    }
-                    else FileOps.CopyComplete(p.Path, target);
-                    done++;
-                }
-                catch (Exception ex) { failed.Add(new(p.Name, ex.Message)); }
-            }
-            // Files landing inside a scanned folder must show up there: rescan. Otherwise just drop moved items.
-            bool rescan = done > 0 && library.IsInLibrary(dest);
-            if (rescan) library.StartScan();
-            else library.Remove(removed);
-            return Results.Json(new { done, removed, failed, rescan, gen = library.GenText });
-        });
-
         // Move selected duplicates to <root>\duplicates or send them to the Recycle Bin.
         // Safety: refuses any file whose group keeps no other copy: not selected and still on disk unchanged
         // (a copy deleted outside the app since the scan does not count).
@@ -448,6 +475,8 @@ public static class Api
         {
             if (library.Scanning) return Error(T("Poczekaj na koniec skanowania."), 409);
             if (req.Action is not ("move" or "trash")) return Error(T("Nieznana operacja."));
+            using var gate = FileJobs.TryEnter();
+            if (gate == null) return Error(FileJobs.BusyText, 409);
             var items = Items(library, req.Ids);
             var selected = items.Select(p => p.Id).ToHashSet();
             var failed = new List<FileOps.Failure>();
@@ -482,7 +511,7 @@ public static class Api
                     catch (Exception ex) { failed.Add(new(p.Name, ex.Message)); }
                 }
             }
-            else removed.AddRange(Trash(ok, failed));
+            else removed.AddRange(Trash(ok, failed, out _)); // StillThere above: all of them were there
 
             library.Remove(removed);
             string? undo = null;
@@ -504,6 +533,8 @@ public static class Api
         app.MapPost("/api/dups/undo", (UndoRequest req) =>
         {
             if (library.Scanning) return Error(T("Poczekaj na koniec skanowania."), 409);
+            using var gate = FileJobs.TryEnter();
+            if (gate == null) return Error(FileJobs.BusyText, 409);
             List<(string From, string To)> moves;
             lock (_undoLock)
             {
@@ -520,6 +551,9 @@ public static class Api
     }
 
     // ------------------------------------------------------------ helpers
+
+    /// <summary>"(.heic)": the file type in log lines, so each type gets its own few lines (FileOps.LogQuiet).</summary>
+    static string Ext(Photo p) => "(" + Path.GetExtension(p.Path).ToLowerInvariant() + ")";
 
     /// <summary>The file is still on disk with the size and modification time it had when scanned.</summary>
     static bool StillThere(Photo p)
@@ -544,15 +578,19 @@ public static class Api
     internal static List<Photo> Items(Library library, List<int>? ids) =>
         (ids ?? []).Distinct().Select(library.Get).Where(p => p != null).Cast<Photo>().ToList();
 
-    /// <summary>Recycle Bin; returns ids of files that are really gone.</summary>
-    static List<int> Trash(List<Photo> items, List<FileOps.Failure> failed)
+    /// <summary>Recycle Bin; returns ids of files that are really gone. A file that was not where the library had it
+    /// (moved or deleted outside, or sorted into rok\miesiąc meanwhile) is not counted as deleted: it is reported, and
+    /// <paramref name="missing"/> says a rescan should show where it is now.</summary>
+    static List<int> Trash(List<Photo> items, List<FileOps.Failure> failed, out bool missing)
     {
         var existing = items.Where(p => File.Exists(p.Path)).ToList();
+        missing = existing.Count < items.Count;
         try { FileOps.Recycle(existing.Select(p => p.Path).ToList()); }
         catch (Exception ex) { failed.Add(new(T("(Kosz)"), ex.Message)); }
         var gone = new List<int>();
         foreach (var p in items)
-            if (File.Exists(p.Path)) failed.Add(new(p.Name, T("nie został usunięty")));
+            if (!existing.Contains(p)) failed.Add(new(p.Name, T("pliku nie ma już w tym miejscu — lista zostanie odświeżona")));
+            else if (File.Exists(p.Path)) failed.Add(new(p.Name, T("nie został usunięty")));
             else gone.Add(p.Id);
         return gone;
     }

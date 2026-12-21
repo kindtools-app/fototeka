@@ -36,6 +36,10 @@ public sealed partial class Library
                         make ??= ifd0.GetString(ExifDirectoryBase.TagMake)?.Trim('\0', ' ');
                         model ??= ifd0.GetString(ExifDirectoryBase.TagModel)?.Trim('\0', ' ');
                         if (ifd0.TryGetInt32(ExifDirectoryBase.TagOrientation, out var o)) or = o;
+                        // a TIFF keeps the picture's size here (in a JPEG / HEIC these tags may be left over from before an edit)
+                        if (w == 0 && IsTiff(path) && ifd0.TryGetInt32(ExifDirectoryBase.TagImageWidth, out var iw) &&
+                            ifd0.TryGetInt32(ExifDirectoryBase.TagImageHeight, out var ih) && iw > 0 && ih > 0)
+                        { w = iw; h = ih; }
                         if (fallbackTaken == null && ifd0.TryGetDateTime(ExifDirectoryBase.TagDateTime, out var dt0) && Sane(dt0))
                             fallbackTaken = Fmt(dt0);
                         break;
@@ -67,6 +71,8 @@ public sealed partial class Library
         bool mp = Rotate.IsJpeg(ext) && Motion.LooksLikeMotionPhoto(path);
         return new Meta(size, mtime, taken ?? fallbackTaken, lat, lon, Camera(make, model), or, w, h, null, mp);
     }
+
+    static bool IsTiff(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".tif" or ".tiff";
 
     static string? Camera(string? make, string? model)
     {

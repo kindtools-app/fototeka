@@ -36,8 +36,8 @@ public sealed class MainWindow : Window
         Icon = AppIcon.Get();
         Width = 1400;
         Height = 900;
-        MinWidth = 900;
-        MinHeight = 520;
+        MinWidth = MinW;
+        MinHeight = MinH;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1c, 0x1c, 0x1c));
         _player = new EmbeddedPlayer(videoPath ?? (_ => null), js =>
@@ -49,7 +49,7 @@ public sealed class MainWindow : Window
         _layers.Children.Add(_web);
         _layers.Children.Add(_player.View); // native video window above the page, at the rectangle the page reports
         _root.Child = _layers;
-        Closed += (_, _) => _player.Dispose();
+        Closed += (_, _) => { _fitTimer?.Stop(); _player.Dispose(); };
         Content = _root;
 
         // Client area covers the whole window (no caption). The standard window style stays, so Aero Snap,
@@ -62,13 +62,22 @@ public sealed class MainWindow : Window
             CornerRadius = new CornerRadius(0),
             UseAeroCaptionButtons = false,
         });
-        StateChanged += (_, _) => { FitMaximized(); SendState(); };
+        StateChanged += (_, _) =>
+        {
+            FitMaximized();
+            SendState();
+            // back from maximized / minimized: the size to return to may come from a larger screen
+            if (WindowState == WindowState.Normal) FitSoon();
+        };
+        LocationChanged += (_, _) => { if (!_dragging && !_fullScreen && CurrentMonitor() != _monitor) FitSoon(); }; // Win+Shift+arrow
         SizeChanged += (_, _) => FitMaximized();
         SourceInitialized += (_, _) =>
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(hwnd)?.AddHook(MaxInfoHook);
+            HwndSource.FromHwnd(hwnd)?.AddHook(ScreenHook);
             NoTransitions(hwnd);
+            FitToScreen(); // before the window is shown
         };
 
         Loaded += async (_, _) =>
@@ -304,7 +313,78 @@ public sealed class MainWindow : Window
                 Width = _fullPrevBounds.Width; Height = _fullPrevBounds.Height;
             }
             if (_fullPrevState == WindowState.Maximized) WindowState = WindowState.Maximized;
+            else FitSoon(); // the screen may have changed during the slideshow
         }
+    }
+
+    // ------------------------------------------------------------------ never larger than the screen
+
+    const double MinW = 900, MinH = 520;
+    const int WM_DISPLAYCHANGE = 0x7E, WM_SIZING = 0x214, WM_ENTERSIZEMOVE = 0x231, WM_EXITSIZEMOVE = 0x232;
+    const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+
+    IntPtr _monitor;                 // the screen the window was last fitted to
+    bool _dragging, _sized, _fitAfterDrag;
+    System.Windows.Threading.DispatcherTimer? _fitTimer;
+
+    IntPtr CurrentMonitor() => MonitorFromWindow(new WindowInteropHelper(this).Handle, 2 /* MONITOR_DEFAULTTONEAREST */);
+
+    /// <summary>
+    /// Another screen under the window: a resolution, scale or monitor change, or a drag to the other monitor. While
+    /// the button is held nothing changes size; pulling the window's edge over two monitors is the user's own choice.
+    /// </summary>
+    IntPtr ScreenHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        switch (msg)
+        {
+            case WM_DISPLAYCHANGE: FitSoon(); break;
+            case WM_ENTERSIZEMOVE: _dragging = true; _sized = false; break;
+            case WM_SIZING: _sized = true; break;
+            case WM_EXITSIZEMOVE:
+                _dragging = false;
+                if (_fitAfterDrag || !_sized && CurrentMonitor() != _monitor) FitSoon();
+                else _monitor = CurrentMonitor();
+                _fitAfterDrag = false;
+                break;
+        }
+        return IntPtr.Zero;
+    }
+
+    /// <summary>A moment later: Windows first moves the windows itself, and one change comes as several messages.</summary>
+    void FitSoon()
+    {
+        if (_dragging) { _fitAfterDrag = true; return; }
+        if (_fitTimer == null)
+        {
+            _fitTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+            _fitTimer.Tick += (_, _) => { _fitTimer.Stop(); if (_dragging) _fitAfterDrag = true; else FitToScreen(); };
+        }
+        _fitTimer.Stop();
+        _fitTimer.Start();
+    }
+
+    void FitToScreen()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || WindowState != WindowState.Normal) return;
+        var mon = CurrentMonitor();
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(mon, ref mi)) return;
+        _monitor = mon;
+        if (_fullScreen)
+        {
+            var m = mi.rcMonitor; // the slideshow covers the whole screen, also after its resolution changed
+            SetWindowPos(hwnd, IntPtr.Zero, m.Left, m.Top, m.Right - m.Left, m.Bottom - m.Top, SWP_NOZORDER | SWP_NOACTIVATE);
+            return;
+        }
+        var work = new ScreenRect(mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right, mi.rcWork.Bottom);
+        // the smallest allowed size must fit too (720p at 150 % has 853 units)
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+        MinWidth = Math.Min(MinW, work.Width / dpi.DpiScaleX);
+        MinHeight = Math.Min(MinH, work.Height / dpi.DpiScaleY);
+        if (!GetWindowRect(hwnd, out var r)) return;
+        if (WindowFit.Fit(new ScreenRect(r.Left, r.Top, r.Right, r.Bottom), work) is { } f)
+            SetWindowPos(hwnd, IntPtr.Zero, f.Left, f.Top, f.Width, f.Height, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
     const uint SWP_NOOWNERZORDER = 0x200, SWP_FRAMECHANGED = 0x20;

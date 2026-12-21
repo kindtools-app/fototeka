@@ -70,6 +70,10 @@ public sealed class ApiTests : IAsyncLifetime
             return (await _http.SendAsync(req)).StatusCode;
         }
         Assert.Equal(HttpStatusCode.OK, await Get($"/api/thumb/{id}", $"http://127.0.0.1:{port}/"));        // our page, picture host
+        Assert.Equal(HttpStatusCode.OK, await Get($"/api/bigthumb/{id}", $"http://127.0.0.1:{port}/"));     // big tiles: forgotten here once, they stayed blurry
+        Assert.Equal(HttpStatusCode.OK, await Get($"/api/view/{id}", $"http://127.0.0.1:{port}/"));
+        Assert.Equal(HttpStatusCode.OK, await Get($"/api/full/{id}", $"http://127.0.0.1:{port}/"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Get($"/api/bigthumb/{id}", "https://evil.example/"));
         Assert.Equal(HttpStatusCode.Forbidden, await Get($"/api/thumb/{id}", "https://evil.example/"));    // another web site
         Assert.Equal(HttpStatusCode.Forbidden, await Get($"/api/thumb/{id}", $"http://127.0.0.1:{port + 1}/")); // another local app
         Assert.Equal(HttpStatusCode.Forbidden, await Get("/api/photos", $"http://127.0.0.1:{port}/"));      // only pictures, not data
@@ -113,7 +117,7 @@ public sealed class ApiTests : IAsyncLifetime
         JsonElement st = default;
         for (int i = 0; i < 200; i++)
         {
-            st = await _http.GetFromJsonAsync<JsonElement>($"/api/album/job/{job}");
+            st = await _http.GetFromJsonAsync<JsonElement>($"/api/job/{job}");
             if (st.GetProperty("finished").GetBoolean()) break;
             await Task.Delay(20);
         }
@@ -170,6 +174,56 @@ public sealed class ApiTests : IAsyncLifetime
         var thumb = await _http.GetAsync($"/api/thumb/{photos[0].GetProperty("id").GetInt32()}");
         Assert.Equal("image/jpeg", thumb.Content.Headers.ContentType!.MediaType);
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/thumb/999")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Big_tiles_get_a_bigger_thumbnail_made_once_and_kept()
+    {
+        var id = (await Photos()).GetProperty("photos").EnumerateArray().First().GetProperty("id").GetInt32();
+        var r = await _http.GetAsync($"/api/bigthumb/{id}");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Equal("image/jpeg", r.Content.Headers.ContentType!.MediaType);
+        // kept next to the usual thumbnail, under its own suffix (moves and renames carry it along like the others)
+        Assert.Single(Directory.GetFiles(_library.ThumbDir, "*" + Api.BigTileSuffix + ".jpg", SearchOption.AllDirectories));
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/bigthumb/999")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Full_size_picture_has_all_the_pixels_and_is_not_kept_on_disk()
+    {
+        var path = Path.Combine(_lib.Path, "duzy.tif");
+        using (var img = new ImageMagick.MagickImage(ImageMagick.MagickColors.Gray, 3000, 400)) img.Write(path, ImageMagick.MagickFormat.Tiff);
+        await Post("/api/scan");
+        JsonElement p = default;
+        for (int i = 0; i < 300 && p.ValueKind == JsonValueKind.Undefined; i++)
+        {
+            await Task.Delay(20);
+            p = (await Photos()).GetProperty("photos").EnumerateArray().FirstOrDefault(x => x.GetProperty("n").GetString() == "duzy.tif");
+        }
+        var id = p.GetProperty("id").GetInt32();
+        using var full = new ImageMagick.MagickImage(await _http.GetByteArrayAsync($"/api/full/{id}"));
+        Assert.Equal((3000u, 400u), (full.Width, full.Height));
+        // the page asks for it only when it knows that the preview is smaller than the photo
+        Assert.Equal((3000, 400), (p.GetProperty("w").GetInt32(), p.GetProperty("h").GetInt32()));
+        Assert.False(Directory.Exists(_library.ThumbDir) && Directory.GetFiles(_library.ThumbDir, Library.CacheKey(_library.Get(id)!) + "*", SearchOption.AllDirectories).Any());
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/full/999")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Big_tile_is_made_from_the_preview_when_there_is_one()
+    {
+        var id = (await Photos()).GetProperty("photos").EnumerateArray().First().GetProperty("id").GetInt32();
+        var p = _library.Get(id)!;
+        Assert.Null(Api.BigTileFromPreview(_library, p)); // no preview made yet
+        var key = Library.CacheKey(p);
+        var preview = Path.Combine(_library.ThumbDir, key[..2], key + "_2560.jpg");
+        Directory.CreateDirectory(Path.GetDirectoryName(preview)!);
+        void Preview(uint w, uint h) { using var img = new ImageMagick.MagickImage(ImageMagick.MagickColors.Gray, w, h); img.Write(preview, ImageMagick.MagickFormat.Jpeg); }
+        Preview(2560, 700); // a panorama: too small for a big tile
+        Assert.Null(Api.BigTileFromPreview(_library, p));
+        Preview(1920, 2560);
+        using var big = new ImageMagick.MagickImage(Api.BigTileFromPreview(_library, p)!);
+        Assert.Equal((1080u, 1440u), (big.Width, big.Height));
     }
 
     [Fact]
@@ -257,17 +311,86 @@ public sealed class ApiTests : IAsyncLifetime
         using var dest = new TempDir();
         var ids = (await Photos()).GetProperty("photos").EnumerateArray().Select(p => p.GetProperty("id").GetInt32()).ToArray();
 
-        var copy = await (await Post("/api/transfer", new { ids, dest = dest.Path, move = false })).Content.ReadFromJsonAsync<JsonElement>();
+        var copy = await RunTransfer(ids, dest.Path, move: false);
         Assert.Equal(3, copy.GetProperty("done").GetInt32());
         Assert.Equal(3, Directory.GetFiles(dest.Path).Length); // IMG_1.jpg + IMG_1 (2).jpg + IMG_2.jpg
 
-        var move = await (await Post("/api/transfer", new { ids = new[] { ids[0] }, dest = dest.Path, move = true })).Content.ReadFromJsonAsync<JsonElement>();
+        var move = await RunTransfer([ids[0]], dest.Path, move: true);
         Assert.Equal(1, move.GetProperty("removed").GetArrayLength());
         Assert.Equal(4, Directory.GetFiles(dest.Path).Length);
         Assert.Equal(2, (await Photos()).GetProperty("photos").GetArrayLength());
 
         var bad = await Post("/api/transfer", new { ids, dest = Path.Combine(dest.Path, "nope"), move = false });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    /// <summary>Starts a copy / move of the ids and waits for the background job's last state.</summary>
+    async Task<JsonElement> RunTransfer(int[] ids, string dest, bool move)
+    {
+        var r = await Post("/api/transfer", new { ids, dest, move });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var job = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("job").GetString();
+        for (int i = 0; i < 500; i++)
+        {
+            var st = await _http.GetFromJsonAsync<JsonElement>($"/api/job/{job}");
+            if (st.GetProperty("finished").GetBoolean()) return st;
+            await Task.Delay(20);
+        }
+        throw new TimeoutException("transfer job did not finish");
+    }
+
+    [Fact]
+    public async Task Trash_does_not_count_a_file_that_is_no_longer_there()
+    {
+        var p = (await Photos()).GetProperty("photos").EnumerateArray().First(x => x.GetProperty("n").GetString() == "IMG_2.jpg");
+        var path = Path.Combine(p.GetProperty("d").GetString()!, "IMG_2.jpg");
+        var moved = Path.Combine(_lib.Sub("2024"), "IMG_2.jpg");
+        File.Move(path, moved);                              // e.g. sorted into rok\miesiąc by another job
+
+        var r = await (await Post("/api/trash", new { ids = new[] { p.GetProperty("id").GetInt32() } })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, r.GetProperty("done").GetInt32());   // not "Usunięto do Kosza: 1"
+        Assert.Equal(1, r.GetProperty("failed").GetArrayLength());
+        Assert.True(r.GetProperty("rescan").GetBoolean());
+        Assert.True(File.Exists(moved));
+        for (int i = 0; i < 300 && _library.Scanning; i++) await Task.Delay(20);
+        Assert.Contains((await Photos()).GetProperty("photos").EnumerateArray(), x => x.GetProperty("d").GetString() == Path.GetDirectoryName(moved));
+    }
+
+    [Fact]
+    public async Task Moved_files_keep_their_place_in_the_list_before_the_rescan()
+    {
+        var p = (await Photos()).GetProperty("photos").EnumerateArray().First(x => x.GetProperty("n").GetString() == "IMG_2.jpg");
+        int id = p.GetProperty("id").GetInt32();
+        var from = Path.Combine(p.GetProperty("d").GetString()!, "IMG_2.jpg");
+        var to = Path.Combine(_lib.Sub("2024", "2024-05"), "IMG_2.jpg");
+        File.Move(from, to);
+        _library.FilesMoved([(from, to)]);                   // what sorting a backup folder reports after each move
+
+        Assert.Equal(to, _library.Get(id)!.Path);            // same id, new place: thumbnail, Kosz and "Pokaż w folderze" use it
+        var again = (await Photos()).GetProperty("photos").EnumerateArray().First(x => x.GetProperty("id").GetInt32() == id);
+        Assert.Equal(Path.GetDirectoryName(to), again.GetProperty("d").GetString());
+    }
+
+    [Fact]
+    public async Task File_operations_never_run_at_the_same_time()
+    {
+        using var dest = new TempDir();
+        var photos = (await Photos()).GetProperty("photos").EnumerateArray().ToList();
+        var ids = photos.Select(p => p.GetProperty("id").GetInt32()).ToArray();
+        using (var held = FileJobs.TryEnter())   // another operation is running
+        {
+            Assert.NotNull(held);
+            Assert.Null(FileJobs.TryEnter());
+            Assert.Equal(HttpStatusCode.Conflict, (await Post("/api/trash", new { ids = new[] { ids[0] } })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post("/api/dups/apply", new { ids = new[] { ids[0] }, action = "trash", mode = "name" })).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await Post("/api/transfer", new { ids, dest = dest.Path, move = true })).StatusCode);
+            Assert.Empty(Directory.GetFiles(dest.Path));
+            Assert.Equal(3, (await Photos()).GetProperty("photos").GetArrayLength());
+        }
+        // free again: a finished job lets the next one in
+        Assert.Equal(3, (await RunTransfer(ids, dest.Path, move: false)).GetProperty("done").GetInt32());
+        using var next = FileJobs.TryEnter();
+        Assert.NotNull(next);
     }
 
     [Fact]

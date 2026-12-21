@@ -94,7 +94,7 @@ async function createAlbum(items, what) {
   if (!name) { toast(t('Podaj nazwę albumu.')); return; }
   let job;
   try { job = (await post('/api/album', { ids: items.map((p) => p.id), name, parent })).job; } catch (err) { showError(err); return; }
-  const res = await albumProgress(job, name);
+  const res = await jobProgress('📁 ' + t('Album „{0}”', name), job);
   if (!res) return;
   const parts = [t('Skopiowano: {0}', `<b>${plikow(res.copied)}</b>`)];
   if (res.skipped) parts.push(esc(t('już były w albumie: {0}', plikow(res.skipped))));
@@ -110,39 +110,6 @@ async function createAlbum(items, what) {
       : [{ label: t('Zamknij'), value: false, primary: true }],
   });
   if (open) fire('/api/album/open', { path: res.path });
-}
-
-// Progress window of a running album copy: bar, file count, MB, current file and "Przerwij" (stops between files).
-async function albumProgress(job, name) {
-  const shown = dialog({
-    title: '📁 ' + t('Album „{0}”', name),
-    body: `<div class="alp"><div class="alp-bar"><div id="alpFill"></div></div>
-      <p id="alpText">${esc(t('Przygotowanie…'))}</p><p class="muted" id="alpCur"></p></div>`,
-    buttons: [{ label: t('Przerwij'), value: 'cancel' }],
-  });
-  // Esc only hides the window: the copy goes on and the result is shown at the end
-  let cancelled = false;
-  shown.then((v) => {
-    if (v !== 'cancel') return;
-    cancelled = true;
-    fire(`/api/album/job/${job}/cancel`);
-    toast(t('Przerywanie po bieżącym pliku…'));
-  });
-  for (;;) {
-    let st;
-    try { st = await api(`/api/album/job/${job}`); } catch (err) { shown.close(false); showError(err); return null; }
-    if (!cancelled && $('#alpFill')) {
-      const pct = st.total ? (100 * st.processed / st.total) : 0;
-      $('#alpFill').style.width = pct.toFixed(1) + '%';
-      $('#alpText').textContent = t('{0} z {1}', nf.format(st.processed), plikow(st.total)) + ' · ' + t('{0} z {1}', fmtSize(st.bytes), fmtSize(st.totalBytes));
-      $('#alpCur').textContent = st.current || '';
-    }
-    if (st.finished) {
-      shown.close('done'); // no-op when the window was closed already
-      return st;
-    }
-    await new Promise((r) => setTimeout(r, 300));
-  }
 }
 
 // exactly what the grid shows (favourites filter on, plus kind / search / period): what you see is what gets copied

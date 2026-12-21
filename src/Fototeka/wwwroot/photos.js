@@ -87,17 +87,23 @@ api('/api/players').then((r) => {
   }
 }).catch(() => {});
 
+// The slider goes from TILE_MIN to the biggest size for the window (tileMax) on a log scale: each step makes the tiles
+// the same share bigger, so the small sizes don't shrink into a corner of the slider now that it reaches much further.
 const tileSize = $('#tileSize');
-tileSize.value = S.tile;
-document.documentElement.style.setProperty('--tile', S.tile + 'px');
+const TILE_POS = +tileSize.max; // slider positions 0…TILE_POS
+const tileToPos = (v) => Math.round(TILE_POS * Math.log(v / TILE_MIN) / Math.log(tileMax() / TILE_MIN));
+const posToTile = (pos) => TILE_MIN * Math.pow(tileMax() / TILE_MIN, pos / TILE_POS);
+function syncTileSlider() {
+  tileSize.value = Math.min(TILE_POS, tileToPos(tileNow()));
+}
+syncTileSlider();
 function setTile(v) {
-  S.tile = Math.min(+tileSize.max, Math.max(+tileSize.min, v));
-  tileSize.value = S.tile;
-  document.documentElement.style.setProperty('--tile', S.tile + 'px');
+  S.tile = Math.round(Math.min(tileMax(), Math.max(TILE_MIN, v)));
+  syncTileSlider();
   setPref('tile', S.tile);
   vgridLayout(true); // the photo at the top of the window stays there
 }
-tileSize.addEventListener('input', () => setTile(+tileSize.value));
+tileSize.addEventListener('input', () => setTile(posToTile(+tileSize.value)));
 // Ctrl + wheel over the photos = the size slider (up = bigger). A mouse notch is two slider steps; a touchpad pinch
 // (also Ctrl + wheel, in small deltas) adds up to steps. The page itself never zooms (WebView2 zoom is off).
 let wheelZoom = 0;
@@ -109,11 +115,14 @@ $('#photoScroll').addEventListener('wheel', (e) => {
   if (!steps) return;
   wheelZoom -= steps * 50;
   if (zoFromGrid(steps, e)) return; // already the smallest: on into months (zoomout.js)
-  let v = S.tile - Math.sign(steps) * Math.min(3, Math.abs(steps)) * +tileSize.step;
+  // each step about 6 % bigger / smaller (a notch ~13 %), at least 10 px
+  const now = tileNow(), n = Math.min(3, Math.abs(steps)), dir = -Math.sign(steps);
+  let v = now * Math.pow(1.0625, dir * n);
+  if (Math.abs(v - now) < 10 * n) v = now + dir * 10 * n;
   // squares: only a new number of columns changes the picture, so a notch goes on to the next size that gives one
   if (S.shape === 'square') {
-    const step = -Math.sign(steps) * +tileSize.step, cols = vgridCols(S.tile);
-    while (vgridCols(v) === cols && v + step >= +tileSize.min && v + step <= +tileSize.max) v += step;
+    const cols = vgridCols(now), max = tileMax();
+    while (vgridCols(v) === cols && v + dir * 10 >= TILE_MIN && v + dir * 10 <= max) v += dir * 10;
   }
   setTile(v);
 }, { passive: false });
@@ -395,7 +404,7 @@ function sortList(list) {
 // ---------------------------------------------------------------- photos view: grid
 // Text of the empty grid: why nothing is shown.
 function photosEmptyText(ai, pick, base, P) {
-  if (!S.photos.length) return S.roots.length ? t('Brak zdjęć ani filmów w wybranych folderach.') : t('Dodaj foldery ze zdjęciami (⚙ Ustawienia u góry po prawej), aby zacząć.');
+  if (!S.photos.length) return t('Brak zdjęć ani filmów w wybranych folderach.'); // no folder at all: welcomeEmptyHtml (library.js)
   const err = ai && aiErrNow();
   // the server's message usually says it already ("Wyszukiwanie AI nie działa: …")
   if (err) return err.startsWith(t('Wyszukiwanie AI nie działa: {0}', '')) ? err : t('Wyszukiwanie AI nie działa: {0}', err);
@@ -442,7 +451,8 @@ function renderPhotos() {
   if (!list.length) {
     vgridClear();
     empty.hidden = false;
-    empty.textContent = photosEmptyText(ai, pick, base, P);
+    if (!S.photos.length && !S.roots.length) empty.innerHTML = welcomeEmptyHtml();
+    else empty.textContent = photosEmptyText(ai, pick, base, P);
     return;
   }
   empty.hidden = true;
@@ -548,12 +558,22 @@ async function transfer(items, move) {
     });
     if (!ok) return;
   }
-  let res;
-  try { res = await post('/api/transfer', { ids: items.map((p) => p.id), dest, move }); } catch (err) { showError(err); return; }
+  // runs in the background with a progress window and "Przerwij" (Transfer.cs)
+  let job;
+  try { job = (await post('/api/transfer', { ids: items.map((p) => p.id), dest, move })).job; } catch (err) { showError(err); return; }
+  const res = await jobProgress(move ? t('Przenoszenie do: {0}', dest) : t('Kopiowanie do: {0}', dest), job);
+  if (!res) return;
   if (res.rescan) poll(); else removeLocal(res.removed, res.gen);
   if (!move) clearSel();
-  if (res.failed && res.failed.length) {
-    dialog({ title: move ? t('Przenoszenie zakończone') : t('Kopiowanie zakończone'), body: `<p>${move ? t('Przeniesiono: {0}.', `<b>${plikow(res.done)}</b>`) : t('Skopiowano: {0}.', `<b>${plikow(res.done)}</b>`)}</p>${failedList(res.failed)}`, buttons: [{ label: 'OK', value: true, primary: true }] });
+  if (res.error || res.cancelled || res.failed.length) {
+    const title = res.cancelled ? (move ? t('Przenoszenie przerwane') : t('Kopiowanie przerwane'))
+      : move ? t('Przenoszenie zakończone') : t('Kopiowanie zakończone');
+    dialog({
+      title,
+      body: `<p>${move ? t('Przeniesiono: {0}.', `<b>${plikow(res.done)}</b>`) : t('Skopiowano: {0}.', `<b>${plikow(res.done)}</b>`)}</p>`
+        + (res.error ? `<p class="err">${esc(res.error)}</p>` : '') + failedList(res.failed),
+      buttons: [{ label: 'OK', value: true, primary: true }],
+    });
   } else toast(move ? t('Przeniesiono {0} do {1}', plikow(res.done), dest) : t('Skopiowano {0} do {1}', plikow(res.done), dest));
 }
 
@@ -576,6 +596,7 @@ async function trashItems(items) {
   let res;
   try { res = await post('/api/trash', { ids: items.map((p) => p.id) }); } catch (err) { showError(err); return; }
   removeLocal(res.removed, res.gen);
+  if (res.rescan) poll(); // some files were no longer where the list had them: the rescan shows where they are
   if (res.failed && res.failed.length) dialog({ title: t('Nie wszystko usunięto'), body: failedList(res.failed), buttons: [{ label: 'OK', value: true, primary: true }] });
   else toast(t('Usunięto do Kosza: {0}', plikow(res.done)));
 }

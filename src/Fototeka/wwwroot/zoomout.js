@@ -85,18 +85,32 @@ function zoShow(level, origin, period) {
   zoAnimate(zoEl, was === 'years' && level === 'months' ? 'zo-anim-in' : 'zo-anim-out', origin);
 }
 
-/** Back to the photo grid; period as in zoShow (a month: only its photos, grouped by month). */
-function zoExit(origin, period) {
-  if (!ZO.level) return;
+/** Hides the cards and shows the photo grid again (nothing drawn yet). */
+function zoClose() {
   ZO.level = null;
   ZO.lock = performance.now() + 350;
   zoEl.hidden = true;
   zoEl.innerHTML = '';
+  $('#photoScroll').classList.remove('zo-hide');
+}
+
+/** Back to the photo grid; period as in zoShow (a month: only its photos, grouped by month). */
+function zoExit(origin, period) {
+  if (!ZO.level) return;
+  zoClose();
   const sc = $('#photoScroll');
-  sc.classList.remove('zo-hide');
   if (period !== undefined) setPeriod(period, period ? (period.m ? 'days' : 'months') : 'years'); // draws the grid afresh, at the top
   else vgridLayout(true);
   zoAnimate(sc, 'zo-anim-in', origin);
+}
+
+/** A period chosen while the cards are shown (setPeriod: the calendar on the left, its arrows, "a level up"):
+ * a year shows its months as cards, a month, a day or a Ctrl choice shows its photos; all years keep the cards. */
+function zoForPeriod(P) {
+  if (!ZO.level || !P) return;
+  if (!P.list && !P.m) { ZO.level = 'months'; zoEl.scrollTop = 0; return; } // setPeriod draws them (zoRefresh)
+  zoClose(); // setPeriod draws the grid of that month / day
+  zoAnimate($('#photoScroll'), 'zo-anim-in', null);
 }
 
 /** The card a zoom-in goes into: the one under the cursor, else the first one in view. */
@@ -116,7 +130,7 @@ function zoIn(card, origin) {
 
 /** Ctrl + wheel over the grid when it is already at its smallest; true = handled here. */
 function zoFromGrid(steps, e) {
-  if (steps <= 0 || S.tile > +$('#tileSize').min || performance.now() < ZO.lock || !zoCanEnter()) return false;
+  if (steps <= 0 || tileNow() > TILE_MIN || performance.now() < ZO.lock || !zoCanEnter()) return false;
   const P = S.period, origin = { x: e.clientX, y: e.clientY };
   // in a month (or a day): out to the months of its year, like "a level up" in the calendar
   if (P && !P.list && P.m) zoShow('months', origin, { y: P.y });

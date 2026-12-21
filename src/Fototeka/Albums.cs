@@ -40,16 +40,19 @@ public static class Albums
     public sealed record Result(int Done, int Skipped, List<FileOps.Failure> Failed, string Path, bool Existed);
 
     /// <summary>Live state of a running album copy (read by the page every few hundred ms).</summary>
-    public sealed class Progress
+    public sealed class Progress : JobProgress
     {
-        public int Total, Processed, Copied, Skipped;
-        public long Bytes, TotalBytes;
-        public volatile string? Current;
-        public volatile bool Finished, Cancelled;
-        public string? Error, Path;
+        public int Copied, Skipped;
+        public string? Path;
         public bool Existed;
-        public readonly List<FileOps.Failure> Failed = [];
-        public readonly DateTime Started = DateTime.UtcNow;
+
+        protected override void AddTo(Dictionary<string, object?> json)
+        {
+            json["copied"] = Copied;
+            json["skipped"] = Skipped;
+            json["path"] = Path;
+            json["existed"] = Existed;
+        }
     }
 
     /// <summary>Throws when the folder exists and is not an album (checked before a copy job starts, too).</summary>
@@ -63,7 +66,7 @@ public static class Albums
     /// <summary>
     /// Copies the photos into parent\name. An existing album gets the new photos added: identical files are
     /// skipped, a different file with the same name gets a (2), (3)… suffix. Nothing is overwritten or moved.
-    /// Cancelling stops between files; the photos copied so far stay in the album.
+    /// Cancelling stops between files or inside a big one (its half copy is removed); the photos copied so far stay.
     /// </summary>
     public static Result Create(IEnumerable<Photo> photos, string parent, string name, CancellationToken ct = default, Progress? prog = null)
     {
@@ -86,18 +89,24 @@ public static class Albums
                 // already in the album, also as "name (2).jpg" from an earlier add: identical copies are not made again
                 if (CopyInAlbum(dir, p) != null) { skipped++; continue; }
                 target = FileOps.UniqueName(target);
-                FileOps.CopyComplete(p.Path, target); // never a half-written file (disk full)
+                // never a half-written file (disk full); the bar moves inside a big video too
+                FileOps.CopyComplete(p.Path, target, n => { if (prog != null) prog.CurrentBytes = n; }, ct);
                 done++;
-                if (prog != null) prog.Bytes += p.M.Size;
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 failed.Add(new(p.Name, ex.Message));
-                if (prog != null) lock (prog.Failed) prog.Failed.Add(new(p.Name, ex.Message));
+                prog?.Fail(p.Name, ex.Message);
             }
             finally
             {
-                if (prog != null) { prog.Copied = done; prog.Skipped = skipped; prog.Processed++; }
+                if (prog != null)
+                {
+                    prog.Bytes += p.M.Size; // dealt with (also skipped or failed): the bar reaches its end
+                    prog.CurrentBytes = 0;
+                    prog.Copied = done; prog.Skipped = skipped; prog.Processed++;
+                }
             }
         }
         return new Result(done, skipped, failed, dir, existed);
@@ -141,8 +150,6 @@ public static class Albums
         catch { return []; }
     }
 
-    static readonly Dictionary<string, (Progress Prog, CancellationTokenSource Cts)> Jobs = new();
-
     public static void Map(IEndpointRouteBuilder app, Library library)
     {
         app.MapGet("/api/album/info", (string? parent) =>
@@ -153,7 +160,7 @@ public static class Albums
             return Results.Json(new { parent = p, desktop = DefaultParent, albums = List(p), free });
         });
 
-        // Starts the copy in the background; the page polls /api/album/job/{id} for progress and can cancel it.
+        // Starts the copy in the background; the page follows it at /api/job/{id} (Jobs.cs) and can cancel it there.
         app.MapPost("/api/album", (AlbumRequest req) =>
         {
             var name = CleanName(req.Name);
@@ -166,46 +173,8 @@ public static class Albums
             catch (Exception ex) { return Api.Error(ex.Message); }
 
             var prog = new Progress { Total = photos.Count, TotalBytes = photos.Sum(p => p.M.Size) };
-            var cts = new CancellationTokenSource();
-            var id = Guid.NewGuid().ToString("N")[..12];
-            lock (Jobs)
-            {
-                foreach (var old in Jobs.Where(j => j.Value.Prog.Finished && DateTime.UtcNow - j.Value.Prog.Started > TimeSpan.FromMinutes(30)).Select(j => j.Key).ToList())
-                    Jobs.Remove(old);
-                Jobs[id] = (prog, cts);
-            }
-            _ = Task.Run(() =>
-            {
-                try { Create(photos, parent, name, cts.Token, prog); }
-                catch (OperationCanceledException) { prog.Cancelled = true; }
-                catch (Exception ex) { prog.Error = ex.Message; }
-                finally { prog.Current = null; prog.Finished = true; }
-            });
+            var id = Jobs.Start(prog, "kopiowanie do albumu", ct => Create(photos, parent, name, ct, prog));
             return Results.Json(new { job = id });
-        });
-
-        app.MapGet("/api/album/job/{id}", (string id) =>
-        {
-            Progress p;
-            lock (Jobs)
-            {
-                if (!Jobs.TryGetValue(id, out var j)) return Results.NotFound();
-                p = j.Prog;
-            }
-            List<FileOps.Failure> failed;
-            lock (p.Failed) failed = p.Failed.ToList();
-            return Results.Json(new
-            {
-                total = p.Total, processed = p.Processed, copied = p.Copied, skipped = p.Skipped,
-                bytes = p.Bytes, totalBytes = p.TotalBytes, current = p.Current,
-                finished = p.Finished, cancelled = p.Cancelled, error = p.Error, path = p.Path, existed = p.Existed, failed,
-            });
-        });
-
-        app.MapPost("/api/album/job/{id}/cancel", (string id) =>
-        {
-            lock (Jobs) if (Jobs.TryGetValue(id, out var j)) j.Cts.Cancel();
-            return Results.Json(new { ok = true });
         });
 
         // only album folders can be opened this way

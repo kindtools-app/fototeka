@@ -2,6 +2,69 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.5.2",
+   "pl": [
+    "Większe kafelki: suwak i Ctrl + kółko powiększają zdjęcia aż do jednego–dwóch na ekran, a duże kafelki są ostre, bo wczytują większy podgląd.",
+    "Zoom w podglądzie: Ctrl + kółko powiększa otwarte zdjęcie w miejscu kursora, przeciąganie je przesuwa, a dwuklik pokazuje pełny rozmiar.",
+    "Kopiowanie i przenoszenie zaznaczonych zdjęć do innego folderu idzie w tle z paskiem postępu i przyciskiem „Przerwij”. Duży film nie wygląda już na zawieszenie, a przy przenoszeniu na inny dysk oryginał znika dopiero po pełnej kopii.",
+    "Porządkowanie folderu kopii w rok\\miesiąc: kafelki i usuwanie do Kosza działają poprawnie także w trakcie. Obrót zdjęcia zmienionego w innym programie liczy się od jego obecnej orientacji.",
+    "Kafelki miesięcy i lat po oddaleniu pokazują zawsze 4 równe zdjęcia; pionowe zdjęcia nie rozpychają już okładki.",
+    "Przy pierwszym uruchomieniu Fototeka pyta, skąd wziąć zdjęcia: skopiować z telefonu lub karty albo dodać folder z komputera.",
+    "Kopia z urządzenia: folder kopii pojawia się w Fototece także wtedy, gdy wszystkie zdjęcia już w nim były, a pasek postępu nie cofa się. Kliknięcie w kalendarz przy oddalonym widoku pokazuje miesiące wybranego roku.",
+    "Okno mieści się na każdym ekranie, także na telewizorze z dużym powiększeniem obrazu oraz po przeniesieniu na inny monitor."
+   ],
+   "en": [
+    "Bigger tiles: the slider and Ctrl + wheel now enlarge photos up to one or two per screen, and big tiles stay sharp because they load a larger preview.",
+    "Zoom in the preview: Ctrl + wheel enlarges the open photo at the cursor, dragging moves it, and a double-click shows it in full size.",
+    "Copying and moving selected photos to another folder runs in the background with a progress bar and a “Stop” button. A big video no longer looks like a freeze, and when moving to another drive the original goes only after a complete copy.",
+    "Sorting a backup folder into year\\month: tiles and deleting to the Recycle Bin work correctly while it runs. Rotating a photo changed in another program starts from its current orientation.",
+    "Month and year tiles after zooming out always show 4 equal photos; portrait photos no longer stretch the cover.",
+    "On first start Fototeka asks where your photos should come from: copy them from a phone or card, or add a folder from this computer.",
+    "Device backup: the backup folder shows up in Fototeka even when all photos were already in it, and the progress bar no longer moves back. Clicking the calendar while zoomed out shows the months of the chosen year.",
+    "The window fits every screen, also on a TV with a large display scale and after you move it to another monitor."
+   ],
+   "de": [
+    "Größere Kacheln: Schieberegler und Strg + Mausrad vergrößern Fotos jetzt bis auf ein oder zwei pro Bildschirm, und große Kacheln bleiben scharf, weil sie eine größere Vorschau laden.",
+    "Zoom in der Vorschau: Strg + Mausrad vergrößert das geöffnete Foto am Mauszeiger, Ziehen verschiebt es, ein Doppelklick zeigt die volle Größe.",
+    "Kopieren und Verschieben ausgewählter Fotos in einen anderen Ordner läuft im Hintergrund mit Fortschrittsbalken und „Abbrechen“. Ein großes Video wirkt nicht mehr wie ein Hänger, und beim Verschieben auf ein anderes Laufwerk wird das Original erst nach vollständiger Kopie entfernt.",
+    "Sortieren eines Sicherungsordners nach Jahr\\Monat: Kacheln und Löschen in den Papierkorb funktionieren auch währenddessen richtig. Das Drehen eines in einem anderen Programm geänderten Fotos geht von seiner aktuellen Ausrichtung aus.",
+    "Monats- und Jahreskacheln nach dem Herauszoomen zeigen immer 4 gleich große Fotos; Hochformatfotos dehnen das Titelbild nicht mehr.",
+    "Beim ersten Start fragt Fototeka, woher die Fotos kommen sollen: vom Handy oder von der Karte kopieren oder einen Ordner vom Computer hinzufügen.",
+    "Gerätesicherung: Der Sicherungsordner erscheint in Fototeka auch dann, wenn alle Fotos schon darin waren, und der Fortschrittsbalken springt nicht mehr zurück. Ein Klick in den Kalender in der verkleinerten Ansicht zeigt die Monate des gewählten Jahres.",
+    "Das Fenster passt auf jeden Bildschirm, auch auf einen Fernseher mit starker Skalierung und nach dem Verschieben auf einen anderen Monitor."
+   ],
+   "fr": [
+    "Vignettes plus grandes : le curseur et Ctrl + molette agrandissent désormais les photos jusqu’à une ou deux par écran, et les grandes vignettes restent nettes grâce à un aperçu plus grand.",
+    "Zoom dans l’aperçu : Ctrl + molette agrandit la photo ouverte sous le curseur, le glisser la déplace et un double-clic l’affiche en taille réelle.",
+    "La copie et le déplacement des photos sélectionnées vers un autre dossier se font en arrière-plan, avec une barre de progression et un bouton « Arrêter ». Une grosse vidéo ne ressemble plus à un blocage, et lors d’un déplacement vers un autre disque l’original n’est supprimé qu’après une copie complète.",
+    "Tri d’un dossier de sauvegarde par année\\mois : les vignettes et la suppression vers la Corbeille fonctionnent correctement pendant le tri. La rotation d’une photo modifiée dans un autre programme part de son orientation actuelle.",
+    "Les vignettes des mois et des années affichent toujours 4 photos égales ; les photos en portrait ne déforment plus la couverture.",
+    "Au premier démarrage, Fototeka demande d’où viennent vos photos : les copier depuis un téléphone ou une carte, ou ajouter un dossier de l’ordinateur.",
+    "Sauvegarde d’appareil : le dossier de sauvegarde apparaît dans Fototeka même si toutes les photos s’y trouvaient déjà, et la barre de progression ne recule plus. Un clic dans le calendrier en vue éloignée affiche les mois de l’année choisie.",
+    "La fenêtre tient sur tous les écrans, y compris un téléviseur avec une forte mise à l’échelle et après son déplacement vers un autre moniteur."
+   ],
+   "es": [
+    "Miniaturas más grandes: el control deslizante y Ctrl + rueda amplían ahora las fotos hasta una o dos por pantalla, y las miniaturas grandes se ven nítidas porque cargan una vista previa mayor.",
+    "Zoom en la vista previa: Ctrl + rueda amplía la foto abierta en el cursor, al arrastrar se mueve y un doble clic la muestra a tamaño completo.",
+    "Copiar y mover las fotos seleccionadas a otra carpeta se hace en segundo plano, con barra de progreso y botón «Detener». Un vídeo grande ya no parece un bloqueo, y al mover a otro disco el original se elimina solo tras una copia completa.",
+    "Ordenar una carpeta de copia por año\\mes: las miniaturas y la eliminación a la Papelera funcionan bien también mientras dura. Girar una foto cambiada en otro programa parte de su orientación actual.",
+    "Las miniaturas de meses y años muestran siempre 4 fotos iguales; las fotos verticales ya no deforman la portada.",
+    "Al iniciarse por primera vez, Fototeka pregunta de dónde salen las fotos: copiarlas del teléfono o de la tarjeta, o añadir una carpeta del ordenador.",
+    "Copia de dispositivos: la carpeta de copia aparece en Fototeka aunque todas las fotos ya estuvieran en ella, y la barra de progreso ya no retrocede. Un clic en el calendario con la vista alejada muestra los meses del año elegido.",
+    "La ventana cabe en cualquier pantalla, también en un televisor con una escala grande y después de moverla a otro monitor."
+   ],
+   "it": [
+    "Miniature più grandi: il cursore e Ctrl + rotellina ingrandiscono ora le foto fino a una o due per schermo, e le miniature grandi restano nitide perché caricano un’anteprima più grande.",
+    "Zoom nell’anteprima: Ctrl + rotellina ingrandisce la foto aperta nel punto del cursore, trascinando la sposti e un doppio clic la mostra a grandezza intera.",
+    "La copia e lo spostamento delle foto selezionate in un’altra cartella avvengono in background, con barra di avanzamento e pulsante «Interrompi». Un video grande non sembra più un blocco, e spostando su un altro disco l’originale viene rimosso solo dopo una copia completa.",
+    "Riordino di una cartella di backup per anno\\mese: le miniature e l’eliminazione nel Cestino funzionano correttamente anche durante il riordino. La rotazione di una foto modificata in un altro programma parte dal suo orientamento attuale.",
+    "Le miniature di mesi e anni mostrano sempre 4 foto uguali; le foto verticali non deformano più la copertina.",
+    "Al primo avvio Fototeka chiede da dove prendere le foto: copiarle dal telefono o dalla scheda, oppure aggiungere una cartella dal computer.",
+    "Backup dai dispositivi: la cartella del backup compare in Fototeka anche quando tutte le foto c’erano già, e la barra di avanzamento non torna più indietro. Un clic sul calendario nella vista ridotta mostra i mesi dell’anno scelto.",
+    "La finestra entra in ogni schermo, anche su un televisore con un ingrandimento elevato e dopo lo spostamento su un altro monitor."
+   ]
+  },
+  {
    "version": "1.5.0",
    "pl": [
     "Kopia z telefonu, karty lub aparatu pokazuje postęp na bieżąco: pasek liczy bajty, przy kopiowanym pliku widać, ile już przeszło (np. 1,2 GB z 3,4 GB), a ⟳ przy „Urządzenia” obraca się i podaje procent. Duży film nie wygląda już na zawieszenie.",

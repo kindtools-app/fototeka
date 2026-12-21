@@ -7,6 +7,7 @@ const lb = $('#lb'), lbImg = $('#lbImg'), lbVideo = $('#lbVideo');
 function openLightbox(list, i) {
   LB.list = list;
   LB.i = i;
+  LB.openedAt = performance.now();
   lb.hidden = false;
   showLb();
 }
@@ -127,6 +128,8 @@ function closeLightbox() {
   lb.hidden = true;
   lbAbortLoads();
   lbImg.removeAttribute('src');
+  lbZoomReset();
+  LZ.key = ''; // the same photo opened again starts whole
   stopVideo();
   if (S.dirty[S.view]) renderCurrent(); // e.g. favourites changed while viewing
 }
@@ -140,15 +143,17 @@ function sizeLbImg(next) {
   const p = LB.list[LB.i];
   if (lb.hidden || !p || p.v || !src.naturalWidth) return;
   let w = src.naturalWidth, h = src.naturalHeight;
-  if (!src.src.includes('/api/view/') && p.w) {
+  if (!/\/api\/(view|full)\//.test(src.src) && p.w) {
     const k = Math.max(p.w, p.h) / Math.max(w, h);
     w *= k; h *= k;
   }
   const st = lbImg.parentElement.getBoundingClientRect();
   const s = Math.min(st.width / w, st.height / h, 1 / (devicePixelRatio || 1));
+  const oldWidth = lbImg.offsetWidth;
   lbImg.style.width = Math.round(w * s) + 'px';
   lbImg.style.height = Math.round(h * s) + 'px';
   lbImg.style.visibility = '';
+  lbZoomSized(oldWidth);
 }
 lbImg.addEventListener('load', () => sizeLbImg());
 window.addEventListener('resize', () => sizeLbImg());
@@ -266,7 +271,7 @@ function renderLbInfo() {
       ${p.la != null ? `<button data-act="map">${esc(t('Pokaż na mapie'))}</button>` : ''}
       <button data-act="trash" class="danger" title="${esc(t('Usuń do Kosza (Delete)'))}">${esc(t('Usuń'))}</button>
     </div>
-    <div class="keys">${esc(t('← → przełączanie · F ulubione · S zrzut ekranu · I Inne · R / L obrót · Delete usuń'))}${p.mp ? ' · ' + esc(t('M ruch')) : ''} · ${esc(t('Esc zamknij'))}</div>`;
+    <div class="keys">${esc(t('← → przełączanie · F ulubione · S zrzut ekranu · I Inne · R / L obrót · Delete usuń'))}${p.mp ? ' · ' + esc(t('M ruch')) : ''}${p.v ? '' : ' · ' + esc(t('Ctrl + kółko zoom'))} · ${esc(t('Esc zamknij'))}</div>`;
 }
 
 function toggleMotion() {
@@ -399,6 +404,7 @@ lb.addEventListener('wheel', (e) => {
   const info = $('#lbInfo');
   if (info.contains(e.target) && info.scrollHeight > info.clientHeight) return;
   e.preventDefault();
+  if (e.ctrlKey) { lbZoomTo(LZ.k * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.06 : 0.002)), e.clientX, e.clientY); return; } // lbzoom.js
   const now = Date.now();
   if (now - lastWheel < 250 || Math.abs(e.deltaY) < 4) return;
   lastWheel = now;

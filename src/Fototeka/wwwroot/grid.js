@@ -6,10 +6,22 @@
 // Layout: group header rows (year / month) and tile rows, each absolutely positioned at a computed height.
 // Tiles keep their data-i / data-id, so clicks, the context menu, selection and eachTile() work as before.
 
-const VG = { list: [], groups: [], rows: [], flat: false, cols: 1, size: 0, w: 0, height: 0, from: -1, to: -1, layer: null, stick: null, nodes: new Map() };
+const VG = { list: [], groups: [], rows: [], flat: false, cols: 1, size: 0, w: 0, tile: 0, height: 0, from: -1, to: -1, layer: null, stick: null, nodes: new Map() };
 const VG_GAP = 4;      // same as the .vrow gap
 const VG_HEAD = 46;    // group header height
 const VG_BUF = 900;    // px drawn above / below the visible area
+
+// Tile size (the slider, Ctrl + wheel): from TILE_MIN up to about the height of the photo area, so a row (or a square)
+// can fill the window with one or two photos. Above TILE_THUMB the 320 px thumbnails get blurry: such tiles load
+// a 1080 px version once they stay on screen for a moment (vgridSharpen).
+const TILE_MIN = 90, TILE_THUMB = 320;
+/** The biggest size for the window as it is now. */
+function tileMax() {
+  const h = $('#photoScroll').clientHeight;
+  return h > 0 ? Math.max(TILE_THUMB, Math.floor(h - VG_HEAD - 2 * VG_GAP)) : Math.max(TILE_THUMB, S.tile);
+}
+/** The size the grid uses: the chosen one, but no bigger than fits the window now (it may have been made smaller). */
+const tileNow = () => Math.min(S.tile, tileMax());
 
 // flat: one list without group headers (no grouping, or AI results ordered by match)
 function vgridSet(list, keyOf, titleOf, flat) {
@@ -107,10 +119,12 @@ function vgridLayout(force, keep = true) {
     return;
   }
   const ratio = S.shape === 'ratio';
-  const cols = vgridCols(S.tile, w);
-  if (!force && w === VG.w && (ratio || cols === VG.cols)) return;
+  const tile = tileNow();
+  const cols = vgridCols(tile, w);
+  if (!force && w === VG.w && (ratio ? tile === VG.tile : cols === VG.cols)) return;
   const anchor = keep ? vgridAnchor() : null;
   VG.w = w;
+  VG.tile = tile;
   VG.cols = cols;
   VG.size = (w - VG_GAP * (cols - 1)) / cols;
   const flat = VG.flat;
@@ -122,7 +136,7 @@ function vgridLayout(force, keep = true) {
     if (ratio) {
       // the row height follows the slider itself, not the square size of a whole number of columns: that one
       // stays the same over several slider steps (e.g. 280…320 px = 3 columns), so those steps changed nothing
-      for (const r of justify(ratios, g.start, g.end, w, S.tile, VG_GAP)) {
+      for (const r of justify(ratios, g.start, g.end, w, tile, VG_GAP)) {
         rows.push({ ...r, g, top: y });
         y += r.ht + VG_GAP;
       }
@@ -189,11 +203,13 @@ function vgridDraw() {
       const ht = Math.round(r.ht * 100) / 100;
       for (let i = r.start; i < r.end; i++) {
         const st = r.last || i < r.end - 1 ? `width:${(VG.ratios[i] * r.ht).toFixed(2)}px` : 'flex:1 1 0';
-        tiles += tileHtml(VG.list[i], `data-i="${i}" style="${st}"`);
+        const big = vgBig(VG.list[i], Math.min(r.ht, VG.ratios[i] * r.ht)) ? ' data-big="1"' : '';
+        tiles += tileHtml(VG.list[i], `data-i="${i}" style="${st}"${big}`);
       }
       html.push(`<div class="vrow" style="top:${r.top}px;height:${ht}px">${tiles}</div>`);
     } else {
-      for (let i = r.start; i < r.end; i++) tiles += tileHtml(VG.list[i], `data-i="${i}"`);
+      const big = (p) => (vgBig(p, VG.size) ? ' data-big="1"' : '');
+      for (let i = r.start; i < r.end; i++) tiles += tileHtml(VG.list[i], `data-i="${i}"${big(VG.list[i])}`);
       html.push(`<div class="vrow" style="top:${r.top}px">${tiles}</div>`);
     }
   }
@@ -206,6 +222,61 @@ function vgridDraw() {
   // thumbnails the browser already has (scrolled back, or the grid was rebuilt) show at once, without the fade-in
   for (const el of els) for (const img of el.querySelectorAll('img')) if (img.complete && img.naturalWidth) img.classList.add('ok', 'instant');
   vgridSyncChecks(VG.layer);
+  if (els.some((el) => el.querySelector('[data-big]'))) vgridSharpenSoon();
+}
+
+/** A photo (not a video) whose tile's shorter side, in screen pixels, is more than the thumbnail holds. */
+function vgBig(p, shortSide) {
+  return !p.v && shortSide * (window.devicePixelRatio || 1) > TILE_THUMB * 1.15;
+}
+
+// Big tiles: once scrolling pauses, the tiles on screen swap their thumbnail for a 1080 px thumbnail (/api/bigthumb, made
+// once and kept like the thumbnails). The thumbnail stays until it is decoded: no blank tile. Then the drawn rows just
+// outside the screen are only fetched (not decoded: memory), so they are sharp as soon as they are scrolled to.
+// A few at a time, and the next one is always chosen from what is on the page now: tiles that only flew past are not
+// asked for at all, and the usual thumbnails (same connections) are never held up.
+const VG_SHARP_MAX = 4;
+let vgSharpTimer = 0, vgSharpBusy = 0;
+const vgSharpFetched = new Set(); // addresses fetched ahead (or failed): not asked for again
+function vgridSharpenSoon() {
+  clearTimeout(vgSharpTimer);
+  vgSharpTimer = setTimeout(vgridSharpen, 60);
+}
+function vgridSharpen() {
+  if (!VG.layer) return;
+  const sc = $('#photoScroll').getBoundingClientRect();
+  if (!sc.height) return; // another view is shown
+  const mid = (sc.top + sc.bottom) / 2, todo = [];
+  for (const tile of VG.layer.querySelectorAll('.tile[data-big]:not([data-sharp])')) {
+    const b = tile.getBoundingClientRect();
+    const p = VG.list[+tile.dataset.i], img = tile.querySelector('img');
+    if (!p || !img || String(p.id) !== tile.dataset.id) continue;
+    const near = b.bottom >= sc.top - 200 && b.top <= sc.bottom + 200, url = bigTileUrl(p);
+    if (!near && vgSharpFetched.has(url)) continue;
+    todo.push({ tile, img, url, near, far: Math.abs((b.top + b.bottom) / 2 - mid) });
+  }
+  todo.sort((a, b) => b.near - a.near || a.far - b.far);
+  for (const t of todo) {
+    // one place stays free for a tile that comes on screen while the others are fetched ahead
+    if (vgSharpBusy >= (t.near ? VG_SHARP_MAX : VG_SHARP_MAX - 1)) break;
+    vgSharpBusy++;
+    const big = new Image();
+    let done;
+    if (t.near) {
+      t.tile.dataset.sharp = '1';
+      big.decoding = 'async';
+      big.src = t.url;
+      done = big.decode().then(() => {
+        if (!t.img.isConnected) return;
+        t.img.src = t.url;
+        t.img.classList.add('ok');
+      });
+    } else {
+      vgSharpFetched.add(t.url);
+      done = new Promise((ok) => { big.onload = big.onerror = ok; big.src = t.url; });
+    }
+    done.catch(() => {}).then(() => { vgSharpBusy--; vgridSharpen(); }); // could not be made: the thumbnail stays
+  }
 }
 
 // Group header: ○ (select the whole month / year) · TITLE · line · count ("STYCZEŃ 2025 ○ ──── 212 zdjęć")
@@ -245,5 +316,9 @@ function vgridResetRows() {
 let vgFrame = 0;
 $('#photoScroll').addEventListener('scroll', () => {
   if (!vgFrame) vgFrame = requestAnimationFrame(() => { vgFrame = 0; vgridDraw(); });
+  if (VG.layer?.querySelector('[data-big]:not([data-sharp])')) vgridSharpenSoon();
 }, { passive: true });
-new ResizeObserver(() => vgridLayout(false)).observe($('#photoGrid'));
+// the width sets the columns; the height sets the biggest tile size (tileMax)
+const vgResize = new ResizeObserver(() => { vgridLayout(false); if (typeof syncTileSlider === 'function') syncTileSlider(); });
+vgResize.observe($('#photoGrid'));
+vgResize.observe($('#photoScroll'));

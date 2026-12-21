@@ -32,6 +32,7 @@ const holds = (a, b) => !samePeriod(a, b) && a.y === b.y && (a.m == null || (a.m
 const periodKey = (P) => P.y * 10000 + (P.m || 0) * 100 + (P.d || 0);
 
 function setPeriod(P, level) {
+  if (typeof zoForPeriod === 'function') zoForPeriod(P); // month / year cards shown: follow the calendar (zoomout.js)
   S.period = P;
   if (P && !P.list) { S.cal.y = P.y; if (P.m) S.cal.m = P.m; }
   S.cal.level = level;

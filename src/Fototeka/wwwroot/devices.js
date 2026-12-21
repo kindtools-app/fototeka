@@ -29,7 +29,16 @@ function devBadgeStep(now) {
 }
 
 // bytes of a backup's new files dealt with so far, the file being read included
-const devBytesDone = (j) => Math.min(j.totalBytes, j.doneBytes + (j.current ? j.currentBytes : 0));
+// The bytes of the file being read count until it is done, but its temp file is moved away a moment before the file
+// is added to doneBytes (and a file already backed up may be read again to compare): the sum can dip for a second.
+// The bar only goes forward: the highest value seen in this job is kept.
+const devDoneMax = new Map(); // job (start and total) -> bytes
+function devBytesDone(j) {
+  const v = Math.min(j.totalBytes, j.doneBytes + (j.current ? j.currentBytes : 0));
+  const k = j.started + '|' + j.totalBytes, best = Math.max(v, devDoneMax.get(k) || 0);
+  devDoneMax.set(k, best);
+  return best;
+}
 
 function devRunning(d) { return d.job && (d.job.phase === 'scan' || d.job.phase === 'copy' || d.job.phase === 'ask'); }
 
@@ -92,7 +101,9 @@ function devUpdate(list, reminder) {
           : (j.phase === 'cancelled' ? (j.message ? t('Backup {0}: {1}', d.name, j.message) : t('Backup {0} przerwany: skopiowano {1}, pominięto {2}', d.name, nf.format(j.copied), nf.format(j.skipped)))
             : t('Backup {0}: skopiowano {1}, pominięto {2}', d.name, nf.format(j.copied), nf.format(j.skipped)))
             + (j.moved ? ', ' + t('usunięto z urządzenia {0}', nf.format(j.moved)) : '') + (j.failed ? ', ' + t('błędy: {0}', j.failed) : ''));
-        if (d.job.copied > 0) poll(); // new photos may have been added to the library
+        // the backup folder may have been added to the library (also when nothing was new: all skipped); the server
+        // adds it a moment after it reports the job done, so ask once more a little later
+        if (j.copied > 0 || j.skipped > 0) { poll(); setTimeout(poll, 1500); }
       }
     }
     DEV.jobs.set(d.id, key);

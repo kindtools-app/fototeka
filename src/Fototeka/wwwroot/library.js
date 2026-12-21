@@ -140,6 +140,45 @@ function scanBtnBusy(pct, title) {
   scanBtn.title = busy ? title : scanIdle.title;
 }
 
+// ---------------------------------------------------------------- start: no folders yet
+// Two ways to get photos: copy them from a phone / card (Devices) or show a folder already on the computer (folder
+// browser). Shown at every start until the library has a folder (also one added by the first backup), and the same
+// two buttons stay in the empty grid after "Później".
+const WELCOME_ICONS = {
+  dev: '<svg class="ico" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>',
+  folder: '<svg class="ico" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+};
+function welcomeGo(what) {
+  if (what === 'dev') openDevices();
+  else if (what === 'folder') { closeSettings(); openFolderBrowser(); }
+}
+function showWelcome() {
+  if (!$('#dev').hidden) return; // opened from the backup reminder: Devices is already the answer
+  const card = (k, title, text) => `<button type="button" class="welcome-card" data-welcome="${k}">${WELCOME_ICONS[k]}<b>${esc(title)}</b><span>${esc(text)}</span></button>`;
+  const d = dialog({
+    title: t('Witaj w Fototece'),
+    body: `<p>${et('Skąd wziąć zdjęcia? Możesz skopiować je z telefonu albo pokazać te, które masz już na komputerze.')}</p>`
+      + `<div class="welcome-cards">${card('dev', t('Skopiuj z telefonu lub karty'), t('Podłącz telefon kablem USB albo włóż kartę. Fototeka zrobi kopię na dysku i od razu ją pokaże.'))}`
+      + `${card('folder', t('Dodaj folder z komputera'), t('Wskaż folder, w którym masz już zdjęcia, np. Obrazy. Pliki zostają tam, gdzie są.'))}</div>`,
+    buttons: [{ label: t('Później'), value: null }],
+    init: (body) => {
+      body.querySelectorAll('[data-welcome]').forEach((b) => b.addEventListener('click', () => d.close(b.dataset.welcome)));
+      body.querySelector('[data-welcome]').focus();
+    },
+  });
+  d.then(welcomeGo);
+}
+/** The empty grid while the library has no folder: the same two choices. */
+function welcomeEmptyHtml() {
+  const btn = (k, label) => `<button type="button" class="welcome-btn" data-welcome="${k}">${WELCOME_ICONS[k]}${esc(label)}</button>`;
+  return `<div class="welcome-empty"><b>${et('Nie ma tu jeszcze zdjęć')}</b><span>${et('Skopiuj je z telefonu albo pokaż te, które masz już na komputerze.')}</span>`
+    + `<div>${btn('dev', t('Skopiuj z telefonu lub karty'))}${btn('folder', t('Dodaj folder z komputera'))}</div></div>`;
+}
+$('#photoEmpty').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-welcome]');
+  if (b) welcomeGo(b.dataset.welcome);
+});
+
 async function poll() {
   clearTimeout(pollTimer);
   if (pollBusy) { pollAgain = true; return; }
@@ -163,7 +202,7 @@ async function pollOnce() {
     renderRoots();
   }
   if (missing.length && !S.missingAsked) { S.missingAsked = true; askMissing(missing); }
-  if (!S.roots.length && !st.scanning && S.firstPoll) openSettings(true); // first run: show where to add folders
+  if (!S.roots.length && !st.scanning && S.firstPoll) showWelcome(); // nothing to show yet: where the photos can come from
   S.firstPoll = false;
   const prog = $('#progress');
   if (st.scanning) {
