@@ -15,9 +15,10 @@ const VG_BUF = 900;    // px drawn above / below the visible area
 // can fill the window with one or two photos. Above TILE_THUMB the 320 px thumbnails get blurry: such tiles load
 // a 1080 px version once they stay on screen for a moment (vgridSharpen).
 const TILE_MIN = 90, TILE_THUMB = 320;
-/** The biggest size for the window as it is now. */
+/** The biggest size for the window as it is now. The selection bar at the bottom does not count: selecting a photo
+ * must not change the size of the tiles. */
 function tileMax() {
-  const h = $('#photoScroll').clientHeight;
+  const area = $('#photoScroll').clientHeight, h = area && area + $('#selBar').offsetHeight;
   return h > 0 ? Math.max(TILE_THUMB, Math.floor(h - VG_HEAD - 2 * VG_GAP)) : Math.max(TILE_THUMB, S.tile);
 }
 /** The size the grid uses: the chosen one, but no bigger than fits the window now (it may have been made smaller). */

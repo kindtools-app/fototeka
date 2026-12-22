@@ -104,39 +104,12 @@ public sealed partial class Library
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 14);
-            using var br = new BinaryReader(fs);
-
-            // Returns (payload start, payload end) of the first child box of the given type inside [start, end).
-            (long, long)? Find(long start, long end, string type)
-            {
-                long pos = start;
-                while (pos + 8 <= end)
-                {
-                    fs.Position = pos;
-                    var hdr = br.ReadBytes(8);
-                    long size = (uint)(hdr[0] << 24 | hdr[1] << 16 | hdr[2] << 8 | hdr[3]);
-                    var t = System.Text.Encoding.Latin1.GetString(hdr, 4, 4);
-                    long hlen = 8;
-                    if (size == 1)
-                    {
-                        var ext = br.ReadBytes(8);
-                        size = 0;
-                        foreach (var b in ext) size = size << 8 | b;
-                        hlen = 16;
-                    }
-                    else if (size == 0) size = end - pos;
-                    if (size < hlen || pos + size > end) return null;
-                    if (t == type) return (pos + hlen, pos + size);
-                    pos += size;
-                }
-                return null;
-            }
-
+            (long, long)? Find(long start, long end, string type) => Mp4Boxes.Find(fs, start, end, type);
             if (Find(0, fs.Length, "moov") is not var (ms, me)) return null;
             if (Find(ms, me, "udta") is not var (us, ue)) return null;
             if (Find(us, ue, "©xyz") is not var (xs, xe) || xe - xs < 5 || xe - xs > 256) return null;
-            fs.Position = xs + 4; // 2 bytes string length + 2 bytes language
-            var s = System.Text.Encoding.UTF8.GetString(br.ReadBytes((int)(xe - xs - 4)));
+            // after 2 bytes string length + 2 bytes language
+            var s = System.Text.Encoding.UTF8.GetString(Mp4Boxes.Read(fs, xs + 4, (int)(xe - xs - 4)));
             if (Iso6709().Match(s) is { Success: true } m
                 && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var la)
                 && double.TryParse(m.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lo)

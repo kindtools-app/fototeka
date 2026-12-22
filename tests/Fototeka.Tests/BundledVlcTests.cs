@@ -48,9 +48,11 @@ public class BundledVlcTests
         foreach (var f in new[]
         {
             "libvlc.dll", "libvlccore.dll", "COPYING.txt",
+            "plugins/video_output/libdrawable_plugin.dll", // the picture in our window, not in one VLC opens itself
             "plugins/demux/libmp4_plugin.dll",                  // MP4/MOV
             "plugins/codec/libavcodec_plugin.dll",              // HEVC, H.264, AAC
             "plugins/video_output/libvmem_plugin.dll",          // thumbnails
+            "plugins/video_chroma/libchain_plugin.dll",         // thumbnails of rotated videos (rotation + scaling + colours)
             "plugins/video_output/libdirect3d11_plugin.dll",    // the player
             "plugins/audio_output/libmmdevice_plugin.dll",
         }) Assert.Contains(f, names);

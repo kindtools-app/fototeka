@@ -2,6 +2,69 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.5.3",
+   "pl": [
+    "Zaznaczenie zdjęcia nie zmienia już rozmiaru ani układu kafelków, gdy na dole pojawia się pasek akcji.",
+    "Strzałki, ✕ i licznik w podglądzie widać teraz także na jasnych zdjęciach.",
+    "Panel z danymi w podglądzie można schować przyciskiem obok ✕ albo klawiszem P. Zdjęcie jest wtedy większe.",
+    "Kółko myszy w podglądzie przechodzi do następnego zdjęcia także wtedy, gdy kursor jest nad filmem.",
+    "Przejście ze zdjęcia do filmu nie pokazuje już na chwilę szarej planszy.",
+    "Filmy widać w podglądzie także na komputerach bez zainstalowanego VLC.",
+    "Podpowiedzi strzałek w podglądzie mówią, czy prowadzą do nowszych, czy do starszych zdjęć.",
+    "Filmy w zwolnionym tempie startują bez dźwięku, bo telefon go zniekształca. Włącza go 🔇 pod filmem."
+   ],
+   "en": [
+    "Selecting a photo no longer changes the size or layout of the tiles when the action bar appears at the bottom.",
+    "The arrows, ✕ and the counter in the preview are now visible on bright photos too.",
+    "The details panel in the preview can be hidden with the button next to ✕ or the P key, for a bigger photo.",
+    "In the preview, the mouse wheel now moves to the next photo also when the pointer is over a video.",
+    "Moving from a photo to a video no longer shows a grey screen for a moment.",
+    "Videos are shown in the preview also on computers without VLC installed.",
+    "The tips of the arrows in the preview say whether they lead to newer or older photos.",
+    "Slow-motion videos start muted, because the phone distorts their sound. 🔇 below the video turns it on."
+   ],
+   "de": [
+    "Das Auswählen eines Fotos ändert Größe und Anordnung der Kacheln nicht mehr, wenn unten die Aktionsleiste erscheint.",
+    "Pfeile, ✕ und Zähler in der Vorschau sind jetzt auch auf hellen Fotos zu sehen.",
+    "Der Infobereich in der Vorschau lässt sich mit der Schaltfläche neben ✕ oder der Taste P ausblenden. Das Foto wird dann größer.",
+    "In der Vorschau wechselt das Mausrad jetzt auch dann zum nächsten Foto, wenn der Zeiger über einem Video steht.",
+    "Beim Wechsel von einem Foto zu einem Video erscheint nicht mehr kurz eine graue Fläche.",
+    "Videos sind in der Vorschau auch auf Computern ohne installiertes VLC zu sehen.",
+    "Die Tooltips der Pfeile in der Vorschau sagen, ob sie zu neueren oder älteren Fotos führen.",
+    "Zeitlupenvideos starten stumm, weil das Handy ihren Ton verzerrt. 🔇 unter dem Video schaltet ihn ein."
+   ],
+   "fr": [
+    "Sélectionner une photo ne change plus la taille ni la disposition des vignettes quand la barre d’actions apparaît en bas.",
+    "Les flèches, ✕ et le compteur de l’aperçu sont désormais visibles aussi sur les photos claires.",
+    "Le panneau d’infos de l’aperçu peut être masqué avec le bouton à côté de ✕ ou la touche P, pour une photo plus grande.",
+    "Dans l’aperçu, la molette passe à la photo suivante même quand le pointeur est sur une vidéo.",
+    "Le passage d’une photo à une vidéo n’affiche plus un écran gris pendant un instant.",
+    "Les vidéos s’affichent dans l’aperçu aussi sur les ordinateurs sans VLC installé.",
+    "Les infobulles des flèches de l’aperçu indiquent si elles mènent à des photos plus récentes ou plus anciennes.",
+    "Les vidéos au ralenti démarrent sans le son, car le téléphone le déforme. 🔇 sous la vidéo l’active."
+   ],
+   "es": [
+    "Seleccionar una foto ya no cambia el tamaño ni la disposición de las miniaturas cuando aparece abajo la barra de acciones.",
+    "Las flechas, ✕ y el contador de la vista previa ahora se ven también en las fotos claras.",
+    "El panel de datos de la vista previa se puede ocultar con el botón junto a ✕ o la tecla P, para ver la foto más grande.",
+    "En la vista previa, la rueda del ratón pasa a la foto siguiente también cuando el puntero está sobre un vídeo.",
+    "Al pasar de una foto a un vídeo ya no aparece por un momento una pantalla gris.",
+    "Los vídeos se ven en la vista previa también en ordenadores sin VLC instalado.",
+    "Los textos de ayuda de las flechas de la vista previa indican si llevan a fotos más recientes o más antiguas.",
+    "Los vídeos a cámara lenta empiezan sin sonido, porque el teléfono lo distorsiona. 🔇 debajo del vídeo lo activa."
+   ],
+   "it": [
+    "Selezionare una foto non cambia più la dimensione né la disposizione delle miniature quando in basso compare la barra delle azioni.",
+    "Le frecce, ✕ e il contatore nell’anteprima ora si vedono anche sulle foto chiare.",
+    "Il pannello dei dati nell’anteprima si può nascondere con il pulsante accanto a ✕ o il tasto P, per una foto più grande.",
+    "Nell’anteprima la rotellina del mouse passa alla foto successiva anche quando il puntatore è su un video.",
+    "Passando da una foto a un video non compare più per un attimo una schermata grigia.",
+    "I video si vedono nell’anteprima anche sui computer senza VLC installato.",
+    "I suggerimenti delle frecce nell’anteprima dicono se portano a foto più recenti o meno recenti.",
+    "I video al rallentatore partono senza audio, perché il telefono lo distorce. 🔇 sotto il video lo attiva."
+   ]
+  },
+  {
    "version": "1.5.2",
    "pl": [
     "Większe kafelki: suwak i Ctrl + kółko powiększają zdjęcia aż do jednego–dwóch na ekran, a duże kafelki są ostre, bo wczytują większy podgląd.",

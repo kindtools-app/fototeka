@@ -16,9 +16,11 @@ $files = @(
   'plugins\codec\libavcodec_plugin.dll', 'plugins\codec\libd3d11va_plugin.dll',
   'plugins\d3d11\libdirect3d11_filters_plugin.dll',
   'plugins\video_output\libdirect3d11_plugin.dll', 'plugins\video_output\libdirect3d9_plugin.dll',
+  'plugins\video_output\libdrawable_plugin.dll', # draws into our window; without it VLC opens a window of its own
   'plugins\video_output\libwingdi_plugin.dll', 'plugins\video_output\libvmem_plugin.dll',
   'plugins\video_chroma\libswscale_plugin.dll', 'plugins\video_chroma\libi420_nv12_plugin.dll',
   'plugins\video_chroma\libyuvp_plugin.dll',
+  'plugins\video_chroma\libchain_plugin.dll', # joins rotation, scaling and colours; without it rotated videos have no thumbnail
   'plugins\video_filter\libtransform_plugin.dll',
   'plugins\audio_output\libmmdevice_plugin.dll', 'plugins\audio_output\libwasapi_plugin.dll',
   'plugins\audio_mixer\libfloat_mixer_plugin.dll', 'plugins\audio_mixer\libinteger_mixer_plugin.dll',

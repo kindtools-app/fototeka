@@ -1,0 +1,414 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using Fototeka.WindowTest;
+using static Fototeka.WindowTest.Screen;
+
+// The window test: what the unit tests can't see. Starts a built Fototeka.exe on a throw-away profile with generated
+// pictures and videos, uses it like a person would and looks at the screen. README.md says when to run it.
+//   dotnet run --project tests\Fototeka.WindowTest -- <Fototeka.exe> [--vlc both|installed|bundled]
+// --attach <port>: only the checks of the page, in a page that is already open (no window, no videos).
+
+if (args.Length == 0) { Console.WriteLine("Użycie: Fototeka.WindowTest <Fototeka.exe> [--vlc both|installed|bundled] | --attach <port>"); return 2; }
+string? Option(string name) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+// frames and logs stay in the repository's own .test-tmp (like tools\smoke.ps1), not on the system disk
+var repo = AppContext.BaseDirectory;
+while (!File.Exists(Path.Combine(repo, "Fototeka.slnx"))) repo = Path.GetDirectoryName(repo) ?? throw new InvalidOperationException("uruchom test z repozytorium");
+var work = Path.Combine(repo, ".test-tmp", "window");
+int failed = 0;
+
+if (Option("--attach") is { } attach)
+{
+    using var page = await Page.Connect(int.Parse(attach), TimeSpan.FromSeconds(5));
+    var t = new Checks(page, 0, 0, work);
+    await t.PageOnly();
+    failed = t.Failed;
+}
+else
+{
+    UseRealPixels();
+    var exe = Path.GetFullPath(args[0]);
+    if (!File.Exists(exe)) { Console.WriteLine("Brak pliku: " + exe); return 2; }
+    Console.WriteLine($"{exe}\nwersja {FileVersionInfo.GetVersionInfo(exe).ProductVersion}");
+    foreach (var vlc in Option("--vlc") switch { "installed" => new[] { "installed" }, "bundled" => ["bundled"], _ => ["installed", "bundled"] })
+        failed += await Run(exe, vlc);
+}
+Console.WriteLine(failed == 0 ? "\nOK: wszystko przeszło" : $"\nNIE PRZESZŁO: {failed}");
+return failed == 0 ? 0 : 1;
+
+async Task<int> Run(string exe, string vlc)
+{
+    Console.WriteLine($"\n== {(vlc == "bundled" ? "wbudowany VLC (jak na komputerze bez VLC)" : "zainstalowany VLC")} ==");
+    var dir = Path.Combine(work, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + vlc);
+    var photos = Path.Combine(dir, "zdjecia");
+    Directory.CreateDirectory(photos);
+    foreach (var f in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "media"))) File.Copy(f, Path.Combine(photos, Path.GetFileName(f)));
+    const int port = 9336;
+    var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+    start.ArgumentList.Add(photos);
+    // its own data folder: never the user's photos, settings or scheduled tasks
+    start.Environment["FOTOTEKA_DATA"] = Path.Combine(dir, "dane");
+    start.Environment["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = $"--remote-debugging-port={port}";
+    if (vlc == "bundled") start.Environment["FOTOTEKA_VLC"] = "bundled"; else start.Environment.Remove("FOTOTEKA_VLC");
+    using var proc = Process.Start(start)!;
+    var bad = 1;
+    try
+    {
+        using var page = await Page.Connect(port, TimeSpan.FromSeconds(30));
+        if (!await page.Until("typeof S !== 'undefined' && S.photos && S.photos.length >= 23", 30000)) throw new InvalidOperationException("zdjęcia demo nie wczytały się w 30 s");
+        var main = Windows(proc.Id).OrderByDescending(w => w.W * w.H).First().Hwnd;
+        var t = new Checks(page, main, proc.Id, dir);
+        await t.Thumbnails();
+        await t.PageOnly();
+        await t.WindowChecks();
+        t.Log(Path.Combine(dir, "dane", "fototeka.log"));
+        bad = t.Failed;
+    }
+    catch (Exception ex) { Console.WriteLine("  ✗ test przerwany: " + ex.Message); }
+    finally
+    {
+        if (!proc.HasExited) { proc.Kill(true); proc.WaitForExit(10000); }
+    }
+    // this run's own folder; kept after a failure (frames, log)
+    if (bad == 0) for (int i = 0; i < 10 && Directory.Exists(dir); i++) try { Directory.Delete(dir, true); } catch { Thread.Sleep(500); }
+    else Console.WriteLine("  ślady: " + dir);
+    return bad;
+}
+
+sealed class Checks(Page page, nint main, int pid, string dir)
+{
+    public int Failed { get; private set; }
+
+    async Task Check(string name, Func<Task<string?>> run)
+    {
+        string? problem;
+        try { problem = await run(); }
+        catch (Exception ex) { problem = ex.Message; try { await Close(); } catch { /* the page is gone: the next check says so */ } }
+        if (problem != null) Failed++;
+        Console.WriteLine(problem == null ? $"  ✓ {name}" : $"  ✗ {name}: {problem}");
+    }
+
+    /// <summary>A check that reads the screen. The window comes to the top first and is watched all the time: with another
+    /// program over it the pixels say nothing about Fototeka, so the check runs again, and a window that stays covered is
+    /// reported as that and not as a fault of the program.</summary>
+    Task CheckScreen(string name, Func<Task<string?>> run) => Check(name, async () =>
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            string? over = await Front(), problem = null;
+            if (over == null)
+            {
+                using var stop = new CancellationTokenSource();
+                var watch = Task.Run(async () => { while (!stop.IsCancellationRequested && over == null) { over = Cover(main, pid); await Task.Delay(15); } });
+                try { problem = await run(); } finally { stop.Cancel(); await watch; }
+                if (over == null) return problem;
+            }
+            if (attempt == 3) return $"TEST NIEWAŻNY, okno zasłania {over}";
+            Console.WriteLine($"    (okno zasłoniło {over}, sprawdzam jeszcze raz)");
+            await Close();
+        }
+    });
+
+    /// <summary>Puts the window on top; null when it really is there, else what covers it.</summary>
+    async Task<string?> Front()
+    {
+        string? over = null;
+        for (int k = 0; k < 20; k++)
+        {
+            OnTop(main);
+            await Task.Delay(50);
+            if ((over = Cover(main, pid)) == null) return null;
+        }
+        return over;
+    }
+
+    /// <summary>The p… files in the order of their names: white, video, black, video, white…</summary>
+    const string Album = "S.photos.filter((p) => /^p\\d/.test(p.n)).sort((a, b) => a.n.localeCompare(b.n))";
+    Task Open(int i) => page.Eval($"openLightbox({Album}, {i}); 1");
+    async Task Close() { await page.Eval("if (!lb.hidden) closeLightbox(); clearSel(); 1"); await Task.Delay(100); }
+    async Task<int> Index() => (int)(await page.Eval("LB.i"))!;
+
+    /// <summary>First of all, right after the list is there: the grid asks for the same thumbnails at once, and later on
+    /// they are ready however long they took.</summary>
+    public Task Thumbnails() => Check("miniatury wszystkich filmów w 5 s od startu", async () => (string?)await page.Eval($$"""
+            const videos = {{Album}}.filter((p) => p.v);
+            if (videos.length !== 4) return `na liście są ${videos.length} filmy demo zamiast 4`;
+            const out = await Promise.all(videos.map(async (p) => {
+              const t0 = performance.now(), img = new Image();
+              img.src = thumbUrl(p);
+              const ok = await img.decode().then(() => true, () => false), ms = Math.round(performance.now() - t0);
+              return ok && ms <= 5000 ? null : `${p.n} ${ok ? (ms / 1000).toFixed(1) + ' s' : 'brak miniatury'}`;
+            }));
+            return out.filter(Boolean).join(', ') || null;
+            """));
+
+    public async Task PageOnly()
+    {
+        await page.Eval("document.querySelectorAll('#modal:not([hidden])').forEach((m) => { m.hidden = true; }); setView('photos'); 1"); // e.g. "Co nowego"
+
+        await Check("zaznaczenie zdjęcia nie rusza siatki", async () => (string?)await page.Eval("""
+            const wait = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))));
+            const now = () => { const r = $('#photoGrid .tile').getBoundingClientRect(), g = $('#photoScroll').getBoundingClientRect();
+              return [$('#photoGrid').clientWidth, Math.round(VG.height), VG.rows.length, Math.round(r.left - g.left), Math.round(r.top - g.top), Math.round(r.width), Math.round(r.height)].join('/'); };
+            const shape = S.shape, tile = S.tile, bad = [];
+            $('#photoScroll').scrollTop = 0;
+            for (const s of ['ratio', 'square'])
+              for (let z = 100; z <= 1000; z += z < 330 ? 15 : 150) {
+                S.shape = s; setTile(z); await wait();
+                const before = now();
+                selectItems([S.list[0]], true); updateSelBar(); await wait();
+                const on = now();
+                clearSel(); await wait();
+                const after = now();
+                if (before !== on || before !== after) bad.push(`${s} ${S.tile}: ${before} → ${on} → ${after}`);
+              }
+            S.shape = shape; setTile(tile); await wait();
+            return bad.length ? `${bad.length} układów, np. ${bad[0]}` : null;
+            """));
+
+        await Check("ostatni wiersz siatki da się przewinąć nad pasek zaznaczenia", async () => (string?)await page.Eval("""
+            const wait = () => new Promise((r) => setTimeout(r, 150));
+            const tile = S.tile;
+            setTile(320); selectItems([S.list[0]], true); updateSelBar(); await wait();
+            $('#photoScroll').scrollTop = 1e7; await wait();
+            const last = Math.max(...[...document.querySelectorAll('#photoGrid .tile')].map((e) => e.getBoundingClientRect().bottom));
+            const bar = $('#selBar').getBoundingClientRect().top;
+            clearSel(); setTile(tile); $('#photoScroll').scrollTop = 0; await wait();
+            return last > bar ? `kafelek kończy się na ${Math.round(last)}, pasek zaczyna na ${Math.round(bar)}` : null;
+            """));
+
+        await Check("panel danych chowa się (ⓘ, P), zdjęcie rośnie, wybór zostaje", async () =>
+        {
+            if ((bool)(await page.Eval("!$('#lbInfoBtn')"))!) return "nie ma przycisku ⓘ";
+            await Open(0); await Task.Delay(400);
+            const string state = "[lb.classList.contains('noinfo'), $('.lb-stage').clientWidth].join()";
+            var shown = (string)(await page.Eval(state))!;
+            await page.P(); await Task.Delay(150);
+            var hidden = (string)(await page.Eval(state))!;
+            await page.Right(); await page.Right(); await Task.Delay(300);
+            var next = (string)(await page.Eval(state))!;
+            var stored = (bool)(await page.Eval("pref('lbInfoHidden', false)"))!;
+            await page.Eval("$('#lbInfoBtn').click(); 1"); await Task.Delay(150);
+            var back = (string)(await page.Eval(state))!;
+            await Close();
+            if (!shown.StartsWith("false") || !hidden.StartsWith("true") || next != hidden || !stored || back != shown) return $"{shown} → {hidden} → {next} → {back}, zapisane: {stored}";
+            return int.Parse(hidden[5..]) > int.Parse(shown[6..]) ? null : "zdjęcie nie dostało więcej miejsca";
+        });
+
+        await Check("strzałki mówią, czy prowadzą do nowszych, czy do starszych", async () => (string?)await page.Eval("""
+            const l = S.photos.slice().sort((a, b) => (a.t < b.t ? 1 : -1)), tips = () => $('#lbPrev').title + ' ' + $('#lbNext').title;
+            openLightbox(l, 1); const desc = tips();
+            openLightbox(l.slice().reverse(), 1); const asc = tips();
+            openLightbox([l[3], l[1], l[5]], 1); const none = tips();
+            closeLightbox();
+            const want = [t('Nowsze (←)') + ' ' + t('Starsze (→)'), t('Starsze (←)') + ' ' + t('Nowsze (→)'), t('Poprzednie (←)') + ' ' + t('Następne (→)')];
+            return desc === want[0] && asc === want[1] && none === want[2] ? null : [desc, asc, none].join(' | ');
+            """));
+    }
+
+    public async Task WindowChecks()
+    {
+        await page.Eval("setPref('player', 'app'); S.player = 'app'; 1");
+
+        foreach (var (i, what) in new[] { (0, "białym"), (2, "czarnym") })
+            await CheckScreen($"przyciski i licznik podglądu widać na {what} zdjęciu", async () =>
+            {
+                await Open(i); await page.Eval("LB.i = " + i + "; 1");
+                await page.Until("lbImg.naturalWidth > 0 && lbImg.src.includes('/view/')", 5000);
+                await Task.Delay(400);
+                var bad = new List<string>();
+                foreach (var (id, name) in new[] { ("#lbPrev", "lewa strzałka"), ("#lbNext", "prawa strzałka"), ("#lbClose", "✕"), ("#lbInfoBtn", "ⓘ"), ("#lbPos", "licznik") })
+                {
+                    if (id == "#lbPrev" && i == 0) continue; // no earlier photo: the arrow is hidden
+                    if ((bool)(await page.Eval($"!$('{id}')"))!) { bad.Add(name + " (nie ma)"); continue; }
+                    var shot = Of(await Rect(id, 0.12));
+                    // the sign against its own background: the most common shade in the button and the one furthest from it
+                    var lum = shot.Pixels().Select(p => p.Luminance).ToList();
+                    var bg = lum.GroupBy(l => Math.Round(l, 2)).MaxBy(g => g.Count())!.Key;
+                    var sign = lum.MaxBy(l => Contrast(l, bg));
+                    if (Contrast(sign, bg) < 3) { bad.Add($"{name} (kontrast {Contrast(sign, bg):0.0})"); shot.Save(Path.Combine(dir, $"przycisk-{id[1..]}-{i}.bmp")); }
+                }
+                await Close();
+                return bad.Count == 0 ? null : string.Join(", ", bad);
+            });
+
+        await Check("kółko przechodzi po jednym przez zdjęcia i filmy, w dół i w górę", async () =>
+        {
+            await Open(0); await Task.Delay(500);
+            int n = (int)(await page.Eval("LB.list.length"))!;
+            foreach (var down in new[] { true, false })
+                for (int k = 1; k < n; k++)
+                {
+                    int from = await Index();
+                    var name = (string?)await page.Eval("LB.list[LB.i].n");
+                    var video = (bool)(await page.Eval("!!LB.list[LB.i].v"))!;
+                    if (video)
+                    {
+                        await Task.Delay(700); // the video's picture is there
+                        var h = VideoWindow(main);
+                        if (h == 0) { await Close(); return $"brak okna filmu ({name})"; }
+                        Wheel(h, down);
+                    }
+                    else { var r = await Rect(".lb-stage", 0, css: true); await page.Wheel(r.X + r.W / 2, r.Y + r.H / 2, down ? 120 : -120); }
+                    await Task.Delay(350);
+                    int to = await Index();
+                    if (to != from + (down ? 1 : -1)) { await Close(); return $"na {name} w {(down ? "dół" : "górę")}: z {from + 1} na {to + 1}"; }
+                }
+            await Close();
+            return null;
+        });
+
+        foreach (var i in new[] { 1, 3, 5, 7 })
+            foreach (var forward in new[] { true, false })
+                await CheckScreen($"wejście na film {i / 2 + 1} {(forward ? "z lewej" : "z prawej")}: bez błysku, film gra w podglądzie", () => Enter(i, forward));
+
+        await Check("klik i spacja pauzują film i wznawiają", async () =>
+        {
+            await Open(1);
+            const string playing = "$('#vcPlay').textContent === '⏸' && VLC.on";
+            if (!await page.Until("VLC.on && +$('#vcSeek').value > 0", 5000)) { await Close(); return "film nie ruszył"; }
+            string? bad = null;
+            foreach (var how in new[] { "klik", "spacja" })
+                foreach (var want in new[] { false, true })
+                {
+                    if (how == "klik") Click(VideoWindow(main)); else await page.Space();
+                    if (bad == null && !await page.Until(want ? playing : "$('#vcPlay').textContent === '▶'", 2000)) bad = $"{how} nie {(want ? "wznawia" : "pauzuje")}";
+                }
+            await Close();
+            return bad;
+        });
+
+        await Check("film w zwolnionym tempie startuje bez dźwięku, inne grają normalnie", async () =>
+        {
+            const string slow = "S.photos.filter((p) => p.n === 's01-slow.mp4')";
+            // the button in the page and what Windows really does with the program's sound
+            async Task<string?> Is(bool muted, string when)
+            {
+                var icon = await page.Until($"VLC.on && +$('#vcSeek').value > 0 && $('#vcMute').textContent === '{(muted ? "🔇" : "🔊")}'", 4000);
+                await Task.Delay(300);
+                var real = Sound.Muted(pid);
+                return icon && real == muted ? null : $"{when}: przycisk {await page.Eval("$('#vcMute').textContent")}, dźwięk w Windows {(real is { } m ? m ? "wyciszony" : "włączony" : "nieznany")}";
+            }
+            try
+            {
+                await Open(1);
+                if (await Is(false, "zwykły film") is { } a) return a;
+                await Close(); await page.Eval($"openLightbox({slow}, 0); 1");
+                if (await Is(true, "zwolniony film") is { } b) return b;
+                await page.Eval("$('#vcMute').click(); 1");
+                if (await Is(false, "zwolniony po kliknięciu 🔇") is { } c) return c;
+                await Close(); await page.Eval($"openLightbox({slow}, 0); 1");
+                if (await Is(true, "zwolniony otwarty ponownie") is { } d) return d;
+                // straight to another video, without closing the preview
+                await page.Eval($"openLightbox([...{slow}, ...{Album}.filter((p) => p.v)], 0); 1");
+                if (await Is(true, "zwolniony w albumie") is { } e) return e;
+                await page.Right();
+                if (await Is(false, "zwykły zaraz po zwolnionym") is { } f) return f;
+                await page.Left();
+                if (await Is(true, "powrót do zwolnionego") is { } g) return g;
+                await Close(); await Task.Delay(700);
+                return Sound.Muted(pid) == true ? "po zamknięciu podglądu program zostaje wyciszony w Windows" : null;
+            }
+            finally { await Close(); }
+        });
+
+        await Check("film otwarty po przerwanym pokazie slajdów gra dalej", async () =>
+        {
+            await page.Eval($"SS.vid = 'play'; SS.ord = 'seq'; {Album}.slice(1, 3).forEach((p) => S.sel.add(p.id)); updateSelBar(); ssStart(); 1");
+            try
+            {
+                if (!await page.Until("SS.video && VLC.on && !VLC.hold", 8000)) return "pokaz nie doszedł do filmu";
+                await Task.Delay(1200);
+                await page.Right(); await Task.Delay(300); // the video starts to fade out
+                await page.Esc(); await Open(1); await Task.Delay(1800);
+                return (bool)(await page.Eval("!SS.on && VLC.on && !lb.hidden"))! ? null : "film w podglądzie się zatrzymał";
+            }
+            finally { await page.Eval("if (SS.on) ssStop(); 1"); await Close(); await Task.Delay(300); }
+        });
+
+        await Check("wybór schowanego panelu zostaje po ponownym wczytaniu", async () =>
+        {
+            await page.Eval("setPref('lbInfoHidden', true); 1");
+            await page.Reload(); await Task.Delay(800);
+            await page.Until("typeof S !== 'undefined' && S.photos && S.photos.length >= 23", 15000);
+            var ok = (bool)(await page.Eval("lb.classList.contains('noinfo')"))!;
+            await page.Eval("setPref('lbInfoHidden', false); 1");
+            return ok ? null : "panel wrócił";
+        });
+    }
+
+    /// <summary>Films the screen while the preview goes from a photo to a video.</summary>
+    async Task<string?> Enter(int i, bool forward)
+    {
+        await Open(forward ? i - 1 : i + 1);
+        await page.Until("lbImg.naturalWidth > 0 && lbImg.src.includes('/view/')", 5000);
+        await Task.Delay(600);
+        // a point inside every shape of photo and video: the screen shows the photo there, then the video
+        var stage = await Rect(".lb-stage", 0);
+        int w = Math.Max(20, stage.W / 12), h = Math.Max(20, stage.H / 24);
+        int x = stage.X + stage.W / 2 - w / 2, y = stage.Y + stage.H * 74 / 100;
+        var photo = Grab(x, y, w, h)[w / 2, h / 2];
+        var frames = new List<(double Ms, Rgb C)>();
+        using var stop = new CancellationTokenSource();
+        var clock = Stopwatch.StartNew();
+        var film = Task.Factory.StartNew(() =>
+        {
+            while (!stop.IsCancellationRequested) { var s = Grab(x, y, w, h); frames.Add((clock.Elapsed.TotalMilliseconds, s[w / 2, h / 2])); Thread.Sleep(2); }
+        }, TaskCreationOptions.LongRunning);
+        await Task.Delay(60);
+        if (forward) await page.Right(); else await page.Left();
+        await Task.Delay(1600);
+        stop.Cancel(); await film;
+
+        // is the video itself there and moving (its thumbnail is not), in the preview and not in a window of its own?
+        var pic = await Rect("#lbVlcPic", 0);
+        var a = Of(pic); await Task.Delay(120);
+        var b = Of(pic);
+        int changed = 0; // places where the green bar came or went
+        for (int gy = 0; gy < 60; gy++)
+            for (int gx = 0; gx < 60; gx++)
+                if (Bar(a[a.W * gx / 60, a.H * gy / 60]) != Bar(b[b.W * gx / 60, b.H * gy / 60])) changed++;
+        var moving = changed > 5;
+        var whole = Grab(stage.X, stage.Y, stage.W, stage.H); // for the trace: the preview as it was, still open
+        var extra = Windows(pid).Where(v => v.Hwnd != main).Select(v => $"„{v.Title}”").ToList();
+        await Close();
+
+        var bad = new List<string>();
+        if (extra.Count > 0) bad.Add("osobne okno " + string.Join(", ", extra));
+        if (!moving) bad.Add("obraz filmu nie porusza się w podglądzie");
+        bool Video(Rgb c) => c.R > 150 && c.B > 150 && c.G < 110 || Bar(c);
+        // how long the screen showed something that is neither the photo nor the video
+        double grey = 0, other = 0; Rgb? seen = null;
+        for (int k = 0; k + 1 < frames.Count; k++)
+        {
+            var (ms, c) = frames[k]; var len = frames[k + 1].Ms - ms;
+            if (c.Near(photo.R, photo.G, photo.B, 25) && !frames.Take(k).Any(f => Video(f.C)) || Video(c)) continue;
+            if (c.Near(105, 105, 105, 12)) grey += len; else { other += len; seen ??= c; }
+        }
+        if (grey > 0) bad.Add($"szara plansza {grey:0} ms");
+        if (other > 35) bad.Add($"obce klatki {other:0} ms (np. {seen})"); // up to two frames of the page itself are not seen as a flash
+        if (!frames.Any(f => Video(f.C))) bad.Add("ani jednej klatki filmu");
+        if (bad.Count > 0) whole.Save(Path.Combine(dir, $"film-{i}-{(forward ? "l" : "p")}.bmp"));
+        return bad.Count == 0 ? null : string.Join(", ", bad) + $" [{frames.Count} klatek]";
+    }
+
+    public void Log(string file)
+    {
+        var errors = File.Exists(file) ? File.ReadLines(file).Where(l => l.Contains("strona: ")).ToList() : [];
+        if (errors.Count > 0) Failed++;
+        Console.WriteLine(errors.Count == 0 ? "  ✓ bez błędów strony w dzienniku" : $"  ✗ błędy strony w dzienniku: {errors[0]}");
+    }
+
+    static bool Bar(Rgb c) => c.G > 150 && c.R < 110 && c.B < 110;
+    static double Contrast(double a, double b) => (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    static Shot Of((int X, int Y, int W, int H) r) => Grab(r.X, r.Y, Math.Max(1, r.W), Math.Max(1, r.H));
+
+    /// <summary>An element's place on the screen in real pixels (or in the page's own: css), without a margin on each side.</summary>
+    async Task<(int X, int Y, int W, int H)> Rect(string selector, double margin, bool css = false)
+    {
+        var r = (JsonArray)(await page.Eval($"(() => {{ const r = $('{selector}').getBoundingClientRect(); return [r.left, r.top, r.width, r.height, devicePixelRatio]; }})()"))!;
+        var v = r.Select(n => (double)n!).ToArray();
+        double k = css ? 1 : v[4];
+        var (ox, oy) = css ? (0, 0) : Origin(main);
+        return ((int)(ox + (v[0] + v[2] * margin) * k), (int)(oy + (v[1] + v[3] * margin) * k), (int)(v[2] * (1 - 2 * margin) * k), (int)(v[3] * (1 - 2 * margin) * k));
+    }
+}

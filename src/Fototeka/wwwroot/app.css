@@ -522,7 +522,7 @@ button.toggle.on { background: var(--danger); border-color: var(--danger); color
 .lb-stage img, .lb-stage video { max-width: 100%; max-height: 100%; object-fit: contain; }.lb-stage video { width: 100%; height: 100%; background: #000; }
 .lb-stage img.zoomed { cursor: grab; } .lb-stage img.dragging { cursor: grabbing; }
 .lb-vlc { position: absolute; left: 72px; right: 72px; top: 60px; bottom: 34px; display: flex; flex-direction: column; }
-.lb-vlc-pic { flex: 1; min-height: 0; background: #000; }
+.lb-vlc-pic { flex: 1; min-height: 0; background: #000 center / contain no-repeat; }
 .lb-vlc-bar { display: flex; align-items: center; gap: 10px; padding: 8px 0 0; font-size: 12px; color: #c9cbcf; font-variant-numeric: tabular-nums; }
 .lb-vlc-bar button { width: 34px; height: 30px; padding: 0; font-size: 15px; }
 .lb-vlc-bar #vcSeek { flex: 1; }
@@ -535,7 +535,15 @@ button.toggle.on { background: var(--danger); border-color: var(--danger); color
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 34px; width: 52px; height: 80px; line-height: 1; }
 .lb-nav.prev { left: 10px; } .lb-nav.next { right: 10px; }
 .lb-close { position: absolute; top: 10px; right: 10px; font-size: 18px; width: 40px; height: 40px; }
-.lb-pos { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; font-size: 12px; color: #999; }
+.lb-infobtn { position: absolute; top: 10px; right: 58px; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; }
+.lb.noinfo .lb-info { display: none; }
+.lb-pos { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 10px; font-size: 12px; color: #fff; pointer-events: none; }
+/* over the photo: a dark background and a light edge, so they show on a white photo as well as on a black one */
+.lb-stage > .lb-nav, .lb-stage > .lb-infobtn, .lb-stage > .lb-close, .lb-pos { background: rgba(20,20,20,.62); }
+.lb-stage > .lb-nav, .lb-stage > .lb-infobtn, .lb-stage > .lb-close { border: 1px solid rgba(255,255,255,.45); box-shadow: 0 1px 6px rgba(0,0,0,.35); }
+.lb-stage > .lb-nav:hover, .lb-stage > .lb-infobtn:hover, .lb-stage > .lb-close:hover { background: rgba(60,60,60,.85); }
+.lb-pos:empty { display: none; }
+.lb-stage:has(#lbVideo:not([hidden])) .lb-pos { background: none; color: #999; } /* the video's own controls are there */
 .lb-info { flex: 0 0 300px; background: #1c1c1c; border-left: 1px solid #3c3c3c; padding: 18px; overflow-y: auto; font-size: 13px; user-select: text; }
 .lb-info h3 { margin: 0 0 14px; font-size: 15px; word-break: break-all; }
 .lb-info dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
@@ -770,6 +778,8 @@ body.hide-tabmap #tabs [data-view="map"], body.hide-tabmap button[data-act="map"
 @media (max-width: 860px) { .pers-cols { flex-direction: column; } .pers-list { flex-basis: auto; width: 100%; } .pers-picwrap { width: 100%; } }
 
 /* ---- zooming out into months and years (zoomout.js) */
+/* the scroll bar's place is always kept: when it appears (the selection bar takes some height) the tiles stay as they are */
+#photoScroll { scrollbar-gutter: stable; }
 #photoScroll.zo-hide { flex: 0 0 0; height: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; }
 .zo[hidden] { display: none; }
 .zo-hint { color: var(--muted); font-size: 12px; margin: 10px 0 4px; }

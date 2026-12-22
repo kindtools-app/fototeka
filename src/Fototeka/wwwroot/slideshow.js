@@ -119,6 +119,7 @@ function ssStop() {
   clearTimeout(SS.timer);
   cancelAnimationFrame(SS.raf);
   clearTimeout(SS.idle);
+  clearTimeout(SS.outTimer); // a video fading out: it would stop one opened in the preview meanwhile
   SS.leaving = false;
   SS.afterOut = null;
   vlcStop();
@@ -241,7 +242,7 @@ function ssVideoOut(then) {
   SS.leaving = true;
   VLC.onState = null; // its reports no longer move the show
   vlcSend('fade:0:1000');
-  setTimeout(() => {
+  SS.outTimer = setTimeout(() => {
     SS.leaving = false;
     vlcStop();
     $('#ssVid').hidden = true;

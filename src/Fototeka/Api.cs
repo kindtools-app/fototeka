@@ -293,6 +293,10 @@ public static class Api
             return Results.File(file, "video/mp4", enableRangeProcessing: true);
         });
 
+        // The browser's own player (used when VLC can't be loaded) asks whether a video starts muted; VLC knows it itself.
+        app.MapGet("/api/slowmo/{id:int}", async (int id) =>
+            library.Get(id) is { Video: true } p ? Results.Json(await Task.Run(() => SlowMotion.HasStretchedSound(p.Path))) : Results.NotFound());
+
         app.MapPost("/api/play/{id:int}", (int id, string? player) =>
             WithItem(library, id, p => Shell.Play(p.Path, player == "vlc")));
 

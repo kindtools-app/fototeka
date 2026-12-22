@@ -193,6 +193,68 @@ public class VideoMetaTests
         Assert.Null(Library.Mp4Location(f));
     }
 
+    /// <param name="capture">com.android.capture.fps as phones write it (32-bit float), null = none</param>
+    static byte[] Recorded(float? capture, uint frames, uint seconds, bool isoMeta = false, bool wideTimes = false)
+    {
+        static byte[] U(params uint[] v) => v.SelectMany(x => new[] { (byte)(x >> 24), (byte)(x >> 16), (byte)(x >> 8), (byte)x }).ToArray();
+        static byte[] Key(string name) => TestFiles.Box("mdta", System.Text.Encoding.ASCII.GetBytes(name));
+        static byte[] Hdlr(string type) => TestFiles.Box("hdlr", [.. U(0, 0), .. System.Text.Encoding.ASCII.GetBytes(type), .. new byte[13]]);
+        static byte[] Trak(string type, byte[] mdhd, uint samples) => TestFiles.Box("trak", TestFiles.Box("mdia",
+            [.. TestFiles.Box("mdhd", mdhd), .. Hdlr(type), .. TestFiles.Box("minf", TestFiles.Box("stbl", TestFiles.Box("stsz", U(0, 0, samples))))]));
+        var time = wideTimes ? U(1u << 24, 0, 0, 0, 0, 90000, 0, seconds * 90000, 0) : U(0, 0, 0, 90000, seconds * 90000, 0);
+        var meta = Array.Empty<byte>();
+        if (capture is { } c)
+        {
+            var keys = TestFiles.Box("keys", [.. U(0, 2), .. Key("com.android.version"), .. Key("com.android.capture.fps")]);
+            var ilst = TestFiles.Box("ilst", [
+                .. TestFiles.Box("\0\0\0\u0001", TestFiles.Box("data", [.. U(1, 0), .. "15"u8.ToArray()])),
+                .. TestFiles.Box("\0\0\0\u0002", TestFiles.Box("data", U(23, 0, BitConverter.SingleToUInt32Bits(c))))]);
+            meta = TestFiles.Box("meta", [.. isoMeta ? U(0) : [], .. Hdlr("mdta"), .. keys, .. ilst]);
+        }
+        return [.. TestFiles.Box("ftyp", "mp42\0\0\0\0mp42isom"u8.ToArray()), .. TestFiles.Box("mdat", new byte[256]),
+            .. TestFiles.Box("moov", [.. TestFiles.Box("mvhd", new byte[100]), .. meta, .. Trak("soun", U(0, 0, 0, 48000, seconds * 48000, 0), 99999), .. Trak("vide", time, frames)])];
+    }
+
+    [Theory]
+    [InlineData(240f, 2092u, 71u, true)]   // Galaxy Z Fold5: 9 s recorded, 71 s played
+    [InlineData(120f, 300u, 10u, true)]
+    [InlineData(60f, 300u, 10u, true)]     // half the speed
+    [InlineData(60f, 600u, 10u, false)]    // an ordinary 60 fps video
+    [InlineData(30f, 299u, 10u, false)]
+    [InlineData(240f, 2400u, 10u, false)]  // many frames, played at the full speed: normal sound
+    [InlineData(1f, 300u, 10u, false)]     // a time-lapse
+    [InlineData(null, 300u, 10u, false)]
+    public void Slow_motion_is_known_by_its_recording_speed(float? capture, uint frames, uint seconds, bool slow)
+    {
+        using var dir = new TempDir();
+        var f = Path.Combine(dir.Path, "VID.mp4");
+        foreach (var iso in new[] { false, true })
+            foreach (var wide in new[] { false, true })
+            {
+                File.WriteAllBytes(f, Recorded(capture, frames, seconds, iso, wide));
+                Assert.Equal(slow, SlowMotion.HasStretchedSound(f));
+            }
+    }
+
+    [Fact]
+    public void Slow_motion_is_known_by_the_Samsung_mark_and_broken_files_are_not_slow_motion()
+    {
+        using var dir = new TempDir();
+        var f = Path.Combine(dir.Path, "VID.mp4");
+        var plain = Recorded(30, 300, 10);
+        File.WriteAllBytes(f, [.. plain, .. TestFiles.Box("sefd", "SlowMotion_Data528:4536*SEFH....SEFT"u8.ToArray())]);
+        Assert.True(SlowMotion.HasStretchedSound(f));
+        File.WriteAllBytes(f, [.. plain, .. TestFiles.Box("sefd", "Other_Data....SEFH....SEFT"u8.ToArray())]);
+        Assert.False(SlowMotion.HasStretchedSound(f));
+        var slow = Recorded(240, 2092, 71);
+        foreach (var cut in new[] { 0, 7, 40, slow.Length / 2, slow.Length - 20 })
+        {
+            File.WriteAllBytes(f, slow[..cut]);
+            Assert.False(SlowMotion.HasStretchedSound(f));
+        }
+        Assert.False(SlowMotion.HasStretchedSound(Path.Combine(dir.Path, "none.mp4")));
+    }
+
     [Fact]
     public void Mpeg_ts_is_told_apart_from_typescript()
     {

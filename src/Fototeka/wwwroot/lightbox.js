@@ -9,13 +9,32 @@ function openLightbox(list, i) {
   LB.i = i;
   LB.openedAt = performance.now();
   lb.hidden = false;
+  lbNavTitles();
   showLb();
+}
+/** The arrows follow the order of the list (the grid). When that is an order of dates, their tips say where each one
+ * leads: with the newest first, "previous" is a newer photo. Other lists (AI results) keep "previous" / "next". */
+function lbNavTitles() {
+  const l = LB.list;
+  let up = false, down = false; // dates growing / falling along the list
+  for (let k = 1; k < l.length && !(up && down); k++) { if (l[k].t > l[k - 1].t) up = true; else if (l[k].t < l[k - 1].t) down = true; }
+  $('#lbPrev').title = up === down ? t('Poprzednie (←)') : down ? t('Nowsze (←)') : t('Starsze (←)');
+  $('#lbNext').title = up === down ? t('Następne (→)') : down ? t('Starsze (→)') : t('Nowsze (→)');
 }
 function stopVideo() {
   vlcStop();
   lbVideo.pause();
   lbVideo.removeAttribute('src');
   lbVideo.load();
+  if (LB.muteBefore != null) { lbVideo.muted = LB.muteBefore; LB.muteBefore = null; }
+}
+/** The browser's player: a slow-motion video starts muted (its sound is stretched), the next one sounds as before. */
+async function playInPage(p) {
+  const slow = await api(`/api/slowmo/${p.id}`).catch(() => false);
+  if (lb.hidden || LB.list[LB.i]?.id !== p.id) return; // moved on meanwhile
+  if (slow && LB.muteBefore == null) { LB.muteBefore = lbVideo.muted; lbVideo.muted = true; }
+  lbVideo.src = viewUrl(p);
+  lbVideo.play().catch(() => {});
 }
 
 // ---- built-in VLC player (videos in the app window, including HEVC). The host (EmbeddedPlayer.cs) draws
@@ -23,8 +42,9 @@ function stopVideo() {
 const vlcHost = window.chrome && window.chrome.webview;
 // pic: the element the native picture is laid over (null = the preview's #lbVlcPic); onState: the slideshow's
 // listener for the host's reports while it plays a video (null in the preview); hold: the native picture stays hidden
-// (the slideshow shows it only from the first frame, until then its thumbnail stands there)
-const VLC = { on: false, token: 0, len: 0, seeking: false, hiddenByModal: false, volDrag: false, volHold: 0, pic: null, onState: null, hold: false };
+// (the slideshow shows it only from the first frame, until then its thumbnail stands there); veil: the preview waits
+// for the first frame the same way (an empty native window showed as a grey board)
+const VLC = { on: false, token: 0, len: 0, seeking: false, hiddenByModal: false, volDrag: false, volHold: 0, pic: null, onState: null, hold: false, veil: false };
 const vlcSend = (m) => vlcHost && vlcHost.postMessage('vlc:' + m);
 
 function vlcRect() {
@@ -45,14 +65,31 @@ function vlcPlay(p, pic = null, onState = null, hold = false) {
   vlcUi({ t: 0, len: VLC.len, playing: true });
   vlcSend(`play:${p.id}:${VLC.token}`);
   requestAnimationFrame(vlcRect);
+  VLC.veil = !pic;
+  if (pic) return; // the slideshow has its own thumbnail and decides itself when to show the video
+  // The native window is in its place from the start, only transparent: hidden, it had another size and VLC fitted
+  // the picture to it only once shown (a flash). When it can't be transparent, it stays hidden after all.
+  if (window.fotoVlcLayered === false) VLC.hold = true;
+  else vlcSend('alpha:0');
+  $('#lbVlcPic').style.backgroundImage = `url("${thumbUrl(p)}")`;
+  const token = VLC.token;
+  setTimeout(() => { if (VLC.token === token) vlcFirstFrame(); }, 2500); // no report of the first frame: show it anyway
+}
+/** The preview: the video's first frame is there, its picture takes the place of the thumbnail. */
+function vlcFirstFrame() {
+  if (!VLC.on || !VLC.veil) return;
+  VLC.veil = false;
+  if (VLC.hold) { VLC.hold = false; vlcRect(); }
+  else vlcSend('fade:255:120');
 }
 function vlcStop() {
   if (!VLC.on) return;
   VLC.on = false;
   VLC.pic = null;
   VLC.onState = null;
-  VLC.hold = false;
+  VLC.hold = VLC.veil = false;
   $('#lbVlc').hidden = true;
+  $('#lbVlcPic').style.backgroundImage = '';
   vlcSend('stop');
 }
 function vlcUi(s) {
@@ -86,7 +123,7 @@ window.fotoVlc = (s) => {
     if (!lbVideo.hidden || LB.list[LB.i]?.v) showLbError(true);
     return;
   }
-  if (VLC.on && s.token === VLC.token) vlcUi(s);
+  if (VLC.on && s.token === VLC.token) { vlcUi(s); if (s.t > 0) vlcFirstFrame(); }
 };
 new ResizeObserver(vlcRect).observe($('#lbVlcPic'));
 window.addEventListener('resize', vlcRect);
@@ -172,10 +209,8 @@ function showLb() {
   lbVideo.loop = false;
   if (p.v) lbAbortLoads();
   if (p.v && S.vlcEmbed) vlcPlay(p);
-  else if (p.v) {
-    lbVideo.src = viewUrl(p);
-    lbVideo.play().catch(() => {});
-  } else {
+  else if (p.v) playInPage(p);
+  else {
     // show the (cached) thumbnail at once, swap in the full image when it has loaded —
     // HEIC is converted on first view (~2 s), so the photo is visible right away instead of a blank screen
     const token = (LB.token = (LB.token || 0) + 1);
@@ -206,6 +241,13 @@ function showLb() {
     };
     full.onerror = () => { if (LB.token === token) lbImg.dispatchEvent(new Event('error')); };
   }
+  // the thumbnails of videos next to this one, decoded: they stand there at once when we get to them
+  LB.posters = [LB.i, LB.i + 1, LB.i - 1].map((j) => LB.list[j]).filter((x) => x && x.v && S.vlcEmbed).map((x) => {
+    const img = new Image();
+    img.src = thumbUrl(x);
+    img.decode().catch(() => {});
+    return img;
+  });
   $('#lbPos').textContent = `${LB.i + 1} / ${LB.list.length}`;
   $('#lbPrev').style.visibility = LB.i > 0 ? '' : 'hidden';
   $('#lbNext').style.visibility = LB.i < LB.list.length - 1 ? '' : 'hidden';
@@ -271,7 +313,7 @@ function renderLbInfo() {
       ${p.la != null ? `<button data-act="map">${esc(t('Pokaż na mapie'))}</button>` : ''}
       <button data-act="trash" class="danger" title="${esc(t('Usuń do Kosza (Delete)'))}">${esc(t('Usuń'))}</button>
     </div>
-    <div class="keys">${esc(t('← → przełączanie · F ulubione · S zrzut ekranu · I Inne · R / L obrót · Delete usuń'))}${p.mp ? ' · ' + esc(t('M ruch')) : ''}${p.v ? '' : ' · ' + esc(t('Ctrl + kółko zoom'))} · ${esc(t('Esc zamknij'))}</div>`;
+    <div class="keys">${esc(t('← → przełączanie · F ulubione · S zrzut ekranu · I Inne · R / L obrót · Delete usuń'))}${p.mp ? ' · ' + esc(t('M ruch')) : ''}${p.v ? '' : ' · ' + esc(t('Ctrl + kółko zoom'))} · ${esc(t('P panel'))} · ${esc(t('Esc zamknij'))}</div>`;
 }
 
 function toggleMotion() {
@@ -326,6 +368,16 @@ $('#lbErr').addEventListener('click', (e) => {
 $('#lbPrev').addEventListener('click', () => step(-1));
 $('#lbNext').addEventListener('click', () => step(1));
 $('#lbClose').addEventListener('click', closeLightbox);
+// the info panel can be hidden for a bigger photo (button or P); remembered, also after a restart
+function setLbInfo(show) {
+  lb.classList.toggle('noinfo', !show);
+  $('#lbInfoBtn').title = show ? t('Ukryj panel z danymi (P)') : t('Pokaż panel z danymi (P)');
+  setPref('lbInfoHidden', !show);
+  sizeLbImg(); // the photo takes the new space; a zoomed one keeps its size on the screen (lbZoomSized)
+}
+// the button must not keep the keyboard focus (space would press it again)
+$('#lbInfoBtn').addEventListener('click', (e) => { setLbInfo(lb.classList.contains('noinfo')); e.currentTarget.blur(); });
+if (pref('lbInfoHidden', false)) setLbInfo(false);
 $('.lb-stage').addEventListener('click', (e) => { if (e.target.classList.contains('lb-stage')) closeLightbox(); });
 $('#lbInfo').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
@@ -387,6 +439,7 @@ document.addEventListener('keydown', (e) => {
     else if (e.key === 'm' || e.key === 'M') lbAction('motion');
     else if (e.key === 's' || e.key === 'S') lbAction('shot');
     else if (e.key === 'i' || e.key === 'I') lbAction('other');
+    else if (e.key === 'p' || e.key === 'P') setLbInfo(lb.classList.contains('noinfo'));
     else if (e.key === ' ' && VLC.on) vlcSend('toggle');
     else return;
     e.preventDefault();
@@ -405,8 +458,13 @@ lb.addEventListener('wheel', (e) => {
   if (info.contains(e.target) && info.scrollHeight > info.clientHeight) return;
   e.preventDefault();
   if (e.ctrlKey) { lbZoomTo(LZ.k * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.06 : 0.002)), e.clientX, e.clientY); return; } // lbzoom.js
-  const now = Date.now();
-  if (now - lastWheel < 250 || Math.abs(e.deltaY) < 4) return;
-  lastWheel = now;
-  step(e.deltaY > 0 ? 1 : -1);
+  lbWheelStep(e.deltaY);
 }, { passive: false });
+function lbWheelStep(deltaY) {
+  const now = Date.now();
+  if (now - lastWheel < 250 || Math.abs(deltaY) < 4) return;
+  lastWheel = now;
+  step(deltaY > 0 ? 1 : -1);
+}
+// over a video the wheel goes to VLC's native window, which passes it on (EmbeddedPlayer)
+window.fotoVlcWheel = (deltaY) => { if (!lb.hidden && VLC.on && !modalOpen()) lbWheelStep(deltaY); };

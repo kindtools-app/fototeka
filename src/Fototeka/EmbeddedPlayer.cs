@@ -51,6 +51,8 @@ public sealed class EmbeddedPlayer : IDisposable
             _lastMove = now;
             _send("window.fotoVlcMove && window.fotoVlcMove()");
         };
+        // nor the wheel: in the preview it goes to the next / previous photo, also over a video
+        _surface.Wheel += (deltaY) => _send($"window.fotoVlcWheel && window.fotoVlcWheel({deltaY})");
     }
 
     bool _pageClicks; // after "clicks:page", until the next play: a click on the picture goes to the page
@@ -137,6 +139,17 @@ public sealed class EmbeddedPlayer : IDisposable
             try { a(); } catch { /* a failed command must not stop the player thread */ }
     }
 
+    // A slow-motion video starts muted; the choice made for it (🔇) ends with it. Windows remembers a program's mute even
+    // after it is closed, so it has to be taken back every time. After Stop, not before: no scrap of the sound is heard.
+    bool _quiet, _muteBefore;
+
+    void Unquiet()
+    {
+        if (!_quiet) return;
+        _quiet = false;
+        VlcSound.Muted = _muteBefore;
+    }
+
     void Ui(Action a) => _surface.Dispatcher.BeginInvoke(a);
 
     // runs on the command thread
@@ -178,6 +191,12 @@ public sealed class EmbeddedPlayer : IDisposable
                 Q(() =>
                 {
                     _token = token;
+                    if (SlowMotion.HasStretchedSound(path))
+                    {
+                        if (!_quiet) _muteBefore = VlcSound.Muted;
+                        _quiet = true;
+                        VlcSound.Muted = true;
+                    }
                     // a path, not a URI: names with "%20", "#" etc. must reach VLC unchanged
                     using var media = new Media(_vlc!, path, FromType.FromPath);
                     _player!.Play(media);
@@ -208,7 +227,7 @@ public sealed class EmbeddedPlayer : IDisposable
             case "stop":
                 Hide();
                 Fade(255, 0); // the next video (e.g. in the preview) is opaque again
-                Q(() => { _token = -1; _player?.Stop(); });
+                Q(() => { _token = -1; _player?.Stop(); Unquiet(); });
                 break;
             case "hide":
                 Hide();
@@ -270,7 +289,7 @@ public sealed class EmbeddedPlayer : IDisposable
     /// thread, so it goes through the command thread like every other call; the window never waits more than ~3 s.</summary>
     public void Dispose()
     {
-        Q(() => { _token = -1; _player?.Stop(); });
+        Q(() => { _token = -1; _player?.Stop(); Unquiet(); });
         _queue.CompleteAdding();
         if (_worker != null && !_worker.Join(3000))
         {
@@ -287,6 +306,8 @@ public sealed class EmbeddedPlayer : IDisposable
     {
         public event Action? Clicked;
         public event Action? MouseMoved;
+        /// <summary>The wheel turned over the picture, without Ctrl; positive = down, as deltaY in the page.</summary>
+        public event Action<int>? Wheel;
         IntPtr _lastPos = -1;
 
         protected override HandleRef BuildWindowCore(HandleRef parent)
@@ -338,17 +359,50 @@ public sealed class EmbeddedPlayer : IDisposable
             if (msg == WM_LBUTTONUP) { Clicked?.Invoke(); handled = true; }
             // Windows also sends a move when the window changes under a still cursor: only real moves count
             else if (msg == WM_MOUSEMOVE && lParam != _lastPos) { _lastPos = lParam; MouseMoved?.Invoke(); }
+            else if (msg == WM_PAINT)
+            {
+                // until VLC draws: really black (the control's own "black" is the theme's dark grey)
+                var dc = BeginPaint(hwnd, out var ps);
+                FillRect(dc, ref ps.Paint, GetStockObject(BLACK_BRUSH));
+                EndPaint(hwnd, ref ps);
+                handled = true;
+                return IntPtr.Zero;
+            }
+            else if (msg == WM_MOUSEWHEEL)
+            {
+                var w = wParam.ToInt64(); // low word: keys held, high word: signed delta, positive = away from the user
+                if ((w & MK_CONTROL) == 0) Wheel?.Invoke(-(short)(w >> 16));
+                handled = true;
+            }
             return base.WndProc(hwnd, msg, wParam, lParam, ref handled);
         }
 
         const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_CLIPCHILDREN = 0x02000000;
         const int SS_NOTIFY = 0x100, SS_BLACKRECT = 0x4;
-        const int WM_LBUTTONUP = 0x202, WM_MOUSEMOVE = 0x200;
+        const int WM_LBUTTONUP = 0x202, WM_MOUSEMOVE = 0x200, WM_MOUSEWHEEL = 0x20A, MK_CONTROL = 0x8, WM_PAINT = 0xF, BLACK_BRUSH = 4;
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr CreateWindowEx(int exStyle, string cls, string name, int style, int x, int y, int w, int h,
             IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
 
         [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct PAINTSTRUCT
+        {
+            public IntPtr Dc;
+            public int Erase;
+            public RECT Paint;
+            public int Restore, IncUpdate;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public byte[] Reserved;
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr BeginPaint(IntPtr hwnd, out PAINTSTRUCT ps);
+        [DllImport("user32.dll")] static extern bool EndPaint(IntPtr hwnd, ref PAINTSTRUCT ps);
+        [DllImport("user32.dll")] static extern int FillRect(IntPtr dc, ref RECT r, IntPtr brush);
+        [DllImport("gdi32.dll")] static extern IntPtr GetStockObject(int i);
     }
 }
