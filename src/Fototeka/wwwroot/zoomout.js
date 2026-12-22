@@ -128,8 +128,21 @@ function zoIn(card, origin) {
   else zoExit(origin, { y, m });
 }
 
+/** Nothing left in the chosen period (its last photo was just deleted): out at once, whatever the size of the tiles,
+ * to the months of that year, or to all years when the year is empty too. true = handled here. */
+function zoFromEmpty(origin) {
+  const P = S.period;
+  if (S.view !== 'photos' || S.list.length || !P || aiActive()) return false;
+  const left = filtered();
+  if (!left.length) return false; // the filters leave nothing anywhere: no cards to show
+  if (!P.list && P.m && left.some((p) => p.y === P.y)) zoShow('months', origin, { y: P.y });
+  else zoShow('years', origin, null);
+  return true;
+}
+
 /** Ctrl + wheel over the grid when it is already at its smallest; true = handled here. */
 function zoFromGrid(steps, e) {
+  if (steps > 0 && performance.now() >= ZO.lock && zoFromEmpty({ x: e.clientX, y: e.clientY })) return true;
   if (steps <= 0 || tileNow() > TILE_MIN || performance.now() < ZO.lock || !zoCanEnter()) return false;
   const P = S.period, origin = { x: e.clientX, y: e.clientY };
   // in a month (or a day): out to the months of its year, like "a level up" in the calendar

@@ -38,7 +38,8 @@ public sealed class MainWindow : Window
         Height = 900;
         MinWidth = MinW;
         MinHeight = MinH;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        var place = WindowPlace.Load(Program.DataDir);
+        WindowStartupLocation = place == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.Manual;
         Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1c, 0x1c, 0x1c));
         _player = new EmbeddedPlayer(videoPath ?? (_ => null), js =>
         {
@@ -64,6 +65,7 @@ public sealed class MainWindow : Window
         });
         StateChanged += (_, _) =>
         {
+            if (WindowState != WindowState.Minimized) _openState = WindowState;
             FitMaximized();
             SendState();
             // back from maximized / minimized: the size to return to may come from a larger screen
@@ -77,8 +79,16 @@ public sealed class MainWindow : Window
             HwndSource.FromHwnd(hwnd)?.AddHook(MaxInfoHook);
             HwndSource.FromHwnd(hwnd)?.AddHook(ScreenHook);
             NoTransitions(hwnd);
-            FitToScreen(); // before the window is shown
+            // before the window is shown: as it was when it closed
+            if (place != null) PlaceWindow(hwnd, place);
+            FitToScreen();
+            if (place is { Maximized: true })
+            {
+                HideUntilDrawn(hwnd);
+                WindowState = WindowState.Maximized;
+            }
         };
+        Closing += (_, _) => SavePlace();
 
         Loaded += async (_, _) =>
         {
@@ -212,7 +222,7 @@ public sealed class MainWindow : Window
     /// <summary>A folder came from Explorer's menu while Fototeka runs: the window comes to the front and the page says so.</summary>
     public void BringToFront(string? script)
     {
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized) WindowState = _openState;
         Show();
         Activate();
         Topmost = true; Topmost = false; // to the front also when Windows would only flash the taskbar button
@@ -317,6 +327,43 @@ public sealed class MainWindow : Window
         }
     }
 
+    // ------------------------------------------------------------------ the same place on the next start
+
+    WindowState _openState; // the last state that was not minimized
+
+    void PlaceWindow(IntPtr hwnd, WindowPlace saved)
+    {
+        var s = saved.Rect;
+        var r = new RECT { Left = s.Left, Top = s.Top, Right = s.Right, Bottom = s.Bottom };
+        // the screen it was on, or the nearest one there is now
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(MonitorFromRect(ref r, 2 /* MONITOR_DEFAULTTONEAREST */), ref mi)) return;
+        var p = WindowFit.Inside(saved, new ScreenRect(mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right, mi.rcWork.Bottom),
+            System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX, MinW, MinH);
+        SetWindowPos(hwnd, IntPtr.Zero, p.Left, p.Top, p.Width, p.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    void SavePlace()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+        ScreenRect rect;
+        if (!_fullScreen && WindowState == WindowState.Normal)
+        {
+            if (!GetWindowRect(hwnd, out var r)) return;
+            rect = new ScreenRect(r.Left, r.Top, r.Right, r.Bottom);
+        }
+        else
+        {
+            var b = _fullScreen ? _fullPrevBounds : RestoreBounds; // units, not pixels
+            if (b.IsEmpty) return;
+            rect = new ScreenRect((int)Math.Round(b.Left * dpi.DpiScaleX), (int)Math.Round(b.Top * dpi.DpiScaleY),
+                (int)Math.Round(b.Right * dpi.DpiScaleX), (int)Math.Round(b.Bottom * dpi.DpiScaleY));
+        }
+        new WindowPlace((_fullScreen ? _fullPrevState : _openState) == WindowState.Maximized, rect, dpi.DpiScaleX).Save(Program.DataDir);
+    }
+
     // ------------------------------------------------------------------ never larger than the screen
 
     const double MinW = 900, MinH = 520;
@@ -411,6 +458,53 @@ public sealed class MainWindow : Window
             if (hr != 0) Marshal.ThrowExceptionForHR(hr);
         }
         catch (Exception ex) { FileOps.LogQuiet("Okno: animacje DWM", ex); }
+    }
+
+    /// <summary>
+    /// A window that starts maximized gets its size only while it is shown, so for a moment Windows showed it white,
+    /// before the first drawing in that size. It stays cloaked (there, but not on the screen) until it is drawn.
+    /// </summary>
+    void HideUntilDrawn(IntPtr hwnd)
+    {
+        if (!Cloak(hwnd, true)) return;
+        var limit = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; // never stays hidden
+        void Show()
+        {
+            limit.Stop();
+            PaintDark(hwnd); // WPF's first picture may still be on its way: 1 start in 5 was white for 50 ms
+            Cloak(hwnd, false);
+        }
+        limit.Tick += (_, _) => Show();
+        limit.Start();
+        ContentRendered += (_, _) => Dispatcher.BeginInvoke(Show, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>The whole window in the color of its background, at once (WPF draws on a thread of its own).</summary>
+    static void PaintDark(IntPtr hwnd)
+    {
+        if (!GetClientRect(hwnd, out var r)) return;
+        var dc = GetDC(hwnd);
+        if (dc == IntPtr.Zero) return;
+        var brush = CreateSolidBrush(0x1c1c1c);
+        FillRect(dc, ref r, brush);
+        DeleteObject(brush);
+        ReleaseDC(hwnd, dc);
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [DllImport("user32.dll")] static extern int FillRect(IntPtr dc, ref RECT r, IntPtr brush);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(int color);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+
+    static bool Cloak(IntPtr hwnd, bool on)
+    {
+        try
+        {
+            int v = on ? 1 : 0;
+            return DwmSetWindowAttribute(hwnd, 13 /* DWMWA_CLOAK */, ref v, sizeof(int)) == 0;
+        }
+        catch (Exception ex) { FileOps.LogQuiet("Okno: ukrycie do narysowania", ex); return false; }
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);

@@ -137,6 +137,10 @@ static class Screen
     /// <summary>The corner of the window's client area on the screen: the page starts there.</summary>
     public static (int X, int Y) Origin(nint hwnd) { var p = new POINT(); ClientToScreen(hwnd, ref p); return (p.X, p.Y); }
 
+    public static bool Maximized(nint hwnd) => IsZoomed(hwnd);
+    public static (int Left, int Top, int W, int H) Place(nint hwnd) { GetWindowRect(hwnd, out var r); return (r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top); }
+    public static void Move(nint hwnd, int x, int y, int w, int h) => SetWindowPos(hwnd, 0, x, y, w, h, 0x14 /* no z-order, no focus */);
+
     public static void UseRealPixels() => SetProcessDpiAwarenessContext(-4);
 
     static string Text(nint h) { var s = new StringBuilder(256); GetWindowText(h, s, 256); return s.ToString(); }
@@ -156,6 +160,7 @@ static class Screen
     [DllImport("user32.dll")] static extern int GetWindowLong(nint h, int i);
     [DllImport("user32.dll")] static extern bool GetClientRect(nint h, out RECT r);
     [DllImport("user32.dll")] static extern bool IsIconic(nint h);
+    [DllImport("user32.dll")] static extern bool IsZoomed(nint h);
     [DllImport("user32.dll")] static extern nint WindowFromPoint(POINT p);
     [DllImport("user32.dll")] static extern nint GetAncestor(nint h, uint what);
     [DllImport("user32.dll")] static extern bool ClientToScreen(nint h, ref POINT p);

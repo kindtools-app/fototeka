@@ -101,7 +101,8 @@ function setTile(v) {
   S.tile = Math.round(Math.min(tileMax(), Math.max(TILE_MIN, v)));
   syncTileSlider();
   setPref('tile', S.tile);
-  vgridLayout(true); // the photo at the top of the window stays there
+  // the photo at the top of the window stays there; already the biggest / smallest, or the same columns: nothing moves
+  vgridLayout(false);
 }
 tileSize.addEventListener('input', () => setTile(posToTile(+tileSize.value)));
 // Ctrl + wheel over the photos = the size slider (up = bigger). A mouse notch is two slider steps; a touchpad pinch
@@ -672,6 +673,11 @@ async function rotateItem(p, dir, force = false) {
   }
   Object.assign(p, r.item);
   S.gen = r.gen;
-  for (const el of tileEls(p.id)) { const img = el.querySelector('img'); img.classList.remove('ok'); img.src = thumbUrl(p); }
+  for (const el of tileEls(p.id)) {
+    el.querySelector('img.big')?.remove(); // the sharp version of a big tile: made again, turned
+    delete el.dataset.sharp;
+    const img = el.querySelector('img'); img.classList.remove('ok'); img.src = thumbUrl(p);
+  }
+  vgridSharpenSoon();
   if (!lb.hidden && LB.list[LB.i] === p) { lbImg.src = viewUrl(p); renderLbInfo(); }
 }

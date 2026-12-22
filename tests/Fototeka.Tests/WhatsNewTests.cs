@@ -74,6 +74,24 @@ public class WhatsNewTests
         }
     }
 
+    /// <summary>1.5.4 reached the Store with a window that left out 1.5.0 and 1.5.2: 1.5.6 lists all since 1.4.1 (22.12.2026).</summary>
+    [Theory]
+    [InlineData("1.4.1", "1.5.6", "1.5.6 1.5.5 1.5.4 1.5.3 1.5.2 1.5.0")]
+    [InlineData("1.5.4", "1.5.6", "1.5.6 1.5.5 1.5.4 1.5.3 1.5.2 1.5.0")]
+    [InlineData("1.5.5", "1.5.6", "1.5.6 1.5.5 1.5.4 1.5.3 1.5.2 1.5.0")]
+    [InlineData("1.4.0", "1.5.6", "1.5.6 1.5.5 1.5.4 1.5.3 1.5.2 1.5.0 1.4.1")]
+    [InlineData("1.5.6", "1.5.7", "1.5.7")]
+    public void Everything_since_1_4_1_is_listed_once_more_in_1_5_6(string from, string to, string listed)
+    {
+        using var s = typeof(WhatsNew).Assembly.GetManifestResourceStream("whatsnew.json");
+        Assert.NotNull(s);
+        var releases = WhatsNew.Parse(new StreamReader(s!).ReadToEnd()).Releases.Where(r => r.Version <= V("1.5.6")).ToList();
+        releases.Add(new(V("1.5.7"), new Dictionary<string, string[]> { ["pl"] = ["x"] }));
+        var n = new WhatsNew(V(to), releases, "") { From = V(from) }.Get(update: true, "pl");
+        Assert.Equal(listed.Split(' '), n.Sections.Select(x => x.Version));
+        Assert.Empty(n.More);
+    }
+
     [Fact]
     public void Embedded_notes_cover_this_version_in_every_language()
     {

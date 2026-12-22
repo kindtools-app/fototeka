@@ -5,7 +5,7 @@ Ten test uruchamia gotowy `Fototeka.exe` na jednorazowym profilu, ze zdjęciami 
 człowiek i patrzy na piksele ekranu. Twoich zdjęć, ustawień i zadań nie dotyka.
 
 ```
-dotnet run --project tests\Fototeka.WindowTest -- <ścieżka do Fototeka.exe> [--vlc both|installed|bundled]
+dotnet run --project tests\Fototeka.WindowTest -- <ścieżka do Fototeka.exe> [--vlc both|installed|bundled] [--start]
 ```
 
 Domyślnie wszystko idzie dwa razy: z zainstalowanym VLC i z wbudowanym (jak na komputerze bez VLC), razem ok. 2 min.
@@ -19,7 +19,7 @@ ze śladami (klatki, dziennik) w `.test-tmp\window`, jego ścieżkę test wypisu
 
 1. `dotnet test tests\Fototeka.Tests` – wszystkie testy.
 2. `tools\smoke.ps1 -Exe <exe>` – składnia skryptów i zakładki.
-3. Test okna na **tym samym exe, który ma być wydany**, oba przebiegi (`--vlc both`).
+3. Test okna na **tym samym exe, który ma być wydany**, oba przebiegi (`--vlc both`). Samo otwieranie okna po ponownym uruchomieniu: `--start` (ok. 20 s).
 4. Ręcznie to, czego żaden test nie widzi: nowości z tego wydania, dźwięk filmu, kopia z telefonu, jeśli coś się w niej zmieniło.
 5. Test użytkownika i jego „wydajemy”.
 

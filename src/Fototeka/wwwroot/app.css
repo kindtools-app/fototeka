@@ -612,6 +612,7 @@ button.toggle.on { background: var(--danger); border-color: var(--danger); color
 .sm-cur { font-size: 11px; margin: 10px 0 8px; }
 #smartSave { width: 100%; }#alFree.warn { color: #ff6b6b; }
 .tile img.instant { transition: none; }
+.tile img.big { position: absolute; inset: 0; } /* the sharp version of a big tile, over its thumbnail (grid.js) */
 
 /* ---------------------------------------------------------------- settings panel (⚙ in the title bar) */
 .setbtn { margin-left: auto; border: 0; background: transparent; font-size: 18px; padding: 4px 10px; color: var(--muted); }

@@ -219,6 +219,13 @@ function vgridDraw() {
   tpl.innerHTML = html.join('');
   const els = [...tpl.content.children];
   added.forEach((k, j) => VG.nodes.set(k, els[j]));
+  if (VG.sharp?.size) {
+    for (const el of els) for (const tile of el.querySelectorAll('.tile[data-big]')) {
+      const b = VG.sharp.get(bigTileUrl(VG.list[+tile.dataset.i]));
+      if (b) { tile.querySelector('img').after(b); tile.dataset.sharp = '1'; }
+    }
+    VG.sharp = null;
+  }
   VG.layer.append(tpl.content);
   // thumbnails the browser already has (scrolled back, or the grid was rebuilt) show at once, without the fade-in
   for (const el of els) for (const img of el.querySelectorAll('img')) if (img.complete && img.naturalWidth) img.classList.add('ok', 'instant');
@@ -232,7 +239,9 @@ function vgBig(p, shortSide) {
 }
 
 // Big tiles: once scrolling pauses, the tiles on screen swap their thumbnail for a 1080 px thumbnail (/api/bigthumb, made
-// once and kept like the thumbnails). The thumbnail stays until it is decoded: no blank tile. Then the drawn rows just
+// once and kept like the thumbnails). It is laid over the thumbnail, which stays under it, so the browser keeps the
+// thumbnail in memory: the next zoom step builds the tiles again and draws it at once. With a changed src it could be
+// dropped, and the new tiles were empty and faded in (the whole grid flashed dark). Then the drawn rows just
 // outside the screen are only fetched (not decoded: memory), so they are sharp as soon as they are scrolled to.
 // A few at a time, and the next one is always chosen from what is on the page now: tiles that only flew past are not
 // asked for at all, and the usual thumbnails (same connections) are never held up.
@@ -254,7 +263,7 @@ function vgridSharpen() {
     if (!p || !img || String(p.id) !== tile.dataset.id) continue;
     const near = b.bottom >= sc.top - 200 && b.top <= sc.bottom + 200, url = bigTileUrl(p);
     if (!near && vgSharpFetched.has(url)) continue;
-    todo.push({ tile, img, url, near, far: Math.abs((b.top + b.bottom) / 2 - mid) });
+    todo.push({ p, tile, img, url, near, far: Math.abs((b.top + b.bottom) / 2 - mid) });
   }
   todo.sort((a, b) => b.near - a.near || a.far - b.far);
   for (const t of todo) {
@@ -268,9 +277,10 @@ function vgridSharpen() {
       big.decoding = 'async';
       big.src = t.url;
       done = big.decode().then(() => {
-        if (!t.img.isConnected) return;
-        t.img.src = t.url;
-        t.img.classList.add('ok');
+        if (!t.img.isConnected || bigTileUrl(t.p) !== t.url) return; // gone, or rotated meanwhile
+        big.className = 'big ok instant';
+        big.alt = '';
+        t.img.after(big);
       });
     } else {
       vgSharpFetched.add(t.url);
@@ -311,7 +321,11 @@ function vgridSyncChecks(root) {
 function vgridResetRows() {
   VG.from = VG.to = -1;
   VG.nodes.clear();
-  if (VG.layer) VG.layer.innerHTML = '';
+  // the sharp pictures on the page go over to the new tiles (vgridDraw): a step of the size must not sharpen them again
+  VG.sharp = new Map();
+  if (!VG.layer) return;
+  for (const b of VG.layer.querySelectorAll('img.big')) VG.sharp.set(b.getAttribute('src'), b);
+  VG.layer.innerHTML = '';
 }
 
 let vgFrame = 0;

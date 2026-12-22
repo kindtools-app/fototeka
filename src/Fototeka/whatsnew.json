@@ -2,6 +2,39 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.5.6",
+   "pl": [
+    "Okno otwiera się tak, jak je zostawisz: zmaksymalizowane albo w tym samym rozmiarze i miejscu.",
+    "Kafelki nie migają już przy powiększaniu.",
+    "Ctrl + kółko w dół działa też w pustym miesiącu, np. po usunięciu ostatniego zdjęcia: wracasz do miesięcy."
+   ],
+   "en": [
+    "The window opens the way you left it: maximized, or in the same size and place.",
+    "Tiles no longer flash while you enlarge them.",
+    "Ctrl + wheel down also works in an empty month, e.g. after you delete its last photo: you go back to the months."
+   ],
+   "de": [
+    "Das Fenster öffnet sich so, wie du es verlassen hast: maximiert oder in derselben Größe und an derselben Stelle.",
+    "Kacheln blinken beim Vergrößern nicht mehr.",
+    "Strg + Mausrad nach unten funktioniert auch in einem leeren Monat, z. B. nach dem Löschen des letzten Fotos: Du kommst zurück zu den Monaten."
+   ],
+   "fr": [
+    "La fenêtre s'ouvre comme vous l'avez laissée : agrandie, ou à la même taille et au même endroit.",
+    "Les vignettes ne clignotent plus quand vous les agrandissez.",
+    "Ctrl + molette vers le bas fonctionne aussi dans un mois vide, par exemple après la suppression de sa dernière photo : vous revenez aux mois."
+   ],
+   "es": [
+    "La ventana se abre tal como la dejaste: maximizada o con el mismo tamaño y en el mismo lugar.",
+    "Las miniaturas ya no parpadean al ampliarlas.",
+    "Ctrl + rueda hacia abajo también funciona en un mes vacío, por ejemplo tras eliminar su última foto: vuelves a los meses."
+   ],
+   "it": [
+    "La finestra si apre come l'hai lasciata: ingrandita, oppure con le stesse dimensioni e nella stessa posizione.",
+    "Le miniature non lampeggiano più quando le ingrandisci.",
+    "Ctrl + rotellina verso il basso funziona anche in un mese vuoto, ad esempio dopo aver eliminato l'ultima foto: torni ai mesi."
+   ]
+  },
+  {
    "version": "1.5.5",
    "pl": [
     "„Co nowego” po aktualizacji pokazuje zmiany ze wszystkich pominiętych wersji, a nie tylko z dwóch ostatnich. W Ustawieniach znajdziesz tam całą historię zmian."

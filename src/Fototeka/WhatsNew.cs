@@ -16,6 +16,10 @@ public sealed class WhatsNew
     /// only named ("…oraz zmiany z 1.1.0"). With a known one the window lists every version since, however many were skipped.</summary>
     public const int MaxSectionsUnknown = 2;
 
+    /// <summary>The Store went from 1.4.1 to 1.5.4, whose window left out 1.5.0 and 1.5.2. So an update from any version
+    /// in between (1.5.0–1.5.5) to a later one lists everything since 1.4.1 once more.</summary>
+    static readonly Version FullSince = new(1, 4, 1), FullAgain = new(1, 5, 6);
+
     sealed class State { public string? LastRun { get; set; } }
     public sealed record Release(Version Version, IReadOnlyDictionary<string, string[]> Items);
     public sealed record Section(string Version, string[] Items);
@@ -27,7 +31,7 @@ public sealed class WhatsNew
     /// <summary>Set on start when this start is the first one after an update: the version that ran before
     /// (null = unknown, an older version that did not keep it yet).</summary>
     public bool Pending { get; private set; }
-    public Version? From { get; private set; }
+    public Version? From { get; init; }
 
     /// <summary>The page with all releases (from whatsnew.json).</summary>
     public string ReleasesPage { get; }
@@ -43,7 +47,6 @@ public sealed class WhatsNew
     public static WhatsNew Start(string dataDir, Version current, bool hasData)
     {
         var (releases, page) = LoadEmbedded();
-        var w = new WhatsNew(current, releases, page);
         var file = Path.Combine(dataDir, "version.json");
         Version? last = null;
         bool known = false;
@@ -56,7 +59,8 @@ public sealed class WhatsNew
             }
         }
         catch (Exception ex) { FileOps.Log($"version.json: {ex.Message}"); }
-        (w.Pending, w.From) = Decide(known ? last : null, known, hasData, current);
+        var (show, from) = Decide(known ? last : null, known, hasData, current);
+        var w = new WhatsNew(current, releases, page) { Pending = show, From = from };
         // never write an older version over a newer one (the Store and the exe build can share one data folder)
         if (last == null || current > last)
         {
@@ -77,12 +81,13 @@ public sealed class WhatsNew
 
     /// <summary>
     /// What the window lists. update = after an update: all versions since the one that ran before, newest first
-    /// (the Store often skips a few). Otherwise (Settings): the whole history up to this version.
+    /// (the Store often skips a few; see also FullSince). Otherwise (Settings): the whole history up to this version.
     /// </summary>
     public Notes Get(bool update, string lang)
     {
         var upTo = _releases.Where(r => r.Version <= _current).ToList();
-        var list = update ? upTo.Where(r => From == null || r.Version > From).ToList() : upTo;
+        var since = From > FullSince && From < FullAgain && _current >= FullAgain ? FullSince : From;
+        var list = update ? upTo.Where(r => since == null || r.Version > since).ToList() : upTo;
         int max = update && From == null ? MaxSectionsUnknown : list.Count;
         var shown = list.Take(max).Select(r => new Section(Format(r.Version), ItemsIn(r, lang))).ToArray();
         var more = list.Skip(max).Select(r => Format(r.Version)).ToArray();

@@ -83,6 +83,12 @@ sealed class Page : IDisposable
     public Task P() => Key("p", 80, "p");
 
     public Task Wheel(double x, double y, int deltaY) => Call("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = 0, deltaY });
+    /// <summary>The browser drops what the page no longer uses, as it does by itself sooner or later.</summary>
+    public async Task FreeMemory()
+    {
+        await Call("HeapProfiler.collectGarbage", new { });
+        await Call("Memory.simulatePressureNotification", new { level = "critical" });
+    }
     public Task Reload() => Call("Page.reload", new { });
 
     public void Dispose() => _ws.Dispose();

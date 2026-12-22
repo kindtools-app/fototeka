@@ -25,4 +25,19 @@ public static class WindowFit
         int x = Math.Clamp(window.Left, work.Left, work.Right - w), y = Math.Clamp(window.Top, work.Top, work.Bottom - h);
         return new ScreenRect(x, y, x + w, y + h);
     }
+
+    /// <summary>
+    /// The place kept from the last start, wholly inside the work area of today's screen: the resolution, the Windows
+    /// scale or the screen itself may have changed since. Not smaller than the smallest allowed size (in units), or
+    /// Windows would enlarge the window later, past the edge.
+    /// </summary>
+    public static ScreenRect Inside(WindowPlace saved, ScreenRect work, double scale, double minWidth, double minHeight)
+    {
+        var window = saved.Rect;
+        if (work.Width <= 0 || work.Height <= 0) return window;
+        int w = (int)Math.Round(Math.Min(Math.Max(window.Width * scale / saved.Scale, minWidth * scale), work.Width));
+        int h = (int)Math.Round(Math.Min(Math.Max(window.Height * scale / saved.Scale, minHeight * scale), work.Height));
+        int x = Math.Clamp(window.Left, work.Left, work.Right - w), y = Math.Clamp(window.Top, work.Top, work.Bottom - h);
+        return new ScreenRect(x, y, x + w, y + h);
+    }
 }

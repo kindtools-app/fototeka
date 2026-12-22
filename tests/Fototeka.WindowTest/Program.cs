@@ -5,10 +5,11 @@ using static Fototeka.WindowTest.Screen;
 
 // The window test: what the unit tests can't see. Starts a built Fototeka.exe on a throw-away profile with generated
 // pictures and videos, uses it like a person would and looks at the screen. README.md says when to run it.
-//   dotnet run --project tests\Fototeka.WindowTest -- <Fototeka.exe> [--vlc both|installed|bundled]
+//   dotnet run --project tests\Fototeka.WindowTest -- <Fototeka.exe> [--vlc both|installed|bundled] [--start]
+// --start: only the checks of how the window opens again (four short starts, about 20 s).
 // --attach <port>: only the checks of the page, in a page that is already open (no window, no videos).
 
-if (args.Length == 0) { Console.WriteLine("Użycie: Fototeka.WindowTest <Fototeka.exe> [--vlc both|installed|bundled] | --attach <port>"); return 2; }
+if (args.Length == 0) { Console.WriteLine("Użycie: Fototeka.WindowTest <Fototeka.exe> [--vlc both|installed|bundled] [--start] | --attach <port>"); return 2; }
 string? Option(string name) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
 // frames and logs stay in the repository's own .test-tmp (like tools\smoke.ps1), not on the system disk
 var repo = AppContext.BaseDirectory;
@@ -29,7 +30,8 @@ else
     var exe = Path.GetFullPath(args[0]);
     if (!File.Exists(exe)) { Console.WriteLine("Brak pliku: " + exe); return 2; }
     Console.WriteLine($"{exe}\nwersja {FileVersionInfo.GetVersionInfo(exe).ProductVersion}");
-    foreach (var vlc in Option("--vlc") switch { "installed" => new[] { "installed" }, "bundled" => ["bundled"], _ => ["installed", "bundled"] })
+    failed += await Reopen(exe);
+    if (!args.Contains("--start")) foreach (var vlc in Option("--vlc") switch { "installed" => new[] { "installed" }, "bundled" => ["bundled"], _ => ["installed", "bundled"] })
         failed += await Run(exe, vlc);
 }
 Console.WriteLine(failed == 0 ? "\nOK: wszystko przeszło" : $"\nNIE PRZESZŁO: {failed}");
@@ -69,6 +71,73 @@ async Task<int> Run(string exe, string vlc)
         if (!proc.HasExited) { proc.Kill(true); proc.WaitForExit(10000); }
     }
     // this run's own folder; kept after a failure (frames, log)
+    if (bad == 0) for (int i = 0; i < 10 && Directory.Exists(dir); i++) try { Directory.Delete(dir, true); } catch { Thread.Sleep(500); }
+    else Console.WriteLine("  ślady: " + dir);
+    return bad;
+}
+
+// The window opens the way it was closed: maximized or not, the same size and place (22.12.2026).
+async Task<int> Reopen(string exe)
+{
+    Console.WriteLine("\n== okno po ponownym uruchomieniu ==");
+    var dir = Path.Combine(work, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-start");
+    Directory.CreateDirectory(dir);
+    const int port = 9336;
+    int bad = 0;
+    void Say(string name, string? problem) { if (problem != null) bad++; Console.WriteLine(problem == null ? $"  ✓ {name}" : $"  ✗ {name}: {problem}"); }
+    async Task Session(Func<Page, nint, Task> use)
+    {
+        var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+        start.Environment["FOTOTEKA_DATA"] = Path.Combine(dir, "dane"); // never the user's own
+        start.Environment["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = $"--remote-debugging-port={port}";
+        using var proc = Process.Start(start)!;
+        try
+        {
+            using var page = await Page.Connect(port, TimeSpan.FromSeconds(30));
+            if (!await page.Until("typeof S !== 'undefined' && !!window.fotoWinState", 30000)) throw new InvalidOperationException("strona nie wczytała się w 30 s");
+            await Task.Delay(500);
+            await use(page, Windows(proc.Id).OrderByDescending(w => w.W * w.H).First().Hwnd);
+            await Send(page, "close");
+            if (!proc.WaitForExit(15000)) throw new InvalidOperationException("program nie zamknął się w 15 s");
+        }
+        finally { if (!proc.HasExited) { proc.Kill(true); proc.WaitForExit(10000); } }
+    }
+    async Task Send(Page page, string msg) { await page.Eval($"setTimeout(() => chrome.webview.postMessage('{msg}'), 0); 1"); await Task.Delay(500); }
+    try
+    {
+        (int, int, int, int) mine = default, seen;
+        await Session(async (page, w) =>
+        {
+            Say("pierwszy start: zwykłe okno", Maximized(w) ? "zmaksymalizowane" : null);
+            var p = Place(w);
+            Move(w, p.Left + 30, p.Top + 20, p.W - 60, p.H - 40);
+            await Task.Delay(500);
+            mine = Place(w);
+            await Send(page, "max");
+        });
+        await Session(async (page, w) =>
+        {
+            Say("zamknięte zmaksymalizowane: otwiera się zmaksymalizowane", Maximized(w) ? null : "zwykłe okno");
+            Say("przycisk pokazuje „Przywróć”", (bool)(await page.Eval("$('#winMax').title === t('Przywróć')"))! ? null : "pokazuje „Maksymalizuj”");
+            await Send(page, "max");
+            seen = Place(w);
+            Say("przywrócone ma rozmiar i miejsce sprzed maksymalizacji", !Maximized(w) && seen == mine ? null : $"{mine} → {seen}");
+            await Send(page, "max");
+            await Send(page, "min");
+        });
+        await Session(async (page, w) =>
+        {
+            Say("zamknięte z paska zadań po zminimalizowaniu: dalej zmaksymalizowane", Maximized(w) ? null : "zwykłe okno");
+            await Send(page, "max");
+        });
+        await Session((_, w) =>
+        {
+            seen = Place(w);
+            Say("zamknięte jako zwykłe okno: ten sam rozmiar i miejsce", !Maximized(w) && seen == mine ? null : $"{mine} → {seen}");
+            return Task.CompletedTask;
+        });
+    }
+    catch (Exception ex) { Say("test przerwany", ex.Message); }
     if (bad == 0) for (int i = 0; i < 10 && Directory.Exists(dir); i++) try { Directory.Delete(dir, true); } catch { Thread.Sleep(500); }
     else Console.WriteLine("  ślady: " + dir);
     return bad;
@@ -227,6 +296,56 @@ sealed class Checks(Page page, nint main, int pid, string dir)
             return bad.join(', ') || null;
             """));
 
+        await Check("największe kafelki: dalsze powiększanie niczego nie zmienia, a krok wielkości nie wyostrza od nowa", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), was = [S.tile, S.shape], bad = [];
+            const wheel = (d) => $('#photoScroll').dispatchEvent(new WheelEvent('wheel', { deltaY: d, ctrlKey: true, bubbles: true, cancelable: true }));
+            const seen = () => [...$('#photoGrid').querySelectorAll('.tile')].filter((t) => { const r = t.getBoundingClientRect(), s = $('#photoScroll').getBoundingClientRect(); return r.bottom > s.top && r.top < s.bottom && !t.classList.contains('video'); });
+            for (const shape of ['ratio', 'square']) {
+              S.shape = shape; vgridLayout(true); $('#photoScroll').scrollTop = 0; setTile(tileMax());
+              for (let i = 0; i < 40 && !seen().every((t) => t.querySelector('img.big')); i++) await wait(100);
+              if (!seen().length || !seen().every((t) => t.querySelector('img.big'))) { bad.push(shape + ': brak ostrej wersji'); continue; }
+              const tiles = seen(), top = $('#photoScroll').scrollTop;
+              for (let i = 0; i < 4; i++) { wheel(-100); await wait(30); }
+              if (!tiles.every((t) => t.isConnected) || $('#photoScroll').scrollTop !== top) bad.push(shape + ': kafelki ułożone od nowa');
+              setTile(tileMax() * 0.94); // one step down: what was sharp is sharp at once
+              const again = seen().filter((t) => tiles.some((o) => o.dataset.id === t.dataset.id));
+              if (!again.length || !again.every((t) => t.querySelector('img.big'))) bad.push(shape + ': ostra wersja wczytuje się od nowa');
+            }
+            S.shape = was[1]; vgridLayout(true); setTile(was[0]);
+            return bad.join(', ') || null;
+            """));
+
+        await Check("Ctrl + kółko w dół wychodzi z pustego miesiąca i roku, także przy dużych kafelkach", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), was0 = S.photos, bad = [];
+            // the demo files are almost all from one month: some get other dates here (only in the page's list)
+            const dated = (p, k) => ({ ...p, t: k + p.t.slice(7), day: k + p.day.slice(7), y: +k.slice(0, 4), m: +k.slice(5) });
+            const all = was0.map((p, i) => dated(p, i < 2 ? '2024-05' : i < 5 ? '2025-08' : '2025-09'));
+            const wheel = (el, d) => el.dispatchEvent(new WheelEvent('wheel', { deltaY: d, ctrlKey: true, bubbles: true, cancelable: true }));
+            const state = () => `${ZO.level} ${S.period ? S.period.y + '-' + (S.period.m || '') : 'wszystko'} ${document.querySelectorAll('#zoGrid .zo-card').length > 0}`;
+            const was = [S.tile, S.period, S.cal.level], one = all.find((p) => all.some((q) => q.y === p.y && q.m !== p.m) && all.some((q) => q.y !== p.y));
+            if (!one) return 'za mało zdjęć do sprawdzenia';
+            const { y, m } = one;
+            const go = async (name, left, P, want) => {
+              S.photos = all; setPeriod(P, P.m ? 'days' : 'months');
+              S.photos = left; renderPhotos(); await wait(400);
+              if (S.list.length || $('#photoEmpty').hidden) bad.push(name + ': okres nie jest pusty');
+              wheel($('#photoScroll'), -100); await wait(50);
+              if (ZO.level) bad.push(name + ': kółko w górę też wychodzi');
+              wheel($('#photoEmpty'), 100); await wait(400);
+              if (state() !== want) bad.push(`${name}: ${state()} zamiast ${want}`);
+              if (ZO.level) zoExit(null, null);
+              await wait(400);
+            };
+            try {
+              setTile(300);
+              await go('miesiąc', all.filter((p) => p.y !== y || p.m !== m), { y, m }, `months ${y}- true`);
+              await go('rok', all.filter((p) => p.y !== y), { y }, 'years wszystko true');
+              await go('miesiąc w pustym roku', all.filter((p) => p.y !== y), { y, m }, 'years wszystko true');
+              await go('brak zdjęć', [], { y, m }, `null ${y}-${m} false`);
+            } finally { S.photos = was0; if (ZO.level) zoExit(null, null); setTile(was[0]); setPeriod(was[1], was[2]); await wait(400); }
+            return bad.join(', ') || null;
+            """));
+
         await Check("strzałki mówią, czy prowadzą do nowszych, czy do starszych", async () => (string?)await page.Eval("""
             const l = S.photos.slice().sort((a, b) => (a.t < b.t ? 1 : -1)), tips = () => $('#lbPrev').title + ' ' + $('#lbNext').title;
             openLightbox(l, 1); const desc = tips();
@@ -241,6 +360,8 @@ sealed class Checks(Page page, nint main, int pid, string dir)
     public async Task WindowChecks()
     {
         await page.Eval("setPref('player', 'app'); S.player = 'app'; 1");
+
+        await CheckScreen("powiększenie kafelków do końca nie miga", Zoom);
 
         foreach (var (i, what) in new[] { (0, "białym"), (2, "czarnym") })
             await CheckScreen($"przyciski i licznik podglądu widać na {what} zdjęciu", async () =>
@@ -422,6 +543,49 @@ sealed class Checks(Page page, nint main, int pid, string dir)
         if (!frames.Any(f => Video(f.C))) bad.Add("ani jednej klatki filmu");
         if (bad.Count > 0) whole.Save(Path.Combine(dir, $"film-{i}-{(forward ? "l" : "p")}.bmp"));
         return bad.Count == 0 ? null : string.Join(", ", bad) + $" [{frames.Count} klatek]";
+    }
+
+    /// <summary>A white photo enlarged by one more step stays white. Every step builds the tiles again; when the browser
+    /// had already dropped the thumbnail from memory, the new tile was empty and then faded in (22.12.2026: the whole grid
+    /// went dark for about 0.2 s). When it drops one is up to the browser, so the check asks it to right before the step.</summary>
+    async Task<string?> Zoom()
+    {
+        await page.Eval("window.zoomWas = [S.tile, S.shape]; S.shape = 'square'; 1");
+        var bad = new List<string>();
+        foreach (var name in new[] { "p01", "p05", "p09" })
+        {
+            string Show(double size) => $$"""
+                setTile(tileMax() * {{size.ToString(System.Globalization.CultureInfo.InvariantCulture)}});
+                const i = VG.list.findIndex((p) => p.n.startsWith('{{name}}'));
+                $('#photoScroll').scrollTop = VG.rows.find((r) => !r.h && i >= r.start && i < r.end).top;
+                vgridDraw();
+                window.zoomTile = '.tile[data-id="' + VG.list[i].id + '"]';
+                return 1;
+                """;
+            const string sharp = "$(zoomTile + ' img.ok[src*=\"/bigthumb/\"]')";
+            await page.Eval(Show(0.75));
+            if (!await page.Until(sharp, 5000)) { bad.Add($"{name}: brak ostrej wersji"); continue; }
+            await Task.Delay(300);
+            await page.FreeMemory();
+            await Task.Delay(100);
+            await page.Eval(Show(1));
+            var clock = Stopwatch.StartNew();
+            var at = await Rect((string)(await page.Eval("zoomTile"))!, 0);
+            int x = at.X + at.W / 2 - 10, y = at.Y + Math.Min(at.H, 600) / 2;
+            double white = -1; int n = 0;
+            while (clock.ElapsedMilliseconds < 700)
+            {
+                var ok = Grab(x, y, 20, 4)[10, 2].Near(255, 255, 255, 12); n++;
+                if (!ok) white = -1; else if (white < 0) white = clock.Elapsed.TotalMilliseconds;
+                await Task.Delay(2);
+            }
+            // drawn at once: one or two frames; empty and faded in: 135 ms and more
+            if (white < 0) bad.Add($"{name}: kafelek nie jest biały");
+            else if (white > 100) bad.Add($"{name}: kafelek pusty lub ciemny przez {white:0} ms [{n} klatek]");
+            if (!await page.Until(sharp, 5000)) bad.Add($"{name}: brak ostrej wersji po powiększeniu");
+        }
+        await page.Eval("S.shape = zoomWas[1]; setTile(zoomWas[0]); 1");
+        return bad.Count == 0 ? null : string.Join(", ", bad);
     }
 
     public void Log(string file)
