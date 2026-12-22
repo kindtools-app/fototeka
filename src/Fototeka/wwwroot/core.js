@@ -361,6 +361,7 @@ function dialogNext() {
   }
   document.addEventListener('keydown', onKey, true);
   modal.hidden = false;
+  modal.firstElementChild.scrollTop = 0; // the box is shared and keeps the last dialog's scroll
   (acts.querySelector('.primary') || acts.firstChild).focus({ preventScroll: true }); // destructive buttons never get default focus; a long text starts at its top
   if (init) init($('#modalBody'));
 }

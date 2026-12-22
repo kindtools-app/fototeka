@@ -213,6 +213,20 @@ sealed class Checks(Page page, nint main, int pid, string dir)
             return bad.join(', ') || null;
             """));
 
+        await Check("„Co nowego” ma całą historię i zawsze otwiera się na górze", async () => (string?)await page.Eval("""
+            const wait = () => new Promise((r) => setTimeout(r, 400)), box = $('#modal .modal-box'), bad = [];
+            for (let i = 0; i < 2; i++) {
+              showWhatsNew(false); await wait();
+              const n = box.querySelectorAll('.wn-ver').length;
+              if (n < 11) bad.push('wersji: ' + n);
+              if (box.scrollTop) bad.push('otwarte przewinięte: ' + box.scrollTop);
+              box.scrollTop = 9999;
+              if (!box.scrollTop) bad.push('lista się nie przewija');
+              $('#modalActs .primary').click(); await wait();
+            }
+            return bad.join(', ') || null;
+            """));
+
         await Check("strzałki mówią, czy prowadzą do nowszych, czy do starszych", async () => (string?)await page.Eval("""
             const l = S.photos.slice().sort((a, b) => (a.t < b.t ? 1 : -1)), tips = () => $('#lbPrev').title + ' ' + $('#lbNext').title;
             openLightbox(l, 1); const desc = tips();

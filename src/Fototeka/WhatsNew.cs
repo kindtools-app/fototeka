@@ -12,8 +12,9 @@ namespace Fototeka;
 /// </summary>
 public sealed class WhatsNew
 {
-    /// <summary>How many versions the window lists; older ones are only named ("…oraz zmiany z 1.1.0").</summary>
-    public const int MaxSections = 2;
+    /// <summary>How many versions the window lists when the previous version is unknown (older than 1.3.0); the rest are
+    /// only named ("…oraz zmiany z 1.1.0"). With a known one the window lists every version since, however many were skipped.</summary>
+    public const int MaxSectionsUnknown = 2;
 
     sealed class State { public string? LastRun { get; set; } }
     public sealed record Release(Version Version, IReadOnlyDictionary<string, string[]> Items);
@@ -75,15 +76,16 @@ public sealed class WhatsNew
     }
 
     /// <summary>
-    /// What the window lists. update = after an update: the versions since the one that ran before (newest first,
-    /// at most MaxSections, the rest only named). Otherwise (Settings): the newest notes up to this version.
+    /// What the window lists. update = after an update: all versions since the one that ran before, newest first
+    /// (the Store often skips a few). Otherwise (Settings): the whole history up to this version.
     /// </summary>
     public Notes Get(bool update, string lang)
     {
         var upTo = _releases.Where(r => r.Version <= _current).ToList();
-        var list = update ? upTo.Where(r => From == null || r.Version > From).ToList() : upTo.Take(1).ToList();
-        var shown = list.Take(MaxSections).Select(r => new Section(Format(r.Version), ItemsIn(r, lang))).ToArray();
-        var more = list.Skip(MaxSections).Select(r => Format(r.Version)).ToArray();
+        var list = update ? upTo.Where(r => From == null || r.Version > From).ToList() : upTo;
+        int max = update && From == null ? MaxSectionsUnknown : list.Count;
+        var shown = list.Take(max).Select(r => new Section(Format(r.Version), ItemsIn(r, lang))).ToArray();
+        var more = list.Skip(max).Select(r => Format(r.Version)).ToArray();
         return new Notes(Format(_current), shown, more);
     }
 

@@ -33,7 +33,7 @@ public class WhatsNewTests
     }
 
     [Fact]
-    public void Lists_the_two_newest_versions_since_the_last_start_and_names_the_rest()
+    public void Unknown_previous_version_lists_the_two_newest_and_names_the_rest()
     {
         var (releases, page) = WhatsNew.Parse("""
             {"releases":"https://github.com/kindtools-app/fototeka/releases","versions":[
@@ -50,9 +50,28 @@ public class WhatsNewTests
         // English text, else English for a language without notes
         Assert.Equal(["A"], w.Get(false, "en").Sections[0].Items);
         Assert.Equal(["A"], w.Get(false, "de").Sections[0].Items);
-        // Settings: only the current version
-        Assert.Equal(["1.3.0"], w.Get(false, "pl").Sections.Select(s => s.Version));
+        // Settings: the whole history, without versions newer than this one
+        Assert.Equal(["1.3.0", "1.2.1", "1.2.0", "1.1.0"], w.Get(false, "pl").Sections.Select(s => s.Version));
         Assert.Empty(w.Get(false, "pl").More);
+    }
+
+    /// <summary>22.12.2026: 1.4.1 → 1.5.4 (the Store skipped 1.5.0–1.5.3) listed only 1.5.4 and 1.5.3.</summary>
+    [Fact]
+    public void Update_over_skipped_versions_lists_every_one_of_them()
+    {
+        using var s = typeof(WhatsNew).Assembly.GetManifestResourceStream("whatsnew.json");
+        Assert.NotNull(s);
+        using var dir = new TempDir();
+        WhatsNew.Start(dir.Path, V("1.4.1"), hasData: true);
+        var from = WhatsNew.Start(dir.Path, V("1.5.4"), hasData: true);
+        Assert.Equal(V("1.4.1"), from.From);
+        foreach (var lang in I18n.Languages)
+        {
+            var n = from.Get(update: true, lang);
+            Assert.Equal(["1.5.4", "1.5.3", "1.5.2", "1.5.0"], n.Sections.Select(x => x.Version));
+            Assert.All(n.Sections, x => Assert.NotEmpty(x.Items));
+            Assert.Empty(n.More);
+        }
     }
 
     [Fact]

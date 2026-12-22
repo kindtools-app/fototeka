@@ -134,7 +134,7 @@ window.fotoUpdateFound = (v) => {
 };
 
 // "Co nowego" (WhatsNew.cs): once on the first start after an update (from the app: update = true), and again from
-// Settings. Lists the newest versions' notes; older versions are only named.
+// Settings (the whole history). After an update it lists every version since the previous one.
 const WN_ICON = '<svg class="wn-ico" viewBox="26 26 56 56" aria-hidden="true"><rect x="26" y="26" width="56" height="56" rx="10" fill="#17181B"/>'
   + '<rect x="32" y="32" width="20" height="20" rx="2" fill="#4F9CF7"/><rect x="56" y="32" width="20" height="20" rx="2" fill="#39D353"/>'
   + '<rect x="32" y="56" width="20" height="20" rx="2" fill="#F9D057"/><rect x="56" y="56" width="20" height="20" rx="2" fill="#F2F4F7"/>'

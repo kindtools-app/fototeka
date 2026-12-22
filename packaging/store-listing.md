@@ -67,12 +67,12 @@ Free, no ads, no tracking
 **Search terms**
 
 ```
+Fototeka
+Kindtools
 photo viewer
-photos
 duplicate photos
 photo backup
 HEIC
-gallery
 AI photo search
 ```
 
@@ -125,12 +125,12 @@ Za darmo, bez reklam, bez śledzenia
 **Search terms**
 
 ```
+Fototeka
+Kindtools
 przeglądarka zdjęć
-zdjęcia
 duplikaty zdjęć
 kopia zdjęć z telefonu
 HEIC
-galeria
 wyszukiwanie AI
 ```
 
@@ -183,12 +183,12 @@ Kostenlos, keine Werbung, kein Tracking
 **Search terms**
 
 ```
+Fototeka
+Kindtools
 Fotobetrachter
-Fotos
 doppelte Fotos
 Foto Backup
 HEIC
-Galerie
 KI Fotosuche
 ```
 
@@ -241,12 +241,12 @@ Gratuit, sans publicité, sans pistage
 **Search terms**
 
 ```
+Fototeka
+Kindtools
 visionneuse photo
-photos
 photos en double
 sauvegarde photos
 HEIC
-galerie
 recherche photo IA
 ```
 
@@ -299,12 +299,12 @@ Gratis, sin anuncios, sin rastreo
 **Search terms**
 
 ```
+Fototeka
+Kindtools
 visor de fotos
-fotos
 fotos duplicadas
 copia de fotos
 HEIC
-galería
 búsqueda de fotos IA
 ```
 
@@ -357,11 +357,11 @@ Gratis, senza pubblicità, senza tracciamento
 **Search terms**
 
 ```
+Fototeka
+Kindtools
 visualizzatore foto
-foto
 foto duplicate
 backup foto
 HEIC
-galleria
 ricerca foto IA
 ```

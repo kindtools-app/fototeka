@@ -2,6 +2,27 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.5.5",
+   "pl": [
+    "„Co nowego” po aktualizacji pokazuje zmiany ze wszystkich pominiętych wersji, a nie tylko z dwóch ostatnich. W Ustawieniach znajdziesz tam całą historię zmian."
+   ],
+   "en": [
+    "After an update, “What's new” shows the changes of all the versions you skipped, not only the last two. In Settings it lists the whole history."
+   ],
+   "de": [
+    "„Neuigkeiten“ zeigt nach einem Update die Änderungen aller übersprungenen Versionen, nicht nur der letzten zwei. In den Einstellungen steht dort der ganze Verlauf."
+   ],
+   "fr": [
+    "Après une mise à jour, « Nouveautés » montre les changements de toutes les versions sautées, pas seulement des deux dernières. Dans les paramètres, vous y trouvez tout l'historique."
+   ],
+   "es": [
+    "Tras una actualización, «Novedades» muestra los cambios de todas las versiones saltadas, no solo de las dos últimas. En Ajustes encontrarás ahí todo el historial."
+   ],
+   "it": [
+    "Dopo un aggiornamento, «Novità» mostra le modifiche di tutte le versioni saltate, non solo delle ultime due. Nelle Impostazioni trovi lì tutta la cronologia."
+   ]
+  },
+  {
    "version": "1.5.4",
    "pl": [
     "Złoty dzwonek przy ⚙ pokazuje, że jest nowa wersja Fototeki. W Ustawieniach przejdziesz do aktualizacji albo ją odłożysz."
