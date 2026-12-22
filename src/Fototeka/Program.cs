@@ -68,7 +68,8 @@ public static class Program
         var library = new Library(DataDir);
         MainWindow? window = null;
         AppUpdates.CleanUpInBackground();
-        using var updates = new AppUpdates(DataDir, AppUpdates.ShouldEnable(), AppInfo.CurrentVersion);
+        using var updates = new AppUpdates(DataDir, AppUpdates.ShouldEnable(), AppInfo.CurrentVersion,
+            askStore: AppUpdates.StoreQuestion());
         if (AppUpdates.UpdatedFrom != null) FileOps.Log($"aktualizacje: uruchomiono po aktualizacji z {AppUpdates.UpdatedFrom}");
         // "Co nowego" once after an update (Store or GitHub); a fresh install has no folders in the library yet
         var whatsNew = WhatsNew.Start(DataDir, AppInfo.CurrentVersion, hasData: library.Roots.Count > 0);

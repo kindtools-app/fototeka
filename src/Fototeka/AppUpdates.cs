@@ -11,6 +11,12 @@ public sealed class UpdateSettings
     public bool CheckForUpdates { get; set; } = true;
     public DateTimeOffset? LastUpdateCheck { get; set; }
     public string? SkippedVersion { get; set; }
+    /// <summary>Store build: when the user said "not now" to a version the Store did not name ("?").</summary>
+    public DateTimeOffset? SkippedAt { get; set; }
+    /// <summary>A newer version found earlier ("?" = the Store did not say which) and the version that found it. Shown
+    /// (the bell) only while that same version runs: updated in any way, also by Windows on its own, it is gone.</summary>
+    public string? FoundVersion { get; set; }
+    public string? FoundBy { get; set; }
 }
 
 /// <summary>
@@ -18,7 +24,8 @@ public sealed class UpdateSettings
 /// (Kindtools.Common.Updates): once a day an anonymous request for the latest release; a newer one is announced in the
 /// page (toast, Settings → Updates) and installed only when the user clicks "Install and restart": the exe is
 /// downloaded, checked (SHA-256 from the release and GitHub's digest, version resource) and swapped in, and the new
-/// one starts with --updated-from. The Store build never checks (the Store updates it), and neither do test profiles.
+/// one starts with --updated-from. The Store build asks the Microsoft Store instead (StoreUpdates) and only opens its
+/// page there. Test profiles never check.
 /// </summary>
 public sealed class AppUpdates : IUpdateCheckState, IDisposable
 {
@@ -31,6 +38,7 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
     readonly UpdateChecker? _checker;
     readonly HttpClient? _http;
     readonly Version _current;
+    readonly Func<Task<StoreUpdates.Answer>>? _askStore;
     Timer? _timer;
     UpdateCheckResult? _last;
     string _phase = "idle"; // idle, checking, downloading, installing
@@ -47,13 +55,16 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
     /// <summary>A reason not to install now (e.g. a backup is copying), or null.</summary>
     public Func<string?>? Blocked { get; set; }
 
-    public AppUpdates(string dataDir, bool enabled, Version current, ReleaseSource? source = null, Func<CancellationToken, Task<string?>>? fetch = null)
+    public AppUpdates(string dataDir, bool enabled, Version current, ReleaseSource? source = null, Func<CancellationToken, Task<string?>>? fetch = null,
+        Func<Task<StoreUpdates.Answer>>? askStore = null)
     {
         _file = Path.Combine(dataDir, "updates.json");
         _settings = Load(_file);
         _current = current;
         Enabled = enabled;
+        if (_settings.FoundBy != UpdateChecker.Format(current)) _settings.FoundVersion = _settings.FoundBy = null; // updated since
         if (!enabled) return;
+        if (askStore != null) { _askStore = askStore; return; }
         source ??= TestSource() ?? ReleaseSource.GitHub(Repository);
         if (fetch == null)
         {
@@ -64,11 +75,25 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
         _checker = new UpdateChecker(source, fetch, this, current, ExeAssetName);
     }
 
-    /// <summary>The exe build on the real profile (not the Store package, not a test profile).</summary>
+    /// <summary>The Store build: asks the Store, not GitHub.</summary>
+    public bool FromStore => _askStore != null;
+
+    /// <summary>The exe build on the real profile, or the Store build (not a test profile).</summary>
     public bool Enabled { get; }
 
-    public static bool ShouldEnable() =>
+    public static bool ShouldEnable() => StoreQuestion() != null ||
         !AppPackage.IsPackaged && (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FOTOTEKA_DATA")) || TestSource() != null);
+
+    /// <summary>How to ask the Store, or null when this is not the Store build. Test builds (-p:UpdateTest=true) take the
+    /// answer from FOTOTEKA_STORE_TEST: a version, or "none".</summary>
+    public static Func<Task<StoreUpdates.Answer>>? StoreQuestion()
+    {
+#if UPDATE_TEST
+        if (Environment.GetEnvironmentVariable("FOTOTEKA_STORE_TEST") is { Length: > 0 } answer)
+            return () => Task.FromResult(new StoreUpdates.Answer(answer != "none", Version.TryParse(answer, out var v) ? v : null));
+#endif
+        return StoreUpdates.Supported ? StoreUpdates.AskAsync : null;
+    }
 
     /// <summary>Test builds only (-p:UpdateTest=true): releases from a local server named in FOTOTEKA_UPDATE_TEST_URL.</summary>
     static ReleaseSource? TestSource()
@@ -102,33 +127,81 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
 
     public void SetAutomatic(bool on) { lock (_lock) { _settings.CheckForUpdates = on; Save(); } }
 
+    void SetFound(string? version)
+    {
+        lock (_lock)
+        {
+            if (_settings.FoundVersion == version) return;
+            _settings.FoundVersion = version;
+            _settings.FoundBy = version == null ? null : UpdateChecker.Format(_current);
+            Save();
+        }
+    }
+
     /// <summary>First look a minute after start, then every hour whether a day has passed.</summary>
     public void Start()
     {
-        if (_checker == null) return;
+        if (!Enabled) return;
         _timer = new Timer(_ => _ = AutoCheckAsync(), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
     }
 
-    async Task AutoCheckAsync()
+    bool _askedStore;
+
+    /// <summary>A day has passed; while a found version waits, the Store is also asked once after every start.</summary>
+    bool StoreIsDue()
     {
+        lock (_lock)
+            return _settings.CheckForUpdates && (_settings.LastUpdateCheck is not { } last || last > DateTimeOffset.UtcNow
+                || DateTimeOffset.UtcNow - last >= UpdateChecker.Interval || (!_askedStore && _settings.FoundVersion != null));
+    }
+
+    internal async Task AutoCheckAsync()
+    {
+        if (FromStore)
+        {
+            if (StoreIsDue() && await CheckAsync(manual: false) is { Status: UpdateCheckStatus.UpdateAvailable }) Found?.Invoke("");
+            return;
+        }
         if (_checker == null || !_checker.IsDue()) return;
         var result = await CheckAsync(manual: false);
         if (result?.Update is { } u) Found?.Invoke(UpdateChecker.Format(u.Version));
     }
 
-    /// <summary>Asks GitHub now (a manual check also shows a skipped version). Null when another step is running.</summary>
+    async Task<UpdateCheckResult> CheckStoreAsync()
+    {
+        _askedStore = true;
+        try
+        {
+            var a = await _askStore!();
+            MarkChecked(DateTimeOffset.UtcNow);
+            SetFound(!a.Available ? null : a.Version is { } v && v > _current ? UpdateChecker.Format(v) : "?");
+            return new UpdateCheckResult(a.Available ? UpdateCheckStatus.UpdateAvailable : UpdateCheckStatus.UpToDate);
+        }
+        catch (Exception ex)
+        {
+            FileOps.Log($"aktualizacje: Sklep — {ex.Message} (0x{ex.HResult:X8})");
+            MarkChecked(DateTimeOffset.UtcNow); // not again every hour
+            return new UpdateCheckResult(UpdateCheckStatus.Failed);
+        }
+    }
+
+    /// <summary>Asks GitHub (the Store build: the Store) now (a manual check also shows a skipped version). Null when another step is running.</summary>
     public async Task<UpdateCheckResult?> CheckAsync(bool manual)
     {
-        if (_checker == null || Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return null;
+        if ((_checker == null && !FromStore) || Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return null;
         try
         {
             lock (_lock) { _phase = "checking"; _installError = null; }
-            var result = await _checker.CheckAsync(includeSkipped: manual);
+            var result = FromStore ? await CheckStoreAsync() : await _checker!.CheckAsync(includeSkipped: manual);
             FileOps.Log($"aktualizacje: sprawdzenie — {result.Status}{(result.Update is { } u ? " " + UpdateChecker.Format(u.Version) : "")}");
             lock (_lock)
             {
                 // an automatic check that failed or found nothing keeps a version found earlier
-                if (manual || result.Status == UpdateCheckStatus.UpdateAvailable || _last?.Update == null) _last = result;
+                if (manual || result.Status == UpdateCheckStatus.UpdateAvailable || _last?.Update == null)
+                {
+                    _last = result;
+                    if (!FromStore && result.Status != UpdateCheckStatus.Failed) SetFound(result.Update is { } f ? UpdateChecker.Format(f.Version) : null);
+                }
             }
             return result;
         }
@@ -139,8 +212,17 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
     {
         lock (_lock)
         {
+            if (FromStore)
+            {
+                if (_settings.FoundVersion is not { } found) return;
+                _settings.SkippedVersion = found;
+                _settings.SkippedAt = DateTimeOffset.UtcNow;
+                Save();
+                return; // Settings go on saying that there is one
+            }
             if (_checker == null || _last?.Update is not { } u) return;
             _checker.Skip(u);
+            SetFound(null);
             _last = new UpdateCheckResult(UpdateCheckStatus.UpToDate);
         }
     }
@@ -192,6 +274,11 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
         _ => T("Nie udało się zainstalować aktualizacji. Pobierz nową wersję ze strony wydania."),
     };
 
+    /// <summary>The bell on ⚙: a newer version waits and the user has not put it off. One the Store did not name is
+    /// put off for 30 days, for it can't be told from the next.</summary>
+    bool Bell => Enabled && _settings.CheckForUpdates && _settings.FoundVersion is { } f
+        && !(_settings.SkippedVersion == f && (f != "?" || DateTimeOffset.UtcNow - _settings.SkippedAt < TimeSpan.FromDays(30)));
+
     /// <summary>What Settings → Updates shows.</summary>
     public object State()
     {
@@ -201,6 +288,9 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
             return new
             {
                 enabled = Enabled,
+                store = FromStore,
+                bell = Bell,
+                waiting = Enabled && _settings.FoundVersion != null,
                 auto = _settings.CheckForUpdates,
                 current = UpdateChecker.Format(_current),
                 phase = _phase,

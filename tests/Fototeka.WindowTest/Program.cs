@@ -194,6 +194,25 @@ sealed class Checks(Page page, nint main, int pid, string dir)
             return int.Parse(hidden[5..]) > int.Parse(shown[6..]) ? null : "zdjęcie nie dostało więcej miejsca";
         });
 
+        await Check("dzwonek na ⚙ i informacja o nowej wersji", async () => (string?)await page.Eval("""
+            const real = UPD, wait = () => new Promise((r) => setTimeout(r, 60)), bad = [];
+            const st = (o) => ({ enabled: true, store: true, bell: false, waiting: false, auto: true, phase: 'idle', status: 'none', progress: 0, ...o });
+            const bell = () => !!$('#setBtn .bell'), seen = (id) => $(id).offsetParent !== null, top = () => $('.set-body').firstElementChild.id === 'setUpdates';
+            const open = async () => { $('#setBtn').click(); await wait(); };
+            if (bell()) bad.push('dzwonek bez nowej wersji');
+            updShow(st({ bell: true, waiting: true })); await open();
+            if (!bell()) bad.push('nie ma dzwonka');
+            if (!top() || !seen('#updStore') || !seen('#updLater') || seen('#updGitActs')) bad.push('Sklep: zła treść Ustawień');
+            closeSettings(); updShow(st({ waiting: true })); await open(); // "Nie teraz"
+            if (bell() || !seen('#updStore') || seen('#updLater')) bad.push('po „Nie teraz”: zły stan');
+            closeSettings(); updShow(st({})); await open(); // updated
+            if (bell() || top() || seen('#updStore') || !seen('#updAuto')) bad.push('po aktualizacji: zły stan');
+            closeSettings(); updShow(st({ store: false, bell: true, waiting: true, status: 'available', version: '9.9.9', canInstall: true })); await open();
+            if (!bell() || !top() || !seen('#updInstall') || seen('#updStore')) bad.push('GitHub: zła treść Ustawień');
+            closeSettings(); if (real) updShow(real); else updBell(false);
+            return bad.join(', ') || null;
+            """));
+
         await Check("strzałki mówią, czy prowadzą do nowszych, czy do starszych", async () => (string?)await page.Eval("""
             const l = S.photos.slice().sort((a, b) => (a.t < b.t ? 1 : -1)), tips = () => $('#lbPrev').title + ' ' + $('#lbNext').title;
             openLightbox(l, 1); const desc = tips();

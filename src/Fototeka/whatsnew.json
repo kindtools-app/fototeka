@@ -2,6 +2,27 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.5.4",
+   "pl": [
+    "Złoty dzwonek przy ⚙ pokazuje, że jest nowa wersja Fototeki. W Ustawieniach przejdziesz do aktualizacji albo ją odłożysz."
+   ],
+   "en": [
+    "A golden bell on ⚙ shows that there is a new version of Fototeka. In Settings you can go to the update or put it off."
+   ],
+   "de": [
+    "Eine goldene Glocke an ⚙ zeigt, dass es eine neue Version von Fototeka gibt. In den Einstellungen kommst du zum Update oder verschiebst es."
+   ],
+   "fr": [
+    "Une cloche dorée sur ⚙ signale une nouvelle version de Fototeka. Dans les paramètres, vous pouvez passer à la mise à jour ou la reporter."
+   ],
+   "es": [
+    "Una campana dorada en ⚙ avisa de que hay una versión nueva de Fototeka. En Ajustes puedes ir a la actualización o posponerla."
+   ],
+   "it": [
+    "Una campana dorata su ⚙ segnala una nuova versione di Fototeka. Nelle impostazioni puoi passare all’aggiornamento o rimandarlo."
+   ]
+  },
+  {
    "version": "1.5.3",
    "pl": [
     "Zaznaczenie zdjęcia nie zmienia już rozmiaru ani układu kafelków, gdy na dole pojawia się pasek akcji.",

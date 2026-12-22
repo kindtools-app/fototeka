@@ -736,5 +736,10 @@
  "Przenoszenie przerwane": "Déplacement interrompu",
  "Trwa inna operacja na plikach (przenoszenie, kopiowanie albo usuwanie). Poczekaj, aż się skończy.": "Une autre opération sur les fichiers est en cours (déplacement, copie ou suppression). Attendez qu’elle se termine.",
  "skopiowano, ale oryginału nie udało się usunąć: {0}": "copié, mais l’original n’a pas pu être supprimé : {0}",
- "pliku nie ma już w tym miejscu — lista zostanie odświeżona": "le fichier n’est plus à cet endroit — la liste va être actualisée"
+ "pliku nie ma już w tym miejscu — lista zostanie odświeżona": "le fichier n’est plus à cet endroit — la liste va être actualisée",
+ "W Microsoft Store jest nowa wersja Fototeki": "Une nouvelle version de Fototeka est dans le Microsoft Store",
+ "Chcesz zaktualizować? Otworzy się strona Fototeki w Sklepie, tam kliknij „Aktualizuj”.": "Voulez-vous mettre à jour ? La page de Fototeka s’ouvre dans le Store, cliquez-y sur « Mettre à jour ».",
+ "Tak, otwórz Sklep": "Oui, ouvrir le Store",
+ "Raz dziennie Fototeka pyta Microsoft Store, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.": "Une fois par jour, Fototeka demande au Microsoft Store s’il existe une version plus récente. Aucune donnée sur vos photos n’est envoyée.",
+ "Jest nowa wersja Fototeki. Kliknij, żeby zobaczyć": "Une nouvelle version de Fototeka est disponible. Cliquez pour la voir"
 }

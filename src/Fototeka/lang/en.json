@@ -736,5 +736,10 @@
  "Przenoszenie przerwane": "Moving cancelled",
  "Trwa inna operacja na plikach (przenoszenie, kopiowanie albo usuwanie). Poczekaj, aż się skończy.": "Another file operation is running (moving, copying or deleting). Wait until it ends.",
  "skopiowano, ale oryginału nie udało się usunąć: {0}": "copied, but the original could not be deleted: {0}",
- "pliku nie ma już w tym miejscu — lista zostanie odświeżona": "the file is no longer there — the list will be refreshed"
+ "pliku nie ma już w tym miejscu — lista zostanie odświeżona": "the file is no longer there — the list will be refreshed",
+ "W Microsoft Store jest nowa wersja Fototeki": "A new version of Fototeka is in the Microsoft Store",
+ "Chcesz zaktualizować? Otworzy się strona Fototeki w Sklepie, tam kliknij „Aktualizuj”.": "Do you want to update? Fototeka’s page in the Store opens; click “Update” there.",
+ "Tak, otwórz Sklep": "Yes, open the Store",
+ "Raz dziennie Fototeka pyta Microsoft Store, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.": "Once a day Fototeka asks the Microsoft Store whether there is a newer version. It sends no data about your photos.",
+ "Jest nowa wersja Fototeki. Kliknij, żeby zobaczyć": "A new version of Fototeka is available. Click to see it"
 }

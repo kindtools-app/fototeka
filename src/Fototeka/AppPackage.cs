@@ -24,6 +24,19 @@ public static class AppPackage
 
     public static bool IsPackaged => _packaged.Value;
 
+    /// <summary>Name, version and publisher of the package this process runs in, or null outside a package.</summary>
+    public static string? FullName
+    {
+        get
+        {
+            if (!IsPackaged) return null;
+            int len = 0;
+            _ = GetCurrentPackageFullName(ref len, null);
+            var name = new char[len];
+            return len > 1 && GetCurrentPackageFullName(ref len, name) == 0 ? new string(name, 0, len - 1) : null;
+        }
+    }
+
     /// <summary>The alias in %LOCALAPPDATA%\Microsoft\WindowsApps that starts the installed package.</summary>
     public static string AliasPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", AliasName);

@@ -617,6 +617,15 @@ button.toggle.on { background: var(--danger); border-color: var(--danger); color
 .setbtn { margin-left: auto; border: 0; background: transparent; font-size: 18px; padding: 4px 10px; color: var(--muted); }
 .setbtn:hover { color: var(--text); background: var(--panel2); }
 .setbtn + .winbtns { margin-left: 0; }
+/* a new version waits: a golden bell that swings when it appears and under the mouse, then hangs still */
+.setbtn { position: relative; }
+.bell { flex: none; width: 26px; height: 26px; margin-right: -2px; transform-origin: 50% 8%; filter: drop-shadow(0 1px 1px #0006); }
+.setbtn .bell { position: absolute; right: 2px; top: 0; width: 15px; height: 15px; margin: 0; pointer-events: none; animation: bell-in 1.5s; }
+.setbtn:hover .bell { animation-name: bell-hover; }
+@keyframes bell-in { 0%, 100% { transform: none; } 10% { transform: rotate(17deg); } 28% { transform: rotate(-13deg); } 46% { transform: rotate(9deg); } 64% { transform: rotate(-6deg); } 82% { transform: rotate(3deg); } }
+@keyframes bell-hover { 0%, 100% { transform: none; } 10% { transform: rotate(17deg); } 28% { transform: rotate(-13deg); } 46% { transform: rotate(9deg); } 64% { transform: rotate(-6deg); } 82% { transform: rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .setbtn .bell { animation: none; } }
+.set-card.upd-new { margin-bottom: 10px; border-color: #e8b93a88; background: linear-gradient(#e8b93a1c, #e8b93a0c), var(--bg); }
 .set-back { position: fixed; inset: 0; z-index: 2900; background: rgba(0,0,0,.35); }
 .set {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 2950; width: min(520px, 100vw); display: flex; flex-direction: column;

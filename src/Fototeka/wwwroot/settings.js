@@ -5,6 +5,8 @@ const setPanel = $('#setPanel'), setBack = $('#setBack');
 
 /** Opens the panel; folders = scroll to the folder list (first start, nothing chosen yet). */
 function openSettings(folders) {
+  // while a new version waits, its section stands at the top (placed only now: it must not move under the user's hand)
+  if (UPD && UPD.waiting) $('.set-body').prepend($('#setUpdates')); else $('#setUpdatesPlace').after($('#setUpdates'));
   setPanel.hidden = setBack.hidden = false;
   if (!$('#setVer').textContent) api('/api/version').then((v) => { $('#setVer').textContent = `${v.product} ${v.version}`; }).catch(() => {});
   if (folders) $('#setFolders').scrollIntoView({ block: 'start' });
@@ -68,12 +70,29 @@ $('#aiModelDel').addEventListener('click', async () => {
   if (go) aiModelPost('/api/ai/model/delete');
 });
 
-// Updates of the exe from GitHub (AppUpdates.cs); the card stays hidden in the Store build
+// Updates (AppUpdates.cs): the exe from GitHub, installed here; the Store build only opens its page in the Store.
+// The golden bell on ⚙ says that a new version waits; ⚙ then opens with it at the top.
 let UPD = null, updTimer = 0;
+const BELL = '<svg class="bell" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="bellGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe48a"/><stop offset=".55" stop-color="#f2bd35"/><stop offset="1" stop-color="#c98a12"/></linearGradient></defs>'
+  + '<circle cx="12" cy="3" r="2" fill="#e0a522"/><path d="M12 3.2c-4.2 0-6.6 3-6.6 7v4.6L3.2 18v1.2h17.6V18l-2.2-3.2v-4.6c0-4-2.4-7-6.6-7z" fill="url(#bellGold)" stroke="#8a5c08" stroke-width=".8"/>'
+  + '<circle cx="12" cy="21" r="2.2" fill="#d89a1c" stroke="#8a5c08" stroke-width=".6"/></svg>';
+$('#updNew .set-row').insertAdjacentHTML('afterbegin', BELL);
+const setBtnTitle = $('#setBtn').title;
+function updBell(on) {
+  const has = $('#setBtn .bell');
+  if (on && !has) $('#setBtn').insertAdjacentHTML('beforeend', BELL); // swings as it appears
+  else if (!on && has) has.remove();
+  $('#setBtn').title = on ? t('Jest nowa wersja Fototeki. Kliknij, żeby zobaczyć') : setBtnTitle;
+}
 function updShow(st) {
   UPD = st;
   $('#setUpdates').hidden = !st.enabled;
+  updBell(!!st.bell);
   if (!st.enabled) return;
+  $('#updNew').hidden = !(st.store && st.waiting);
+  $('#updLater').hidden = !st.bell;
+  $('#updStoreHint').hidden = !st.store;
+  for (const id of ['#updGitHint', '#updGitRow', '#updGitActs']) $(id).hidden = st.store;
   const busy = st.phase !== 'idle';
   $('#updAuto').checked = st.auto;
   $('#updStatus').textContent = st.phase === 'checking' ? t('Sprawdzanie…')
@@ -98,6 +117,10 @@ async function updPost(path, data) {
   try { updShow(await post(path, data || {})); } catch (err) { showError(err); }
 }
 updLoad();
+// found on an earlier day: the details needed to install it are asked for only now
+$('#setBtn').addEventListener('click', () => { if (settingsOpen() && UPD && UPD.waiting && !UPD.store && UPD.status === 'none') updPost('/api/update/check'); });
+$('#updStore').addEventListener('click', () => post('/api/update/store', {}).catch(showError));
+$('#updLater').addEventListener('click', () => updPost('/api/update/skip'));
 $('#updAuto').addEventListener('change', () => updPost('/api/update/auto', { on: $('#updAuto').checked }));
 $('#updCheck').addEventListener('click', () => { $('#updStatus').textContent = t('Sprawdzanie…'); updPost('/api/update/check'); });
 $('#updSkip').addEventListener('click', () => updPost('/api/update/skip'));
@@ -106,6 +129,7 @@ $('#updPage').addEventListener('click', () => { if (UPD && UPD.page) post('/api/
 // from the app: an automatic check found a new version / this start finished an update
 window.fotoUpdateFound = (v) => {
   updLoad();
+  if (!v) return; // the Store build: the bell alone
   toast(t('Dostępna jest Fototeka {0}', v), { label: t('Pokaż'), run: () => { openSettings(false); $('#setUpdates').scrollIntoView({ block: 'start' }); } });
 };
 

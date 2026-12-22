@@ -38,10 +38,12 @@ The pictures in these screenshots are from [Pexels](https://www.pexels.com).
   (copy or move), with a reminder if you haven't backed up for a while.
 - **Languages:** English, Polish, German, French, Spanish and Italian. The Windows display language is used by default;
   Settings → Language switches immediately.
-- **Updates** (exe only): once a day an anonymous request to the GitHub releases API. A newer version shows a notice;
+- **Updates** (exe): once a day an anonymous request to the GitHub releases API. A newer version shows a notice;
   nothing is downloaded until you click **Install and restart** in Settings → Updates, which downloads the release's exe,
   checks its SHA-256 against `SHA256SUMS.txt` and GitHub's digest, replaces the exe and restarts. You can turn the check
-  off. The Microsoft Store version doesn't check, the Store updates it. Details: [PRIVACY.md](PRIVACY.md).
+  off. The Microsoft Store version asks the Microsoft Store instead, once a day, and only opens its page there; the Store
+  installs the update. In both, a golden bell on ⚙ shows that a new version is available. Details:
+  [PRIVACY.md](PRIVACY.md).
 
 Works on Windows 10 (1809+) and Windows 11, x64. Needs the WebView2 Runtime, which Windows normally has.
 

@@ -362,18 +362,28 @@
       </div>
     </div>
 
-    <!-- exe build only (the Store updates its own build): shown when /api/update says so -->
+    <!-- shown when /api/update says so; the Store build has only updNew and the switch. While a new version waits: at the top -->
+    <div id="setUpdatesPlace" hidden></div>
     <div id="setUpdates" hidden>
       <h4>Aktualizacje</h4>
-      <div class="set-card">
-        <label class="set-row">
-          <span><b>Automatycznie sprawdzaj aktualizacje</b><small>Raz dziennie Fototeka pyta GitHub, czy jest nowsza wersja. Nie wysyła żadnych danych o Tobie ani o Twoich zdjęciach.</small></span>
-          <input type="checkbox" class="switch" id="updAuto">
-        </label>
+      <div class="set-card upd-new" id="updNew" hidden>
         <div class="set-row">
-          <span><b id="updStatus"></b><small id="updErr" hidden></small></span>
+          <span><b>W Microsoft Store jest nowa wersja Fototeki</b><small>Chcesz zaktualizować? Otworzy się strona Fototeki w Sklepie, tam kliknij „Aktualizuj”.</small></span>
         </div>
         <div class="pop-acts upd-acts">
+          <button type="button" id="updStore" class="primary">Tak, otwórz Sklep</button>
+          <button type="button" id="updLater">Nie teraz</button>
+        </div>
+      </div>
+      <div class="set-card">
+        <label class="set-row">
+          <span><b>Automatycznie sprawdzaj aktualizacje</b><small id="updStoreHint" hidden>Raz dziennie Fototeka pyta Microsoft Store, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.</small><small id="updGitHint">Raz dziennie Fototeka pyta GitHub, czy jest nowsza wersja. Nie wysyła żadnych danych o Tobie ani o Twoich zdjęciach.</small></span>
+          <input type="checkbox" class="switch" id="updAuto">
+        </label>
+        <div class="set-row" id="updGitRow">
+          <span><b id="updStatus"></b><small id="updErr" hidden></small></span>
+        </div>
+        <div class="pop-acts upd-acts" id="updGitActs">
           <button type="button" id="updInstall" class="primary" hidden>Zainstaluj i uruchom ponownie</button>
           <button type="button" id="updCheck">Sprawdź aktualizacje</button>
           <button type="button" id="updSkip" hidden>Pomiń tę wersję</button>

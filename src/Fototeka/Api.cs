@@ -56,6 +56,7 @@ public static class Api
             _ = updates.InstallAsync(); // runs on after the first await; the state already says "downloading"
             return Results.Json(updates.State());
         });
+        app.MapPost("/api/update/store", () => { Shell.OpenDefault(StoreUpdates.Page); return Ok(); });
         app.MapPost("/api/update/page", (UrlRequest req) =>
         {
             if (req.Url is not { } url || !updates.IsReleasePage(url)) return Error("—");

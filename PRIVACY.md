@@ -1,6 +1,6 @@
 # Kindtools Fototeka – Privacy Policy
 
-Last updated: 11 December 2026
+Last updated: 22 December 2026
 
 Kindtools Fototeka is a photo viewer for Windows by Kindtools. It does not collect, store or send any personal data
 to Kindtools or anyone else. There are no accounts, no cloud, no ads, no analytics and no telemetry.
@@ -57,7 +57,12 @@ If a newer version exists, the app shows a notice. Nothing is downloaded or inst
 restart** in Settings. Then the app downloads the new exe and its checksum file (`SHA256SUMS.txt`) from the app's own
 release on GitHub, again as anonymous requests, checks that the exe is exactly the published file (SHA-256) before
 replacing itself, and restarts. You can turn the check off in **Settings → Updates → Check for updates automatically**.
-The Microsoft Store version does not check at all: the Store updates it.
+
+The Microsoft Store version asks the Microsoft Store on your PC (a Windows function) whether there is a newer version:
+once a day, and once after the app starts while an update is waiting. Fototeka sends nothing about you or your photos;
+Microsoft handles this request like any other from the Store
+([Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement)). If there is one, the app shows a bell on
+the Settings button; **Yes, open the Store** opens Fototeka's page in the Store. The same switch turns this check off.
 
 The app's window is drawn by Microsoft Edge WebView2, a part of Windows. Fototeka shows only its own page from your
 computer in it and does not let it open other web addresses. WebView2's own diagnostic data, if any, is handled

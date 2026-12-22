@@ -736,5 +736,10 @@
  "Przenoszenie przerwane": "Spostamento interrotto",
  "Trwa inna operacja na plikach (przenoszenie, kopiowanie albo usuwanie). Poczekaj, aż się skończy.": "È in corso un’altra operazione sui file (spostamento, copia o eliminazione). Attendi che finisca.",
  "skopiowano, ale oryginału nie udało się usunąć: {0}": "copiato, ma non è stato possibile eliminare l’originale: {0}",
- "pliku nie ma już w tym miejscu — lista zostanie odświeżona": "il file non è più lì — l’elenco verrà aggiornato"
+ "pliku nie ma już w tym miejscu — lista zostanie odświeżona": "il file non è più lì — l’elenco verrà aggiornato",
+ "W Microsoft Store jest nowa wersja Fototeki": "Nel Microsoft Store c’è una nuova versione di Fototeka",
+ "Chcesz zaktualizować? Otworzy się strona Fototeki w Sklepie, tam kliknij „Aktualizuj”.": "Vuoi aggiornare? Si apre la pagina di Fototeka nello Store: lì fai clic su «Aggiorna».",
+ "Tak, otwórz Sklep": "Sì, apri lo Store",
+ "Raz dziennie Fototeka pyta Microsoft Store, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.": "Una volta al giorno Fototeka chiede al Microsoft Store se c’è una versione più recente. Non invia alcun dato sulle tue foto.",
+ "Jest nowa wersja Fototeki. Kliknij, żeby zobaczyć": "C’è una nuova versione di Fototeka. Fai clic per vederla"
 }
