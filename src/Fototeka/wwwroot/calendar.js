@@ -10,7 +10,7 @@ function renderCal() {
     $('#calLegend').innerHTML = '';
     return;
   }
-  const items = S.photos.filter(kindOk); // same kind / favourites as the grid a click opens
+  const items = calItems(); // the same photos as in the grid a click opens
   if (!items.length) {
     wrap.innerHTML = `<div class="empty">${esc(t('Brak zdjęć dla tego wyboru.'))} ${esc(kindNote())}</div>`;
     hours.innerHTML = '';

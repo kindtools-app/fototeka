@@ -10,14 +10,21 @@ public static class FileOps
     /// <summary>
     /// Writes a file so that readers only ever see the old or the complete new version: write to a uniquely named
     /// temporary file next to it, then replace. A failed write leaves no temporary file behind.
+    /// The data is on the disk before the old file is replaced (a power cut right after would otherwise leave a file of
+    /// zeros under the real name); <paramref name="durable"/> = false skips that for files that are simply made again
+    /// (thumbnails, map tiles, motion clips).
     /// </summary>
-    public static void WriteAtomic(string path, Action<Stream> write)
+    public static void WriteAtomic(string path, Action<Stream> write, bool durable = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + "." + Guid.NewGuid().ToString("N")[..12] + ".tmp";
         try
         {
-            using (var s = File.Create(tmp)) write(s);
+            using (var s = File.Create(tmp))
+            {
+                write(s);
+                if (durable) s.Flush(flushToDisk: true);
+            }
             // the target can be held for a moment (antivirus / indexer scanning it, a reader): retry before giving up
             for (int attempt = 1; ; attempt++)
             {
@@ -70,7 +77,38 @@ public static class FileOps
         else if (n == 4) Log($"{where}: kolejne takie błędy pomijam w tym uruchomieniu");
     }
 
-    public static void WriteAtomic(string path, byte[] data) => WriteAtomic(path, s => s.Write(data));
+    public static void WriteAtomic(string path, byte[] data, bool durable = true) => WriteAtomic(path, s => s.Write(data), durable);
+
+    /// <summary>
+    /// Makes Windows write a finished file from its memory to the disk. For a move to another drive: the original may
+    /// go only when the copy would survive a power cut or a pulled out drive. Throws when the disk does not take it.
+    /// </summary>
+    public static void FlushToDisk(string path)
+    {
+        var marks = File.GetAttributes(path);
+        bool readOnly = (marks & FileAttributes.ReadOnly) != 0; // copies keep the mark; it would refuse the open below
+        if (readOnly) File.SetAttributes(path, marks & ~FileAttributes.ReadOnly);
+        try
+        {
+            using var s = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+            s.Flush(flushToDisk: true);
+        }
+        finally { if (readOnly) File.SetAttributes(path, marks); }
+    }
+
+    /// <summary>A small file's text, or null when it is not there. Held by another program (antivirus, backup) for a
+    /// moment: tried again; the last error is thrown.</summary>
+    public static string? ReadTextPatiently(string file, int attempts = 4)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try { return File.Exists(file) ? File.ReadAllText(file) : null; }
+            catch (Exception ex) when (IsHeld(ex) && attempt < attempts) { Thread.Sleep(100 * attempt); }
+        }
+    }
+
+    /// <summary>The file could not be opened or read (which may pass), as opposed to a damaged content.</summary>
+    public static bool IsHeld(Exception ex) => ex is IOException or UnauthorizedAccessException;
 
     /// <summary>
     /// Copies a settings file that can't be read to &lt;name&gt;.bad-&lt;time&gt; (once per content), so it can be recovered

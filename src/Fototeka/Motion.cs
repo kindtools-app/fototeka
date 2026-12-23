@@ -41,7 +41,7 @@ public static class Motion
         var range = FindMp4(data);
         if (range == null) return null;
         // temp file + rename; a failed write leaves no temp file behind
-        FileOps.WriteAtomic(dest, s => s.Write(data, (int)range.Value.Off, (int)range.Value.Len));
+        FileOps.WriteAtomic(dest, s => s.Write(data, (int)range.Value.Off, (int)range.Value.Len), durable: false);
         return dest;
     }
 
@@ -80,7 +80,7 @@ public static class Motion
                     for (int k = 0; k < 8; k++) sz = sz << 8 | b[pos + 8 + k];
                 }
                 else if (sz == 0) sz = b.Length - pos;
-                if (sz < 8 || pos + sz > b.Length) break;
+                if (sz < 8 || sz > b.Length - pos) break; // not pos + sz: a damaged size could wrap round
                 if (b[pos + 4] == 'm' && b[pos + 5] == 'o' && b[pos + 6] == 'o' && b[pos + 7] == 'v') moov = true;
                 pos += sz;
             }

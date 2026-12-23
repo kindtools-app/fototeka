@@ -5,11 +5,17 @@ namespace Fototeka;
 /// <summary>Launching Explorer, the default program and VLC.</summary>
 public static class Shell
 {
+    /// <summary>A program of Windows by its full path. By name alone Windows looks into the folder of Fototeka.exe first
+    /// (often Downloads), where any file with that name would be started.</summary>
+    public static string WindowsProgram(string name) => name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), name)
+        : Path.Combine(Environment.SystemDirectory, name);
+
     public static void Reveal(string path) =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo(WindowsProgram("explorer.exe"), $"/select,\"{path}\"") { UseShellExecute = true });
 
     public static void OpenFolder(string dir) =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo(WindowsProgram("explorer.exe"), $"\"{dir}\"") { UseShellExecute = true });
 
     /// <summary>A web address in the default browser (only fixed addresses of the program, never one from the page).</summary>
     public static void OpenUrl(string url) =>

@@ -115,8 +115,9 @@ public class LibraryTests
         Assert.Equal(2, l.GroupLookup("name")(first).Count);
 
         l.StartHashing();
-        var until = DateTime.UtcNow.AddSeconds(10);
+        var until = DateTime.UtcNow.AddSeconds(60); // below-normal priority: slow while the computer is busy
         while (l.Hashing && DateTime.UtcNow < until) Thread.Sleep(20);
+        Assert.False(l.Hashing, "hashing did not finish");
         var group = Assert.Single(l.ContentGroups());
         Assert.Equal(3, group.Count);
         Assert.Equal(3, l.GroupLookup("content")(first).Count);

@@ -28,7 +28,11 @@ public static class SmartAlbums
     {
         var store = Open(dataDir);
 
-        app.MapGet("/api/smart", () => Results.Json(store.Read(l => l.ToList()), Json));
+        app.MapGet("/api/smart", () =>
+        {
+            store.TryReload(); // held by another program at start: maybe free by now
+            return Results.Json(store.Read(l => l.ToList()), Json);
+        });
 
         // add, or replace the album with the same name
         app.MapPost("/api/smart", (SaveRequest req) =>

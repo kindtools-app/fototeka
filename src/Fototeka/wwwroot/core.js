@@ -98,7 +98,7 @@ const S = {
   aiState: null,          // index progress from the server
   aiErr: '',              // last AI search failure (not kept: the same text is asked again later)…
   aiErrQ: null,           // …and the text it belongs to
-  f: { cam: '', gps: '', from: '', to: '', motion: false, noexif: false },
+  f: { cam: '', gps: '', from: '', to: '', motion: false, noexif: false, noprev: false },
   filter: null,           // {type:'bounds', b:[s,w,n,e], year, kind}
   period: null,           // {y} | {y,m} | {y,m,d} — chosen in the calendar navigator
   cal: { level: 'years', y: 0, m: 1 },
@@ -213,6 +213,8 @@ function countText(list) {
   if (v) parts.push(filmow(v));
   return parts.join(' · ');
 }
+// a crossed-out picture: a file that can't be shown (year / month cards, Duplikaty → Uszkodzone)
+const NO_PICTURE = '<svg class="nopic-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M2 2l20 20"/></svg>';
 // the same for every tile: worked out once
 const TILE_TEXT = {
   motion: `<span class="mpb" title="${esc(t('Zdjęcie ruchome'))}">◉ ${esc(t('ruch'))}</span>`,
@@ -239,12 +241,18 @@ const level = (c, max) => (c <= 0 ? 0 : Math.min(4, Math.max(1, Math.ceil(4 * Ma
 
 // A short message at the bottom; with action {label, run} it has a button (e.g. "Cofnij") and stays longer.
 let toastTimer = 0, toastRun = null;
+// above the bar of the selected photos: it used to cover its buttons
+function toastPlace() {
+  const bar = $('#selBar');
+  $('#toast').style.bottom = bar.getClientRects().length && $('#lb').hidden ? bar.offsetHeight + 16 + 'px' : '';
+}
 function toast(msg, action) {
   const box = $('#toast'), act = $('#toastAct');
   $('#toastText').textContent = msg;
   act.hidden = !action;
   if (action) act.textContent = action.label;
   toastRun = action ? action.run : null;
+  toastPlace();
   box.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { box.hidden = true; toastRun = null; }, action ? 10000 : 2600);
@@ -261,7 +269,11 @@ document.addEventListener('load', (e) => {
   if (e.target.tagName === 'IMG' && e.target.parentElement?.classList.contains('tile')) e.target.classList.add('ok');
 }, true);
 document.addEventListener('error', (e) => {
-  if (e.target.tagName === 'IMG' && e.target.parentElement?.classList.contains('tile')) e.target.parentElement.classList.add('broken');
+  if (e.target.tagName === 'IMG' && e.target.parentElement?.classList.contains('tile')) {
+    e.target.parentElement.classList.add('broken');
+    const p = S.byId.get(+e.target.parentElement.dataset.id);
+    if (p && !p.v) markNoPreview([p]); // a video without a thumbnail may still play
+  }
 }, true);
 
 // tooltip
@@ -299,6 +311,34 @@ document.addEventListener('wheel', (e) => {
   e.preventDefault();
 }, { passive: false, capture: true });
 
+// Windows drawn over the page: Tab goes round inside the top one (it used to walk on to the buttons hidden behind it),
+// and after closing, someone using the keyboard is back on the button that opened it, not at the start of the page.
+const PANELS = ['#modal', '#fb', '#dev', '#setPanel', '#lb']; // from the top
+const panelFrom = new Map(); // panel → what had the focus before it opened
+function focusKeep(panel) {
+  const a = document.activeElement;
+  // a mouse click leaves no focus ring: nothing to come back to, and Space / Enter must not press that button again
+  panelFrom.set(panel, a && a !== document.body && a.matches(':focus-visible') ? a : null);
+}
+function focusBack(panel) {
+  const a = panelFrom.get(panel);
+  panelFrom.delete(panel);
+  if (a && a.isConnected && a.getClientRects().length) a.focus({ preventScroll: true });
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || e.ctrlKey || e.altKey) return;
+  const box = PANELS.map((s) => $(s)).find((p) => p && !p.hidden);
+  if (!box) return;
+  const all = [...box.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex="0"]')].filter((x) => !x.disabled && x.getClientRects().length
+    // of a group of radio buttons Tab stops only at the chosen one
+    && !(x.type === 'radio' && !x.checked && box.querySelector(`input[type=radio][name="${x.name}"]:checked`)));
+  if (!all.length) return;
+  const first = all[0], last = all[all.length - 1], a = document.activeElement;
+  if (box.contains(a) && a !== (e.shiftKey ? first : last)) return; // the browser's own step
+  e.preventDefault();
+  (e.shiftKey ? last : first).focus();
+}, true);
+
 function dialog(opts) {
   const job = { opts, open: false, done: false, resolve: null, close: null };
   const shown = new Promise((resolve) => { job.resolve = resolve; });
@@ -316,6 +356,7 @@ function dialog(opts) {
 function dialogNext() {
   if (closeDialog || !dialogQueue.length) return;
   const job = dialogQueue.shift();
+  focusKeep('#modal');
   const { title, body, buttons, init } = job.opts;
   const modal = $('#modal');
   $('#modalTitle').textContent = title;
@@ -328,6 +369,7 @@ function dialogNext() {
     modal.hidden = true;
     document.removeEventListener('keydown', onKey, true);
     closeDialog = null;
+    focusBack('#modal');
     job.resolve(v);
     setTimeout(dialogNext, 0); // the next one opens after the caller has read this dialog's inputs
   };

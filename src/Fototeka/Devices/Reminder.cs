@@ -34,14 +34,18 @@ public static class Reminder
 
     public static string SettingsFile(string dataDir) => Path.Combine(dataDir, "reminder.json");
 
-    public static ReminderSettings Load(string dataDir)
+    public static ReminderSettings Load(string dataDir) => Load(dataDir, out _);
+
+    /// <param name="held">another program holds the file: the defaults returned are not the user's settings, so nothing may
+    /// be saved or decided by them (the user may have turned the reminder off)</param>
+    public static ReminderSettings Load(string dataDir, out bool held)
     {
+        held = false;
         try
         {
-            var f = SettingsFile(dataDir);
-            if (File.Exists(f)) return JsonSerializer.Deserialize<ReminderSettings>(File.ReadAllText(f)) ?? new();
+            if (FileOps.ReadTextPatiently(SettingsFile(dataDir)) is { } text) return JsonSerializer.Deserialize<ReminderSettings>(text) ?? new();
         }
-        catch (Exception logEx) { FileOps.LogQuiet("wczytanie ustawień przypomnienia", logEx); }
+        catch (Exception logEx) { held = FileOps.IsHeld(logEx); FileOps.LogQuiet("wczytanie ustawień przypomnienia", logEx); }
         return new();
     }
 
@@ -99,6 +103,8 @@ public static class Reminder
         lock (TaskLock)
         try
         {
+            Load(dataDir, out bool held);
+            if (held) return; // not known whether the user wants it: the task stays as it is
             bool wanted = Wanted(dataDir);
             var current = TaskCommand(taskName);
             if (wanted)
@@ -186,7 +192,7 @@ public static class Reminder
 
     static (int Code, string Output) Schtasks(params string[] args)
     {
-        var psi = new ProcessStartInfo("schtasks.exe")
+        var psi = new ProcessStartInfo(Shell.WindowsProgram("schtasks.exe"))
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -207,7 +213,8 @@ public static class Reminder
     /// <summary>"Fototeka.exe --przypomnienie": shows the reminder window when a backup is due, otherwise exits at once.</summary>
     public static void RunFromTask(string dataDir)
     {
-        var settings = Load(dataDir);
+        var settings = Load(dataDir, out bool held);
+        if (held) { FileOps.Log("przypomnienie: ustawienia zajęte przez inny program — następne sprawdzenie jutro"); return; }
         var due = DueDevices(LoadConfigs(dataDir), settings, DateTime.Now);
         FileOps.Log($"przypomnienie: sprawdzenie — {(due.Count == 0 ? "nic do przypomnienia" : string.Join(", ", due.Select(d => $"{d.Name} {d.Days} dni")))}");
         if (due.Count == 0) return;

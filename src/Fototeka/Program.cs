@@ -83,7 +83,8 @@ public static class Program
         // "Dodaj do Fototeki" in the folder menu: written again with this exe's path and language (real profile only)
         Task.Run(() => ExplorerMenu.Sync(DataDir));
 
-        updates.Blocked = () => devices.AnyRunning ? T("Poczekaj na koniec kopiowania z urządzenia, potem zainstaluj aktualizację.") : null;
+        updates.Blocked = () => devices.AnyRunning ? T("Poczekaj na koniec kopiowania z urządzenia, potem zainstaluj aktualizację.")
+            : Jobs.AnyRunning ? FileJobs.BusyText : null;
         // a new random key on every start: only our own window gets it (see Guard)
         var key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var web = BuildServer(library, () => window, devices: devices, updates: updates, key: key, whatsNew: whatsNew);
@@ -127,6 +128,7 @@ public static class Program
         }, menuCts.Token);
         app.Run(window);
         menuCts.Cancel();
+        Jobs.StopAll(TimeSpan.FromSeconds(5));
 
         web.StopAsync(new CancellationTokenSource(TimeSpan.FromSeconds(2)).Token).GetAwaiter().GetResult();
     }

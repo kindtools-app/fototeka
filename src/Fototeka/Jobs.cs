@@ -120,6 +120,18 @@ public static class Jobs
         }
     }
 
+    /// <summary>Some job is copying or moving files now: no update install meanwhile.</summary>
+    public static bool AnyRunning { get { lock (All) return All.Values.Any(j => j.Cts != null); } }
+
+    /// <summary>The program closes: stops the running jobs and waits (at most <paramref name="wait"/>) until they have
+    /// ended, so none is cut off inside a file and leaves its temporary copy behind.</summary>
+    public static void StopAll(TimeSpan wait)
+    {
+        lock (All) foreach (var j in All.Values) j.Cts?.Cancel();
+        var until = DateTime.UtcNow + wait;
+        while (AnyRunning && DateTime.UtcNow < until) Thread.Sleep(20);
+    }
+
     /// <summary>Drops the jobs that ended more than <see cref="KeepFinished"/> before <paramref name="now"/>.</summary>
     internal static void Sweep(DateTime now)
     {

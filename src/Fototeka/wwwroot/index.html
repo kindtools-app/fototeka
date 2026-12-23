@@ -60,6 +60,7 @@
             <label>Do <input type="date" id="fTo"></label>
             <label class="check"><input type="checkbox" id="fMotion"> tylko zdjęcia ruchome</label>
             <label class="check"><input type="checkbox" id="fNoExif"> tylko bez daty EXIF</label>
+            <label class="check" id="fNoPrevRow" title="Pliki, których nie da się wyświetlić: puste, uszkodzone albo w formacie, którego Windows nie obsługuje" hidden><input type="checkbox" id="fNoPrev"> <span>tylko bez podglądu</span> <span id="fNoPrevN"></span></label>
             <div class="pop-acts"><button id="fClear">Wyczyść filtry</button></div>
           </div>
         </div>
@@ -79,6 +80,7 @@
       </div>
       <div class="toolbar toolbar2" id="photoBar2">
         <div id="aiBar" class="aibar" hidden><span id="aiText"></span><button id="aiMore" class="chip-btn" hidden>Pokaż więcej</button></div>
+        <div id="npBar" class="aibar" hidden><span id="npText"></span><button id="npEmpty" class="chip-btn" title="Pusty plik ma 0 bajtów, nie ma w nim zdjęcia" hidden>Zaznacz puste</button></div>
         <div class="seg" id="groupSeg" role="group" aria-label="Grupowanie">
           <button data-group="auto" title="Grupuj jak kalendarz z lewej: wszystkie lata — latami, wybrany rok lub miesiące — miesiącami">Auto</button>
           <button data-group="year">Lata</button>
@@ -111,12 +113,12 @@
       </div>
       <div class="scroll zo" id="zoGrid" hidden></div>
       <div class="selbar" id="selBar" hidden>
-        <b id="selInfo"></b>
+        <b id="selInfo" class="keepw"></b>
         <button id="selClear" title="Odznacz (Esc)">✕ Odznacz</button>
-        <button id="selFav">♥ Do ulubionych</button>
+        <button id="selFav" class="keepw">♥ Do ulubionych</button>
         <button id="selCopy">Kopiuj do…</button>
-        <button id="selShot" title="Oznacz zaznaczone jako zrzuty ekranu albo jako zdjęcia">▭ To zrzuty ekranu</button>
-        <button id="selOther" title="Przenieś zaznaczone do Twojej kategorii „Inne” (np. rachunki) albo je z niej usuń">🗂 Do Inne</button>
+        <button id="selShot" class="keepw" title="Oznacz zaznaczone jako zrzuty ekranu albo jako zdjęcia">▭ To zrzuty ekranu</button>
+        <button id="selOther" class="keepw" title="Przenieś zaznaczone do Twojej kategorii „Inne” (np. rachunki) albo je z niej usuń">🗂 Do Inne</button>
         <button id="selAlbum" title="Skopiuj zaznaczone do nowego folderu (albumu)">📁 Album…</button>
         <button id="selMove">Przenieś do…</button>
         <button id="selTrash" class="danger">Usuń (do Kosza)</button>
@@ -132,6 +134,7 @@
           <button data-dupmode="name" title="Ta sama nazwa i ten sam rozmiar pliku">Nazwa + rozmiar</button>
           <button data-dupmode="content" title="Identyczna zawartość (suma kontrolna SHA-256), nazwy mogą się różnić">Identyczna zawartość</button>
           <button data-dupmode="similar" title="Prawie identyczne ujęcia i serie zdjęć zrobione jedno po drugim — wybierz najlepsze">Podobne / serie</button>
+          <button data-dupmode="bad" title="Pliki, których nie da się wyświetlić: puste, uszkodzone albo w formacie, którego Windows nie obsługuje">Uszkodzone<span id="dupBadN"></span></button>
         </div>
         <div class="note" id="dupNote"></div>
         <div class="spacer"></div>
@@ -303,7 +306,7 @@
 
 <!-- settings: rarely changed things, in a panel from the right (library.js, photos.js, settings in main.js) -->
 <div class="set-back" id="setBack" hidden></div>
-<aside class="set" id="setPanel" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle">
+<div class="set" id="setPanel" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle">
   <div class="set-head">
     <h3 id="setTitle">Ustawienia</h3>
     <button type="button" id="setClose" class="fb-x" title="Zamknij (Esc)">✕</button>
@@ -335,8 +338,8 @@
         <input type="checkbox" class="switch" id="shapeSw">
       </label>
       <div class="set-row">
-        <span><b>Filmy</b><small>Co się dzieje po kliknięciu filmu.</small></span>
-        <select id="playerSel">
+        <span><b id="playerLbl">Filmy</b><small>Co się dzieje po kliknięciu filmu.</small></span>
+        <select id="playerSel" aria-labelledby="playerLbl">
           <option value="app">w aplikacji</option>
           <option value="vlc">w VLC</option>
           <option value="default">w domyślnym programie</option>
@@ -347,8 +350,8 @@
     <h4>Język</h4>
     <div class="set-card">
       <div class="set-row">
-        <span><b>Język</b><small>Zmienia się od razu.</small></span>
-        <select id="langSel"></select>
+        <span><b id="langLbl">Język</b><small>Zmienia się od razu.</small></span>
+        <select id="langSel" aria-labelledby="langLbl"></select>
       </div>
     </div>
 
@@ -394,7 +397,7 @@
 
     <div class="set-ver"><span id="setVer"></span> · <button type="button" id="whatsNewBtn" class="linkbtn">Co nowego</button> · <button type="button" id="reportBtn" class="linkbtn" title="Otwiera nowe zgłoszenie na GitHubie z wersją programu i systemu">Zgłoś problem</button></div>
   </div>
-</aside>
+</div>
 
 <div class="toast" id="toast" hidden><span id="toastText"></span><button type="button" id="toastAct" hidden></button></div>
 

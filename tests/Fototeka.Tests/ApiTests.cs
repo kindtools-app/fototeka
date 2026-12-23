@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Fototeka.Tests;
 
 /// <summary>Runs the real HTTP server on a random port against a temp library.</summary>
+[Collection("FileJobs")] // one file operation at a time in the whole process (FileJobs): run beside each other they refuse each other
 public sealed class ApiTests : IAsyncLifetime
 {
     readonly TempDir _lib = new();

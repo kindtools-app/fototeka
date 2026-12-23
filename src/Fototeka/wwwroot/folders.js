@@ -23,11 +23,13 @@ function openFolderBrowser() {
   FB.cache.clear();
   let start = null;
   try { start = localStorage.getItem('fbPath'); } catch { /* storage unavailable */ }
+  if ($('#fb').hidden) focusKeep('#fb');
   $('#fb').hidden = false;
   fbGo(start).catch(() => fbGo(null));
 }
 function closeFolderBrowser() {
   $('#fb').hidden = true;
+  focusBack('#fb');
   if (FB.countCtl) FB.countCtl.abort();
 }
 

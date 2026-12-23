@@ -109,11 +109,12 @@ body.framed .folder { min-width: 160px; flex-basis: 200px; }
 .folder button { white-space: nowrap; }
 /* Narrow window: the header never wraps a tab in two lines and nothing slides over its neighbour: if it does not fit
    (main.js), body.tight1 leaves only the icon of Odśwież and body.tight2 also of Urządzenia (their tooltips say what
-   they are). */
+   they are); body.tight3 also hides the version and narrows the gaps. */
 .tabs button { white-space: nowrap; }
 body.framed .top > * { flex-shrink: 0; }
 body.framed .top > .folder { flex: 1 0 auto; min-width: 0; }
-body.tight1 #scanBtn .lbl, body.tight2 #devBtn .lbl { display: none; }
+body.tight1 #scanBtn .lbl, body.tight2 #devBtn .lbl, body.tight3 .brand .ver { display: none; }
+body.tight3.framed .top { gap: 6px; } /* 853 px (720p at 150 %): the window's ✕ used to end up outside */
 /* The two photo toolbars in a narrow window (main.js): one stage for both, chosen only from the width, so the same width
    always looks the same and narrowing only ever takes words away.
    0: everything; 1 (st1): no Ctrl/Shift hint, search 220 px; 2 (st2): Filtry, Ulubione, Albumy, Pokaz slajdów only
@@ -126,12 +127,12 @@ body.st1 #q { width: 220px; }
 body.st2 #filtersBtn .lbl, body.st2 #favBtn .lbl, body.st2 #smartBtn .lbl, body.st2 #ssBtn .lbl { display: none; }
 body.st2 #tileSize { width: 80px; }
 /* Row 1 may wrap only at stage 3 (the kinds go to the next line); before that it is one line by rule, so no rounding
-   can drop a button to the next line for a few pixels. Row 2 never wraps (Pokaz slajdów stays on the line down to the
-   narrowest window): at stage 3 it gets tighter still. */
+   can drop a button to the next line for a few pixels. Row 2 gets tighter still at stage 3 and wraps only if even that
+   is too wide. */
 #photoBar, #photoBar2 { flex-wrap: nowrap; }
 body.st3 #photoBar { flex-wrap: wrap; }
 body.st3 #tileSize { width: 60px; }
-body.st3 #photoBar2 { gap: 8px; }
+body.st3 #photoBar2 { gap: 8px; flex-wrap: wrap; } /* Spanish and French at 853 px: the last button goes down, not outside */
 body.st3 #photoBar2 .seg button { padding: 5px 8px; }
 .pop-anchor { position: relative; min-width: 0; }
 .pop {
@@ -436,9 +437,13 @@ button.toggle.on { background: var(--danger); border-color: var(--danger); color
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px;
   background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(0,0,0,.15);
 }
+/* a text that changes while selecting takes the room of its longest form (data-w, photos.js keepText) */
+.keepw { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+b.keepw { justify-items: start; }
+.keepw::after { content: attr(data-w); height: 0; overflow: hidden; visibility: hidden; }
 
 .ctx {
-  position: fixed; z-index: 2800; min-width: 240px; padding: 5px;
+  position: fixed; z-index: 3200; min-width: 240px; padding: 5px; /* above a toast: it covered the last items */
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.35);
 }
 .ctx button {
@@ -802,6 +807,10 @@ body.hide-tabmap #tabs [data-view="map"], body.hide-tabmap button[data-act="map"
 .zo-cover img, .zo-cover span { position: absolute; width: calc(50% - 1px); height: calc(50% - 1px); object-fit: cover; display: block; background: var(--panel2); }
 .zo-cover > :nth-child(1) { left: 0; top: 0; } .zo-cover > :nth-child(2) { right: 0; top: 0; }
 .zo-cover > :nth-child(3) { left: 0; bottom: 0; } .zo-cover > :nth-child(4) { right: 0; bottom: 0; }
+.zo-cover .zo-none { inset: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; text-align: center; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.nopic-ic { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; opacity: .7; }
+.tile.nopic { display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.tile.nopic .nopic-ic { width: 28px; height: 28px; }
 .zo-card:hover .zo-cover, .zo-card:focus-visible .zo-cover { transform: scale(1.03); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .zo-name { font-size: 13px; line-height: 1.3; }
 .zo-name small { color: var(--muted); font-size: 12px; }

@@ -125,6 +125,23 @@ public class RotateTests
         File.WriteAllBytes(f, new byte[10]);
         Assert.Equal(Rotate.Result.Unsupported, Rotate.Apply(f, 1, true, true));
     }
+
+    // the orientation is there, but written as text: only a new compression can turn it, so the user is asked first
+    [Fact]
+    public void A_photo_that_must_be_compressed_again_is_not_touched_without_a_yes()
+    {
+        using var dir = new TempDir();
+        var f = TestFiles.Jpeg(Path.Combine(dir.Path, "a.jpg"), taken: new DateTime(2024, 1, 2));
+        Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, 1, true, false)); // makes sure that there is an Orientation tag
+        var b = File.ReadAllBytes(f);
+        int at = Enumerable.Range(0, 4000).First(k => (b[k], b[k + 1], b[k + 2], b[k + 3]) is (0x12, 0x01, 3, 0) or (0x01, 0x12, 0, 3));
+        b[b[at] == 0x12 ? at + 2 : at + 3] = 2; // SHORT → ASCII
+        File.WriteAllBytes(f, b);
+        Assert.Equal(Rotate.Result.NeedsReencode, Rotate.Apply(f, 1, true, allowReencode: false));
+        Assert.Equal(b, File.ReadAllBytes(f));
+        Assert.Equal(Rotate.Result.Done, Rotate.Apply(f, 1, true, allowReencode: true));
+        Assert.NotEqual(b, File.ReadAllBytes(f));
+    }
 }
 
 public class MotionTests

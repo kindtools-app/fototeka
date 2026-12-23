@@ -40,7 +40,21 @@ public static class Rotate
     public static bool IsJpeg(string ext) =>
         ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) || ext.Equals(".jpe", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Turns the photo a quarter. The file keeps its modification date (moved by 2 seconds, so thumbnails and other
+    /// programs see that it changed): a photo without a date inside is placed on the timeline by it.
+    /// </summary>
     public static Result Apply(string path, int currentOrientation, bool clockwise, bool allowReencode)
+    {
+        var modified = File.GetLastWriteTimeUtc(path);
+        var result = Turn(path, currentOrientation, clockwise, allowReencode);
+        if (result == Result.Done)
+            try { File.SetLastWriteTimeUtc(path, modified.AddSeconds(2)); } // 2 s: what FAT cards can store
+            catch (Exception ex) { FileOps.LogQuiet("obrót: data pliku", ex); }
+        return result;
+    }
+
+    static Result Turn(string path, int currentOrientation, bool clockwise, bool allowReencode)
     {
         var ext = Path.GetExtension(path);
         if (currentOrientation is < 1 or > 8) currentOrientation = 1;

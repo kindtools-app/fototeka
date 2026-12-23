@@ -362,4 +362,79 @@ public class BackupTests
         Assert.Contains(dest.Path, library.Roots);
         for (int i = 0; i < 1500 && library.Scanning; i++) Thread.Sleep(20);
     }
+
+    // ---- guards that no test noticed when they were reversed on purpose (mutation testing, 2026-12-22)
+
+    /// <summary>A device with one photo; <paramref name="reads"/>: what each reading of it gives (null: the reading fails).</summary>
+    sealed class OnePhoto(DateTime modified, params byte[]?[] reads) : IMediaSource
+    {
+        int _read;
+        public int Deletes;
+        public IEnumerable<SourceFile> Enumerate(string scope, CancellationToken ct) => [new SourceFile("DCIM\\IMG_1.jpg", "IMG_1.jpg", 3, modified, "h")];
+        public void CopyTo(SourceFile file, string destPath, CancellationToken ct)
+        {
+            File.WriteAllBytes(destPath, [9]); // something is on the disk before the cable is pulled out
+            File.WriteAllBytes(destPath, reads[Math.Min(_read++, reads.Length - 1)] ?? throw new IOException("kabel"));
+        }
+        public void Delete(SourceFile file) => Deletes++;
+    }
+
+    static readonly DateTime Day = new(2024, 5, 6, 7, 8, 9);
+
+    static string TempIn(string dest) => Path.Combine(dest, Backup.TempFolder);
+
+    [Fact]
+    public void A_damaged_second_read_never_deletes_the_copy_that_was_there_before()
+    {
+        using var dest = new TempDir();
+        var mine = Path.Combine(dest.Path, "IMG_1.jpg");
+        File.WriteAllBytes(mine, [1, 2, 3]);
+        var src = new OnePhoto(Day, [1, 2, 3], [1, 2, 4]); // the comparison before deleting from the device reads it damaged
+        var prog = new BackupProgress();
+        Backup.Run(src, new BackupConfig { Dest = dest.Path, Layout = "flat", Mode = "move" }, new(), () => { }, prog, CancellationToken.None);
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(mine));
+        Assert.Equal(0, src.Deletes);
+        Assert.Equal((0, 0), (prog.Copied, prog.Moved));
+    }
+
+    [Fact]
+    public void Leftovers_of_a_killed_backup_are_cleaned_but_nothing_else()
+    {
+        using var dest = new TempDir();
+        var tmp = Directory.CreateDirectory(TempIn(dest.Path)).FullName;
+        string Put(string name, int hoursOld) { var p = Path.Combine(tmp, name); File.WriteAllText(p, "x"); File.SetLastWriteTimeUtc(p, DateTime.UtcNow.AddHours(-hoursOld)); return p; }
+        var old = Put(Guid.NewGuid().ToString("N") + ".jpg", 5);
+        var running = Put(Guid.NewGuid().ToString("N") + ".jpg", 0); // another backup is writing it now
+        var users = Put("moje zdjęcie.jpg", 5);
+        Backup.Run(new OnePhoto(Day, [1, 2, 3]), new BackupConfig { Dest = dest.Path, Layout = "flat" }, new(), () => { }, new BackupProgress(), CancellationToken.None);
+        Assert.Equal((false, true, true), (File.Exists(old), File.Exists(running), File.Exists(users)));
+    }
+
+    [Fact]
+    public void A_failed_read_leaves_no_half_file()
+    {
+        using var dest = new TempDir();
+        var prog = new BackupProgress();
+        Backup.Run(new OnePhoto(Day, [null]), new BackupConfig { Dest = dest.Path, Layout = "flat" }, new(), () => { }, prog, CancellationToken.None);
+        Assert.Equal(0, prog.Copied);
+        Assert.Empty(Directory.EnumerateFiles(dest.Path, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void The_copy_keeps_the_date_of_the_file()
+    {
+        using var dest = new TempDir();
+        Backup.Run(new OnePhoto(Day, [1, 2, 3]), new BackupConfig { Dest = dest.Path, Layout = "flat" }, new(), () => { }, new BackupProgress(), CancellationToken.None);
+        Assert.Equal(Day, File.GetLastWriteTime(Path.Combine(dest.Path, "IMG_1.jpg")));
+    }
+
+    [Fact]
+    public void A_device_that_gives_no_date_is_copied_too()
+    {
+        using var dest = new TempDir();
+        var prog = new BackupProgress();
+        Backup.Run(new OnePhoto(DateTime.MinValue, [1, 2, 3]), new BackupConfig { Dest = dest.Path, Layout = "flat" }, new(), () => { }, prog, CancellationToken.None);
+        Assert.Equal(1, prog.Copied);
+        Assert.True(File.GetLastWriteTime(Path.Combine(dest.Path, "IMG_1.jpg")).Year > 2000);
+    }
 }

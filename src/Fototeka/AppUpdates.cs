@@ -59,10 +59,9 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
         Func<Task<StoreUpdates.Answer>>? askStore = null)
     {
         _file = Path.Combine(dataDir, "updates.json");
-        _settings = Load(_file);
         _current = current;
+        _settings = Load(attempts: 4);
         Enabled = enabled;
-        if (_settings.FoundBy != UpdateChecker.Format(current)) _settings.FoundVersion = _settings.FoundBy = null; // updated since
         if (!enabled) return;
         if (askStore != null) { _askStore = askStore; return; }
         source ??= TestSource() ?? ReleaseSource.GitHub(Repository);
@@ -105,35 +104,60 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
         return null;
     }
 
-    static UpdateSettings Load(string file)
+    bool _held; // updates.json exists, but another program holds it
+
+    UpdateSettings Load(int attempts)
     {
-        try { if (File.Exists(file)) return JsonSerializer.Deserialize<UpdateSettings>(File.ReadAllText(file)) ?? new(); }
-        catch (Exception ex) { FileOps.Log($"updates.json: {ex.Message}"); }
-        return new();
+        var s = new UpdateSettings();
+        try
+        {
+            if (FileOps.ReadTextPatiently(_file, attempts) is { } text) s = JsonSerializer.Deserialize<UpdateSettings>(text) ?? s;
+            _held = false;
+        }
+        catch (Exception ex)
+        {
+            if (!_held) FileOps.Log($"updates.json: {ex.Message}");
+            _held = FileOps.IsHeld(ex);
+            // the user may have turned checking off: until the file can be read nothing is asked and nothing is saved
+            if (_held) s.CheckForUpdates = false;
+        }
+        if (s.FoundBy != UpdateChecker.Format(_current)) s.FoundVersion = s.FoundBy = null; // updated since
+        return s;
+    }
+
+    /// <summary>The settings (under _lock); a file held at start is tried again.</summary>
+    UpdateSettings Settings
+    {
+        get
+        {
+            if (_held) _settings = Load(attempts: 1);
+            return _settings;
+        }
     }
 
     void Save()
     {
+        if (_held) { FileOps.Log("updates.json: zajęty przez inny program — zmiany nie zapisano"); return; }
         try { FileOps.WriteAtomic(_file, JsonSerializer.SerializeToUtf8Bytes(_settings, new JsonSerializerOptions { WriteIndented = true })); }
         catch (Exception ex) { FileOps.Log($"updates.json: {ex.Message}"); }
     }
 
     // ---- IUpdateCheckState
-    public bool CheckForUpdates { get { lock (_lock) return _settings.CheckForUpdates; } }
-    public DateTimeOffset? LastUpdateCheck { get { lock (_lock) return _settings.LastUpdateCheck; } }
-    public string? SkippedVersion { get { lock (_lock) return _settings.SkippedVersion; } }
-    public void MarkChecked(DateTimeOffset checkedAt) { lock (_lock) { _settings.LastUpdateCheck = checkedAt; Save(); } }
-    public void Skip(string version) { lock (_lock) { _settings.SkippedVersion = version; Save(); } }
+    public bool CheckForUpdates { get { lock (_lock) return Settings.CheckForUpdates; } }
+    public DateTimeOffset? LastUpdateCheck { get { lock (_lock) return Settings.LastUpdateCheck; } }
+    public string? SkippedVersion { get { lock (_lock) return Settings.SkippedVersion; } }
+    public void MarkChecked(DateTimeOffset checkedAt) { lock (_lock) { Settings.LastUpdateCheck = checkedAt; Save(); } }
+    public void Skip(string version) { lock (_lock) { Settings.SkippedVersion = version; Save(); } }
 
-    public void SetAutomatic(bool on) { lock (_lock) { _settings.CheckForUpdates = on; Save(); } }
+    public void SetAutomatic(bool on) { lock (_lock) { Settings.CheckForUpdates = on; Save(); } }
 
     void SetFound(string? version)
     {
         lock (_lock)
         {
-            if (_settings.FoundVersion == version) return;
-            _settings.FoundVersion = version;
-            _settings.FoundBy = version == null ? null : UpdateChecker.Format(_current);
+            if (Settings.FoundVersion == version) return;
+            Settings.FoundVersion = version;
+            Settings.FoundBy = version == null ? null : UpdateChecker.Format(_current);
             Save();
         }
     }
@@ -151,8 +175,8 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
     bool StoreIsDue()
     {
         lock (_lock)
-            return _settings.CheckForUpdates && (_settings.LastUpdateCheck is not { } last || last > DateTimeOffset.UtcNow
-                || DateTimeOffset.UtcNow - last >= UpdateChecker.Interval || (!_askedStore && _settings.FoundVersion != null));
+            return Settings.CheckForUpdates && (Settings.LastUpdateCheck is not { } last || last > DateTimeOffset.UtcNow
+                || DateTimeOffset.UtcNow - last >= UpdateChecker.Interval || (!_askedStore && Settings.FoundVersion != null));
     }
 
     internal async Task AutoCheckAsync()
@@ -214,9 +238,9 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
         {
             if (FromStore)
             {
-                if (_settings.FoundVersion is not { } found) return;
-                _settings.SkippedVersion = found;
-                _settings.SkippedAt = DateTimeOffset.UtcNow;
+                if (Settings.FoundVersion is not { } found) return;
+                Settings.SkippedVersion = found;
+                Settings.SkippedAt = DateTimeOffset.UtcNow;
                 Save();
                 return; // Settings go on saying that there is one
             }
@@ -276,8 +300,8 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
 
     /// <summary>The bell on ⚙: a newer version waits and the user has not put it off. One the Store did not name is
     /// put off for 30 days, for it can't be told from the next.</summary>
-    bool Bell => Enabled && _settings.CheckForUpdates && _settings.FoundVersion is { } f
-        && !(_settings.SkippedVersion == f && (f != "?" || DateTimeOffset.UtcNow - _settings.SkippedAt < TimeSpan.FromDays(30)));
+    bool Bell => Enabled && Settings.CheckForUpdates && Settings.FoundVersion is { } f
+        && !(Settings.SkippedVersion == f && (f != "?" || DateTimeOffset.UtcNow - Settings.SkippedAt < TimeSpan.FromDays(30)));
 
     /// <summary>What Settings → Updates shows.</summary>
     public object State()
@@ -290,8 +314,8 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
                 enabled = Enabled,
                 store = FromStore,
                 bell = Bell,
-                waiting = Enabled && _settings.FoundVersion != null,
-                auto = _settings.CheckForUpdates,
+                waiting = Enabled && Settings.FoundVersion != null,
+                auto = Settings.CheckForUpdates,
                 current = UpdateChecker.Format(_current),
                 phase = _phase,
                 progress = (int)Math.Round(_progress * 100),

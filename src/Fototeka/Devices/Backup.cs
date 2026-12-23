@@ -322,6 +322,16 @@ public static partial class Backup
             throw new IOException(T("Folder kopii ({0}) jest na tym samym urządzeniu, z którego robiona jest kopia — wybierz folder na innym dysku.", cfg.Dest));
         if (src is DriveSource drive) drive.Exclude = cfg.Dest;
 
+        // The list says "already copied", but the folder with the copies is gone (deleted, or a new disk): the copies do
+        // not exist any more, so this is a first backup again, not "nothing new". A drive that is only unplugged is an error.
+        if (index.Count > 0 && !Directory.Exists(cfg.Dest))
+        {
+            if (!Directory.Exists(Path.GetPathRoot(Path.GetFullPath(cfg.Dest))))
+                throw new IOException(T("Dysk {0} z folderem kopii nie jest dostępny. Podłącz go i uruchom backup ponownie.", DriveName(cfg.Dest)));
+            FileOps.Log($"folderu kopii {cfg.Dest} nie ma, choć spis zna {index.Count} skopiowanych plików — kopiuję od nowa");
+            index.Clear();
+        }
+
         prog.Phase = BackupPhase.Scan;
         // The device is listed in full first: the size of the new files is checked against the free space before anything
         // is copied, and in move mode nothing is deleted from the device while its folders are still being read.
@@ -458,7 +468,7 @@ public static partial class Backup
             {
                 if (DeviceFileEquals(src, f, copy, tmpDir(), prog, ct))
                 {
-                    if (mayDelete()) { src.Delete(f); prog.Moved++; }
+                    if (mayDelete()) { FileOps.FlushToDisk(copy); src.Delete(f); prog.Moved++; }
                 }
                 else prog.Fail($"{f.Rel}: " + T("kopia w folderze docelowym różni się od pliku na urządzeniu — plik zostaje na urządzeniu"));
             }
@@ -479,6 +489,7 @@ public static partial class Backup
             var dir = TargetDir(cfg, f, tmp);
             Directory.CreateDirectory(dir);
             var target = Path.Combine(dir, f.Name);
+            bool made = false;
             // Only a byte-for-byte identical file counts as "already there" — in move mode the original is deleted
             // next, so a different photo that merely has the same name and size must not match.
             if (File.Exists(target) && FileOps.SameContent(tmp, target))
@@ -490,22 +501,31 @@ public static partial class Backup
             {
                 target = FileOps.UniqueName(target);
                 File.Move(tmp, target);
+                made = true;
                 prog.Copied++;
                 prog.Bytes += len;
             }
-            index[key] = Path.GetRelativePath(cfg.Dest, target);
             // move: the original goes only when the copy is provably complete (a device that does not report the size keeps its file)
             // and the device file, read once more, has exactly the bytes of our copy (a read that came back damaged but
             // with the right length must not cost the only good copy)
-            var saved = Path.Combine(cfg.Dest, index[key]);
-            if (f.Size > 0 && len == f.Size && SizeMatches(saved, f) && mayDelete())
+            // Only then does it count as backed up: a copy that could not be compared (cable pulled out) is read again next time.
+            if (f.Size > 0 && len == f.Size && SizeMatches(target, f) && mayDelete())
             {
-                if (DeviceFileEquals(src, f, saved, tmpDir(), prog, ct))
+                if (DeviceFileEquals(src, f, target, tmpDir(), prog, ct))
                 {
-                    if (mayDelete()) { src.Delete(f); prog.Moved++; }
+                    index[key] = Path.GetRelativePath(cfg.Dest, target);
+                    // on the disk, not only in the memory of Windows, before the only other copy goes
+                    if (mayDelete()) { FileOps.FlushToDisk(target); src.Delete(f); prog.Moved++; }
                 }
-                else prog.Fail($"{f.Rel}: " + T("kopia w folderze docelowym różni się od pliku na urządzeniu — plik zostaje na urządzeniu"));
+                else
+                {
+                    // one of the two reads was damaged: the copy made a moment ago proves nothing, and kept in the list it would
+                    // never be made again. The photo is still on the device: the next backup copies it afresh.
+                    if (made) { File.Delete(target); prog.Copied--; prog.Bytes -= len; }
+                    prog.Fail($"{f.Rel}: " + T("kopia w folderze docelowym różni się od pliku na urządzeniu — plik zostaje na urządzeniu"));
+                }
             }
+            else index[key] = Path.GetRelativePath(cfg.Dest, target);
         }
         finally
         {

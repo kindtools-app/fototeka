@@ -108,8 +108,8 @@ public static class Browse
         {
             if (ct.IsCancellationRequested || DateTime.UtcNow > until) return new Count(photos, videos, folders, true);
             var dir = stack.Pop();
-            // same rule as the scanner: <root>\duplicates is skipped
-            if (folders > 0 && System.IO.Path.GetFileName(dir).Equals(Library.DupFolderName, StringComparison.OrdinalIgnoreCase)) continue;
+            // same rules as the scanner: <root>\duplicates and album folders are skipped (a "duplicates" deeper down is the user's own)
+            if (dir.Equals(Library.DupFolderFor(path), StringComparison.OrdinalIgnoreCase) || Albums.IsAlbum(dir)) continue;
             folders++;
             try
             {

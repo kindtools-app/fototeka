@@ -36,7 +36,7 @@ function applyViewState(v) {
   S.favOnly = !!v.fav;
   setQuery(v.q || '');
   S.ai = !!v.ai; // older views (no flag) searched file names
-  S.f = { cam: '', gps: '', from: '', to: '', motion: false, noexif: false, ...(v.f || {}) };
+  S.f = { cam: '', gps: '', from: '', to: '', motion: false, noexif: false, noprev: false, ...(v.f || {}) };
   S.filter = v.area ? { type: 'bounds', b: v.area.b, year: v.area.year || 0, kind: v.area.kind || '' } : null;
 }
 
@@ -51,7 +51,7 @@ function viewText(v) {
     f.cam && (f.cam === '__none' ? t('bez aparatu') : f.cam),
     f.gps === 'yes' && t('z GPS'), f.gps === 'no' && t('bez GPS'),
     f.from && t('od {0}', f.from), f.to && t('do {0}', f.to),
-    f.motion && t('ruchome'), f.noexif && t('bez daty EXIF'),
+    f.motion && t('ruchome'), f.noexif && t('bez daty EXIF'), f.noprev && t('bez podglądu'),
     v.period && periodText(v.period),
     v.area && t('obszar z mapy') + (v.area.year ? ` (${v.area.year})` : '') + (kindText(v.area.kind) ? ' · ' + t('tylko {0}', kindText(v.area.kind)) : ''),
   ].filter(Boolean).join(' · ');
@@ -67,7 +67,8 @@ function openSmart(a) {
   setPref('ai', S.ai);
   syncAiBtn();
   $('#fCam').value = S.f.cam; $('#fGps').value = S.f.gps; $('#fFrom').value = S.f.from; $('#fTo').value = S.f.to;
-  $('#fMotion').checked = !!S.f.motion; $('#fNoExif').checked = !!S.f.noexif;
+  $('#fMotion').checked = !!S.f.motion; $('#fNoExif').checked = !!S.f.noexif; $('#fNoPrev').checked = !!S.f.noprev;
+  syncNoPreview();
   const n = Object.values(S.f).filter(Boolean).length;
   $('#filtersBadge').textContent = n ? n : '';
   S.period = v.period || null;

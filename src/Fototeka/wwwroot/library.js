@@ -9,6 +9,17 @@ const filtersPop = $('#filtersPop');
 function closePops(keep) {
   for (const pop of [filtersPop, $('#smartPop')]) if (pop !== keep) pop.hidden = true;
 }
+// Filtry, Albumy, Pokaz slajdów open under their button; in a narrow window their right part was outside it
+function popFit(pop) {
+  pop.style.translate = '';
+  if (pop.hidden) return;
+  const r = pop.getBoundingClientRect(), over = Math.min(r.right - (innerWidth - 8), r.left - 8);
+  if (over > 0) pop.style.translate = `${-Math.ceil(over)}px`;
+}
+for (const pop of document.querySelectorAll('.pop')) {
+  new MutationObserver(() => popFit(pop)).observe(pop, { attributes: true, attributeFilter: ['hidden'] }); // before it is painted
+  addEventListener('resize', () => popFit(pop));
+}
 $('#filtersBtn').addEventListener('click', (e) => { e.stopPropagation(); closePops(filtersPop); filtersPop.hidden = !filtersPop.hidden; });
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.pop-anchor')) filtersPop.hidden = true;
@@ -47,6 +58,7 @@ function setView(v) {
   if (persTabHidden(v)) v = 'photos'; // its tab is hidden in Personalizacja (personalize.js)
   // back in Duplikaty after deleting there: the usual order again (computeDups keep)
   if (v === 'dups' && S.view !== 'dups' && S.dupKept) computeDups();
+  if (v !== 'dups') autoCleanPending = false; // left before the checksums were ready: the clean-up must not pop up on the next visit
   S.view = v;
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.view === v);
   for (const sec of document.querySelectorAll('.view')) sec.hidden = sec.id !== 'view-' + v;
@@ -96,7 +108,7 @@ async function setRoots(roots) {
   const seen = new Set();
   roots = roots.filter((r) => { const k = r.toLowerCase().replace(/[\\/]+$/, ''); if (seen.has(k)) return false; seen.add(k); return true; });
   try {
-    await post('/api/roots', { roots });
+    await post('/api/roots', { roots, known: S.roots }); // known: the server applies only what changed on this screen
     S.roots = roots;
     renderRoots();
     poll();
@@ -202,8 +214,23 @@ async function pollOnce() {
     renderRoots();
   }
   if (missing.length && !S.missingAsked) { S.missingAsked = true; askMissing(missing); }
-  if (!S.roots.length && !st.scanning && S.firstPoll) showWelcome(); // nothing to show yet: where the photos can come from
-  S.firstPoll = false;
+  // Saved lists that can't be read now (held by an antivirus / backup program, or damaged): not a first start. The
+  // server keeps trying, so this asks again until they are there; the user is told when it takes longer than a moment.
+  const unread = st.unread || [];
+  if (unread.length && !S.unreadTold && (st.unreadDamaged || (S.unreadPolls = (S.unreadPolls || 0) + 1) > 5)) {
+    S.unreadTold = true;
+    if (st.unreadDamaged) showError(t('Plik z danymi Fototeki jest uszkodzony ({0}). Zmiany nie będą zapisywane. Żeby zacząć od nowa, zamknij Fototekę i usuń ten plik (kopia zostaje obok).', unread.join(', ')));
+    else {
+      S.unreadBox = dialog({
+        title: t('Czekam na dane Fototeki'),
+        body: `<p>${esc(t('Inny program (np. antywirus) trzyma teraz dane Fototeki ({0}). Pojawią się same, gdy je zwolni.', unread.join(', ')))}</p>`,
+        buttons: [{ label: 'OK', value: true, primary: true }],
+      });
+    }
+  }
+  if (!unread.length && S.unreadBox) { S.unreadBox.close(true); S.unreadBox = null; } // they are back: nothing to wait for
+  if (!S.roots.length && !st.scanning && S.firstPoll && !unread.length) showWelcome(); // nothing to show yet: where the photos can come from
+  if (!unread.length) S.firstPoll = false;
   const prog = $('#progress');
   if (st.scanning) {
     prog.hidden = false;
@@ -218,6 +245,7 @@ async function pollOnce() {
   }
   prog.hidden = true;
   scanBtnBusy(false);
+  if (unread.length && !st.unreadDamaged) pollTimer = setTimeout(poll, 2000);
   const changed = st.scan !== S.scanGen || st.gen !== S.gen; // scan: a rescan finished (also after local removals)
   if (st.error && changed) showError(t('Problem przy skanowaniu: {0}', st.error));
   if (changed) await loadPhotos();
@@ -230,7 +258,9 @@ async function loadPhotos() {
   S.scanGen = data.scan;
   S.roots = data.roots || [];
   renderRoots();
+  const np = new Set(noPreviewItems().map((p) => `${p.id}|${p.mt}|${p.s}`)); // still so when the file has not changed
   S.photos = data.photos.map((p) => Object.assign(p, {
+    np: np.has(`${p.id}|${p.mt}|${p.s}`),
     y: +p.t.slice(0, 4),
     m: +p.t.slice(5, 7),
     day: p.t.slice(0, 10),
@@ -258,8 +288,10 @@ async function loadPhotos() {
   else S.aiQ = null;
   fillCameraFilter();
   computeDups();
+  syncNoPreview();
   markDirty();
   bgHashes();
+  loadNoPreview();
 }
 
 function markDirty() {
@@ -284,6 +316,7 @@ function removeLocal(ids, gen) {
       showLb();
     }
   }
+  syncNoPreview();
   computeDups(dupsShown); // in Duplikaty the groups stay where they are (a group of 3 → 2 must not jump away)
   updateSelBar();
   // while the preview is open (deleting one by one) only mark the views; closing the preview re-renders

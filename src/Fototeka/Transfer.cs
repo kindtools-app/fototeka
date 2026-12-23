@@ -52,8 +52,8 @@ public static class Transfer
                     FileOps.CopyComplete(p.Path, target, n => prog.CurrentBytes = n, ct);
                     if (move)
                     {
-                        // the copy is complete: only now the original goes
-                        try { File.Delete(p.Path); }
+                        // the copy is complete and on the disk: only now the original goes
+                        try { FileOps.FlushToDisk(target); File.Delete(p.Path); }
                         catch (Exception ex)
                         {
                             prog.Fail(p.Name, T("skopiowano, ale oryginału nie udało się usunąć: {0}", ex.Message));
@@ -94,12 +94,13 @@ public static class Transfer
         {
             if (string.IsNullOrWhiteSpace(req.Dest) || !Directory.Exists(req.Dest)) return Api.Error(T("Folder docelowy nie istnieje."));
             if (library.Scanning) return Api.Error(T("Poczekaj na koniec skanowania."), 409);
-            var gate = FileJobs.TryEnter();
-            if (gate == null) return Api.Error(FileJobs.BusyText, 409);
+            // everything that could fail comes before the gate: an error after it would leave the gate closed for good
             var dest = Path.GetFullPath(req.Dest);
             var photos = Api.Items(library, req.Ids);
             var move = req.Move == true;
             var prog = new Progress { Total = photos.Count, TotalBytes = photos.Sum(p => p.M.Size) };
+            var gate = FileJobs.TryEnter();
+            if (gate == null) return Api.Error(FileJobs.BusyText, 409);
             // the gate is let go before the job counts as finished: the page may start the next operation at once
             var id = Jobs.Start(prog, "przenoszenie / kopiowanie zaznaczenia",
                 ct => Run(library, photos, dest, move, prog, ct), done: gate.Dispose);

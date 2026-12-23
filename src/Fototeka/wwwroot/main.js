@@ -5,9 +5,9 @@
 api('/api/version').then((v) => { $('#brandVer').textContent = v.version; }).catch(() => {});
 poll();
 // A narrow window, header: when it does not fit in one row, first Odśwież and then also Urządzenia show only their
-// icons (body.tight1 / body.tight2, app.css). Every change of size picks the fewest steps that make it fit.
+// icons, then the version goes too (body.tight1 / tight2 / tight3, app.css). Every change of size picks the fewest steps that make it fit.
 (() => {
-  const top = $('header.top'), steps = ['tight1', 'tight2'];
+  const top = $('header.top'), steps = ['tight1', 'tight2', 'tight3'];
   const level = () => steps.filter((c) => document.body.classList.contains(c)).length;
   const set = (n) => { if (n !== level()) { steps.forEach((c, i) => document.body.classList.toggle(c, i < n)); scanMinWidth(); } };
   const over = () => top.scrollWidth > top.clientWidth + 1;

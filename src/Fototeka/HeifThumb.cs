@@ -151,7 +151,7 @@ public static class HeifThumb
             int head = 8;
             if (size == 1) { size = (long)BinaryPrimitives.ReadUInt64BigEndian(buf.AsSpan(p + 8)); head = 16; }
             else if (size == 0) size = end - p;
-            if (size < head || p + size > end) break;
+            if (size < head || size > end - p) break; // not p + size: a size near the largest number would wrap round
             r.Add((type, p + head, (int)size - head, head));
             p += (int)size;
         }

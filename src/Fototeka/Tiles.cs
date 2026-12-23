@@ -72,7 +72,7 @@ public static class Tiles
             var data = await Http.GetByteArrayAsync($"{Upstream}/{key}.png");
             // a hotel / airport Wi-Fi login page also answers 200: only a real picture is kept (for 30 days) and shown
             if (!IsImage(data)) return null;
-            FileOps.WriteAtomic(file, data);
+            FileOps.WriteAtomic(file, data, durable: false);
             return data;
         }
         catch { return null; }

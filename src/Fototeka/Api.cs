@@ -12,7 +12,8 @@ public static class Api
 
     const string Immutable = "private, max-age=31536000, immutable";
 
-    public sealed record RootsRequest(List<string?>? Roots);
+    /// <param name="Known">the list the page showed when the user changed it (see Library.SetRoots)</param>
+    public sealed record RootsRequest(List<string?>? Roots, List<string?>? Known = null);
     public sealed record DupRequest(List<int>? Ids, string? Action, string? Mode);
     public sealed record UndoRequest(string? Token);
 
@@ -135,7 +136,7 @@ public static class Api
             // New folders must exist; already-saved ones the user chose to keep (e.g. unplugged drive) may be missing.
             var missing = roots.FirstOrDefault(r => !Directory.Exists(r) && !library.Roots.Contains(r, StringComparer.OrdinalIgnoreCase));
             if (missing != null) return Error(T("Folder nie istnieje: {0}", missing));
-            library.SetRoots(roots);
+            library.SetRoots(roots, req.Known?.Where(r => !string.IsNullOrWhiteSpace(r)).Cast<string>());
             return Ok();
         });
 
@@ -159,6 +160,9 @@ public static class Api
 
         app.MapPost("/api/hash/start", () => { library.StartHashing(); return Results.Json(library.HashState()); });
         app.MapGet("/api/hash", () => Results.Json(library.HashState()));
+        var noPreview = new NoPreview(library, p => ThumbFile(library, p, CancellationToken.None));
+        app.MapPost("/api/nopreview/start", () => { noPreview.Start(); return Results.Json(noPreview.State()); });
+        app.MapGet("/api/nopreview", () => Results.Json(noPreview.State()));
         app.MapPost("/api/similar/start", () => { library.Similar.Start(); return Results.Json(library.Similar.State()); });
         app.MapGet("/api/similar", () => Results.Json(library.Similar.State()));
 
@@ -348,7 +352,7 @@ public static class Api
             {
                 var bytes = await make();
                 if (bytes == null) return null;
-                FileOps.WriteAtomic(file, bytes);
+                FileOps.WriteAtomic(file, bytes, durable: false);
             }
             return file;
         }
@@ -489,17 +493,42 @@ public static class Api
             var groupOf = library.GroupLookup(req.Mode); // once per request: fast on large libraries
             var there = new Dictionary<int, bool>();     // each kept copy is checked on disk only once
             bool KeptCopy(Photo o) => there.TryGetValue(o.Id, out var b) ? b : there[o.Id] = StillThere(o);
+            // One file seen under two paths (a junction, a "subst" drive, a mapped share of this computer) is no copy: it
+            // goes together with the selected one. So a kept copy may not be the same file as any selected item.
+            var identity = new Dictionary<int, FileIdentity.Info?>();
+            FileIdentity.Info? Identity(Photo o) => identity.TryGetValue(o.Id, out var i) ? i : identity[o.Id] = FileIdentity.Of(o.Path);
+            bool SelectedToo(Photo kept, IEnumerable<Photo> group) => Identity(kept) is { } k &&
+                group.Any(o => selected.Contains(o.Id) && Identity(o) is { } s && FileIdentity.Same(k, s));
+            var stays = new Dictionary<int, Photo>();    // copy → the same picture that is left
             foreach (var p in items)
             {
-                if (!groupOf(p).Any(o => o.Id != p.Id && !selected.Contains(o.Id) && KeptCopy(o)))
-                { failed.Add(new(p.Name, T("zaznaczono wszystkie kopie — jedna musi zostać"))); continue; }
+                var group = groupOf(p);
+                var others = group.Where(o => o.Id != p.Id && !selected.Contains(o.Id) && KeptCopy(o)).ToList();
+                if (others.Count == 0) { failed.Add(new(p.Name, T("zaznaczono wszystkie kopie — jedna musi zostać"))); continue; }
+                // not only "all of them": beside such a path there may be another photo of the same name and size, and the path
+                // would then be taken for the copy that stays
+                others.RemoveAll(o => SelectedToo(o, group));
+                if (others.Count == 0)
+                { failed.Add(new(p.Name, T("to ten sam plik widoczny w dwóch folderach, a nie kopia — nie ma drugiego egzemplarza"))); continue; }
                 if (!StillThere(p)) { failed.Add(new(p.Name, T("plik zmienił się lub zniknął od skanowania"))); continue; }
+                // the same name and size are not yet the same picture (cameras count from IMG_0001 again): the bytes decide.
+                // Series ("similar") are different shots by nature and the user picks them by eye.
+                if (req.Mode != "similar")
+                {
+                    Photo? same;
+                    try { same = others.FirstOrDefault(o => library.SamePicture(p, o)); }
+                    catch (Exception ex) { failed.Add(new(p.Name, ex.Message)); continue; }
+                    if (same == null) { failed.Add(new(p.Name, T("to inne zdjęcie o takiej samej nazwie i rozmiarze, a nie kopia"))); continue; }
+                    stays[p.Id] = same;
+                }
                 ok.Add(p);
             }
 
             var folders = new List<string>();
             var removed = new List<int>();
             var moves = new List<(string From, string To)>();
+            var marked = new List<Photo>(); // kept photos that took over a mark of their copy
+            void Carry(Photo p) { if (stays.TryGetValue(p.Id, out var kept) && library.CarryMarks(p, kept)) marked.Add(kept); }
             if (req.Action == "move")
             {
                 foreach (var p in ok)
@@ -508,6 +537,7 @@ public static class Api
                     {
                         var root = library.RootOf(p.Path) ?? Path.GetDirectoryName(p.Path)!;
                         var to = FileOps.MoveToDuplicates(p.Path, root);
+                        Carry(p);
                         library.MovedFile(p.Path, to);
                         moves.Add((p.Path, to));
                         folders.Add(Library.DupFolderFor(root));
@@ -516,7 +546,11 @@ public static class Api
                     catch (Exception ex) { failed.Add(new(p.Name, ex.Message)); }
                 }
             }
-            else removed.AddRange(Trash(ok, failed, out _)); // StillThere above: all of them were there
+            else
+            {
+                removed.AddRange(Trash(ok, failed, out _)); // StillThere above: all of them were there
+                foreach (var p in ok) if (removed.Contains(p.Id)) Carry(p);
+            }
 
             library.Remove(removed);
             string? undo = null;
@@ -529,6 +563,7 @@ public static class Api
                 failed,
                 folders = folders.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                 undo,
+                marked = marked.DistinctBy(p => p.Id).Select(library.ClientItem),
                 gen = library.GenText,
             });
         });

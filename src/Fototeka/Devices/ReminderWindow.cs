@@ -96,7 +96,8 @@ public sealed class ReminderWindow : Window
 
     void Snooze()
     {
-        var s = Reminder.Load(_dataDir);
+        var s = Reminder.Load(_dataDir, out bool held);
+        if (held) { FileOps.Log("przypomnienie: nie odłożone, ustawienia zajęte przez inny program"); return; }
         s.SnoozeUntil = DateTime.Now.AddDays(7);
         Reminder.Save(_dataDir, s);
         FileOps.Log($"przypomnienie: odłożone do {s.SnoozeUntil:yyyy-MM-dd HH:mm}");
@@ -104,9 +105,10 @@ public sealed class ReminderWindow : Window
 
     void TurnOff()
     {
-        var s = Reminder.Load(_dataDir);
+        var s = Reminder.Load(_dataDir, out bool held);
         s.Enabled = false;
-        Reminder.Save(_dataDir, s);
+        if (held) FileOps.Log("przypomnienie: wyłączenia nie zapisano, ustawienia zajęte przez inny program");
+        else Reminder.Save(_dataDir, s);
         // a test profile never touches the user's scheduled task (see Program.Main)
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FOTOTEKA_DATA")))
             try { Reminder.Unregister(Reminder.CurrentTaskName); } catch (Exception ex) { FileOps.Log($"przypomnienie: usunięcie zadania: {ex.Message}"); }

@@ -65,6 +65,24 @@ function renderMap() {
     // markers and the side panel (up to 400 thumbnails) are rebuilt once the map stands still, not after every step
     let refreshTimer = 0;
     map.on('moveend', () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refreshMapView, 120); });
+    map.on('zoomstart', () => clearTimeout(refreshTimer)); // the next wheel step has begun: its own moveend follows
+    // While the map zooms, Leaflet glides everything on it to its new place. A preview opened just then has no place yet
+    // and used to fly in from the corner of the map: it is put in its place at once.
+    map.on('tooltipopen', (e) => {
+      const el = e.tooltip.getElement();
+      if (!el) return;
+      el.style.transition = 'none';
+      void el.offsetWidth;
+      el.style.transition = '';
+    });
+    // the open preview glides straight to where it will stay (this runs before the preview's own handler)
+    map.on('zoomanim', (e) => {
+      for (const m of clusterMarkers.values()) {
+        if (!m.isTooltipOpen()) continue;
+        const y = map.layerPointToContainerPoint(map._latLngToNewLayerPoint(m.getLatLng(), e.zoom, e.center)).y;
+        Object.assign(m.getTooltip().options, tipPlace(y, m.getTooltip()));
+      }
+    });
   }
   map.invalidateSize();
 
@@ -194,26 +212,50 @@ function openCluster(c) {
   else map.fitBounds(b, { padding: [70, 70], maxZoom: MC_MAXZOOM });
 }
 
+// A group with the same photos as before keeps its marker, and with it the preview open over it: a new marker after
+// every zoom step made the preview under the cursor close and open again.
+let clusterMarkers = new Map(); // photos of the group → marker
+const TIP_H = 290;    // approx. height of a 3×3 preview; near the top edge it opens downwards instead
+// where the preview of a group goes; y = the group's place on the map, tip = its preview if it is open
+function tipPlace(y, tip) {
+  if (!tip) {
+    const down = y - MC_SIZE < TIP_H;
+    return { direction: down ? 'bottom' : 'top', offset: L.point(down ? [0, 4] : [0, -MC_SIZE - 8]) };
+  }
+  // An open preview keeps its side: a group near the limit made it jump from below to above and back while zooming.
+  // When the edge of the map would cut it, it slides over the thumbnail a little (up to its size), as far as needed.
+  const down = tip.options.direction === 'bottom';
+  const h = tip.getElement().offsetHeight + 12;
+  const cut = down ? y + 4 + h - map.getSize().y : h - (y - MC_SIZE - 8);
+  if (!down && cut > MC_SIZE) return tipPlace(y);
+  const slide = Math.min(Math.max(cut, 0), MC_SIZE);
+  return { direction: tip.options.direction, offset: L.point(0, down ? 4 - slide : -MC_SIZE - 8 + slide) };
+}
 function drawClusters() {
-  if (clusterLayer) { map.removeLayer(clusterLayer); clusterLayer = null; }
-  mapClusters = [];
-  if (!$('#mapPoints').checked || !mapPts.length) return;
-  mapClusters = clusterPhotos();
-  const tipH = 290; // approx. height of a 3×3 preview; near the top edge open it downwards instead
-  clusterLayer = L.layerGroup(mapClusters.map((c) => {
-    const down = map.latLngToContainerPoint(c.ll).y - MC_SIZE < tipH;
-    return L.marker(c.ll, {
-      icon: clusterIcon(c),
-      riseOnHover: true,
-      zIndexOffset: c.items.length,
-    }).on('click', () => openCluster(c))
-      .bindTooltip(() => clusterTip(c), {
-        direction: down ? 'bottom' : 'top',
-        offset: down ? [0, 4] : [0, -MC_SIZE - 8],
-        className: 'mc-tip',
-        opacity: 1,
-      });
-  })).addTo(map);
+  const old = clusterMarkers;
+  clusterMarkers = new Map();
+  mapClusters = $('#mapPoints').checked && mapPts.length ? clusterPhotos() : [];
+  if (!clusterLayer) clusterLayer = L.layerGroup().addTo(map);
+  const fresh = [];
+  for (const c of mapClusters) {
+    const key = thumbUrl(c.items[0]) + c.items.map((p) => p.id).join(',');
+    const y = map.latLngToContainerPoint(c.ll).y;
+    let m = old.get(key);
+    if (m) {
+      old.delete(key);
+      Object.assign(m.getTooltip().options, tipPlace(y, m.isTooltipOpen() ? m.getTooltip() : null));
+      m.setLatLng(c.ll); // moves its preview too
+    } else {
+      m = L.marker(c.ll, { icon: clusterIcon(c), riseOnHover: true, zIndexOffset: c.items.length })
+        .on('click', () => openCluster(m.group))
+        .bindTooltip(() => clusterTip(m.group), { ...tipPlace(y), className: 'mc-tip', opacity: 1 });
+      fresh.push(m);
+    }
+    m.group = c; // the photos may be fresh objects after a reload of the library
+    clusterMarkers.set(key, m);
+  }
+  for (const m of old.values()) clusterLayer.removeLayer(m);
+  for (const m of fresh) clusterLayer.addLayer(m);
 }
 
 // ---- side panel: live thumbnails of the photos in the visible part of the map

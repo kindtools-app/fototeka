@@ -122,6 +122,7 @@ function devStartPolling() {
 }
 
 async function openDevices() {
+  if ($('#dev').hidden) focusKeep('#dev');
   $('#dev').hidden = false;
   $('#devList').innerHTML = `<div class="dev-empty">${et('Szukam urządzeń…')}</div>`;
   $('#devList').dataset.ids = ''; // the cards were replaced: the next render must build them again (it stayed on "Szukam…" on reopening)
@@ -129,7 +130,7 @@ async function openDevices() {
   devRender();
   devStartPolling();
 }
-function closeDevices() { $('#dev').hidden = true; devStartPolling(); }
+function closeDevices() { $('#dev').hidden = true; focusBack('#dev'); devStartPolling(); }
 
 const devCfgKey = (d) => [d.connected, d.auto, d.mode, d.dest, d.scope, d.layout, d.addToLibrary, d.remind, d.saved, devRunning(d), d.flat].join('|');
 
@@ -314,7 +315,7 @@ function devRemindRender() {
   if (box.dataset.key === key || box.contains(document.activeElement)) return; // don't disturb typing
   box.dataset.key = key;
   box.innerHTML = `<label class="check"><input type="checkbox" id="remOn" ${r.enabled ? 'checked' : ''}> ⏰ ${et('Przypominaj, gdy ostatnia kopia jest starsza niż')}</label>
-    <input type="number" id="remDays" min="1" max="3650" value="${r.days}" ${r.enabled ? '' : 'disabled'}> ${et('dni')}
+    <input type="number" id="remDays" aria-label="${et('Przypominaj, gdy ostatnia kopia jest starsza niż')} (${et('dni')})" min="1" max="3650" value="${r.days}" ${r.enabled ? '' : 'disabled'}> ${et('dni')}
     <div class="dev-remind-sub">${et('Okienko pojawia się w rogu ekranu także przy zamkniętej Fototece (sprawdzane raz dziennie przez Harmonogram zadań Windows).')}${
       r.enabled && r.snoozeUntil && new Date(r.snoozeUntil) > new Date() ? ' ' + et('Odłożone do {0}.', fmtDate(r.snoozeUntil, false)) : ''}</div>`;
 }

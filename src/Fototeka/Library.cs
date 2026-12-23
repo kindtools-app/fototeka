@@ -92,6 +92,7 @@ public sealed partial class Library
         _favs = JsonStore.PathSet(_favFile);
         _shots = OpenShots();
         _others = JsonStore.PathSet(OthersFile);
+        _aside = JsonStore.PathSet(System.IO.Path.Combine(_dataDir, "set-aside.json"));
         _settings = new JsonStore<List<string>>(_settingsFile, () => [],
             json =>
             {
@@ -101,8 +102,63 @@ public sealed partial class Library
             },
             roots => JsonSerializer.SerializeToUtf8Bytes(new Settings(null, roots), Json));
         Roots = _settings.Read(r => r.ToList());
+        WatchHeld();
         _hashJob = new LibraryJob(this, "duplikaty (zawartość)", HashAll);
         _similar = new Lazy<SimilarIndex>(() => new SimilarIndex(this, _dataDir));
+    }
+
+    // ---------------------------------------------------------------- lists that could not be read at start
+
+    internal static TimeSpan RetryHeldEvery = TimeSpan.FromSeconds(2);
+
+    /// <summary>The user's own data files that can't be read now: the page says so (changes may not be saved) and does
+    /// not take the empty folder list for a first start.</summary>
+    public IReadOnlyList<string> Unread { get; private set; } = [];
+
+    /// <summary>One of <see cref="Unread"/> is damaged (and there was no good copy to restore): waiting will not help.</summary>
+    public bool UnreadDamaged { get; private set; }
+
+    /// <summary>
+    /// A file held by another program at start (antivirus, backup) is tried again in the background until it can be
+    /// read: the folders and favourites then appear by themselves, not only after a restart.
+    /// </summary>
+    void WatchHeld()
+    {
+        (string Name, Func<bool> Unreadable, Func<bool> Held, Func<bool> Reload)[] all =
+        [
+            Of(_settings), Of(_favs), Of(_others), Of(_shots),
+        ];
+        var waiting = all.Where(s => s.Unreadable()).ToList();
+        Unread = waiting.Select(s => s.Name).ToList();
+        UnreadDamaged = waiting.Any(s => !s.Held());
+        if (!waiting.Any(s => s.Held())) return; // damaged only: nothing will change by itself
+        Task.Run(async () =>
+        {
+            while (waiting.Any(s => s.Held() || !s.Unreadable()) && System.IO.Directory.Exists(_dataDir))
+            {
+                await Task.Delay(RetryHeldEvery);
+                try
+                {
+                    var back = waiting.Where(s => s.Reload()).ToList();
+                    if (back.Count == 0) continue;
+                    waiting.RemoveAll(back.Contains);
+                    FileOps.Log($"udało się odczytać: {string.Join(", ", back.Select(s => s.Name))}");
+                    if (back.Any(s => s.Name == System.IO.Path.GetFileName(_settingsFile)))
+                    {
+                        lock (_rootsLock) Roots = _settings.Read(r => r.ToList());
+                        StartScan();
+                    }
+                    lock (_lock) Gen++; // favourites and hidden items changed: the page reads the list again
+                }
+                catch (Exception ex) { FileOps.LogQuiet("ponowny odczyt list", ex); }
+                // last: the page stops asking when this list is empty, and by then it must see the new state
+                Unread = waiting.Select(s => s.Name).ToList();
+                UnreadDamaged = waiting.Any(s => !s.Held());
+            }
+        });
+
+        static (string, Func<bool>, Func<bool>, Func<bool>) Of<T>(JsonStore<T> s) where T : class =>
+            (System.IO.Path.GetFileName(s.FilePath), () => s.Unreadable, () => s.Held, s.TryReload);
     }
 
     public string DataDir => _dataDir;
@@ -132,6 +188,8 @@ public sealed partial class Library
     {
         roots = Roots,
         missing = MissingRoots(),
+        unread = Unread,
+        unreadDamaged = UnreadDamaged,
         scanning = Scanning,
         total = _total,
         done = _done,
@@ -235,6 +293,31 @@ public sealed partial class Library
         return true;
     });
 
+    /// <summary>A copy is cleaned up and <paramref name="kept"/>, the same picture, stays: what the user marked on the copy
+    /// (favourite, "Inne", screenshot or not) goes on for the one that is left. True when something was added.</summary>
+    public bool CarryMarks(Photo copy, Photo kept)
+    {
+        bool any = false;
+        _favs.Update(s => Carry(s, copy.Path, kept.Path, ref any));
+        _others.Update(s => Carry(s, copy.Path, kept.Path, ref any));
+        _shots.Update(d =>
+        {
+            if (!d.TryGetValue(copy.Path, out var v) || !d.TryAdd(kept.Path, v)) return false;
+            return any = true;
+        });
+        return any;
+    }
+
+    static bool Carry(HashSet<string> set, string from, string to, ref bool any)
+    {
+        if (!set.Contains(from) || !set.Add(to)) return false;
+        return any = true;
+    }
+
+    /// <summary>The two files hold the same bytes: by their checksums when both are known, else read now.</summary>
+    public bool SamePicture(Photo a, Photo b) =>
+        HashOf(a) is { } ha && HashOf(b) is { } hb ? ha == hb : FileOps.SameContent(a.Path, b.Path);
+
     /// <summary>Keeps the favorite / screenshot marks when the file is moved by the app.</summary>
     public void MovedFile(string from, string to)
     {
@@ -337,7 +420,8 @@ public sealed partial class Library
     {
         if (_hashes.IsEmpty) LoadHashes();
         var all = All.ToList();
-        var cands = all.GroupBy(p => p.M.Size).Where(g => g.Count() > 1).SelectMany(g => g).ToList();
+        // empty files all have the same content, none: they are not copies of each other
+        var cands = all.Where(p => p.M.Size > 0).GroupBy(p => p.M.Size).Where(g => g.Count() > 1).SelectMany(g => g).ToList();
         _hashJob.Total = cands.Count;
         // runs in the background after every load (the count on the Duplikaty tab): 2 readers at below-normal priority, so
         // a spinning disk or a network folder is not kept busy with jumps between files while the user browses
@@ -369,7 +453,7 @@ public sealed partial class Library
     }
 
     string? HashOf(Photo p) =>
-        _hashes.TryGetValue(p.Path, out var h) && h.Size == p.M.Size && h.MTime == p.M.MTime ? h.Hash : null;
+        p.M.Size > 0 && _hashes.TryGetValue(p.Path, out var h) && h.Size == p.M.Size && h.MTime == p.M.MTime ? h.Hash : null;
 
     public IEnumerable<List<Photo>> ContentGroups() =>
         All.Select(p => (p, h: HashOf(p))).Where(x => x.h != null).GroupBy(x => x.h)
@@ -390,7 +474,7 @@ public sealed partial class Library
                 .GroupBy(x => x.h!).ToDictionary(g => g.Key, g => g.Select(x => x.p).ToList());
             return p => HashOf(p) is { } h && byHash.TryGetValue(h, out var g) ? g : [p];
         }
-        var byName = all.GroupBy(o => (o.Name.ToUpperInvariant(), o.M.Size)).ToDictionary(g => g.Key, g => g.ToList());
+        var byName = all.Where(o => o.M.Size > 0).GroupBy(o => (o.Name.ToUpperInvariant(), o.M.Size)).ToDictionary(g => g.Key, g => g.ToList());
         return p => byName.TryGetValue((p.Name.ToUpperInvariant(), p.M.Size), out var g) ? g : [p];
     }
 
@@ -422,9 +506,13 @@ public sealed partial class Library
     }
 
     /// <summary>Replaces the folder list and rescans. Nested / duplicate folders are dropped.</summary>
-    public void SetRoots(IEnumerable<string> roots)
+    /// <param name="known">The list the caller started from (the page sends what it showed). When the real list differs —
+    /// a backup added its folder meanwhile, or settings.json could only be read after a while — only what the user added
+    /// or removed is applied, so no folder is dropped that was never on the screen.</param>
+    public void SetRoots(IEnumerable<string> roots, IEnumerable<string>? known = null)
     {
-        lock (_rootsLock) SetRootsLocked(roots);
+        RememberAside(Roots); // the folders that may go off the list now
+        lock (_rootsLock) SetRootsLocked(roots, known);
         StartScan();
     }
 
@@ -450,12 +538,21 @@ public sealed partial class Library
 
     readonly object _rootsLock = new();
 
-    void SetRootsLocked(IEnumerable<string> roots)
+    void SetRootsLocked(IEnumerable<string> roots, IEnumerable<string>? known)
     {
         var clean = CleanRoots(roots);
-        _settings.Update(list => { list.Clear(); list.AddRange(clean); return true; });
-        Roots = clean;
-        _missing = _missing.Where(m => clean.Contains(m, StringComparer.OrdinalIgnoreCase)).ToArray(); // new folders are checked by the scan
+        var before = known == null ? null : CleanRoots(known);
+        var ignoreCase = StringComparer.OrdinalIgnoreCase;
+        bool Set(List<string> list, List<string> value) { list.Clear(); list.AddRange(value); return true; }
+        // what the user added and removed, on top of the list as it really is
+        bool Merge(List<string> list) => Set(list, CleanRoots(list
+            .Where(r => before == null || !before.Contains(r, ignoreCase) || clean.Contains(r, ignoreCase)).Concat(clean)));
+        _settings.Update(
+            list => before == null || before.ToHashSet(ignoreCase).SetEquals(list) ? Set(list, clean) : Merge(list),
+            onUnseen: Merge);
+        var now = _settings.Read(r => r.ToList());
+        Roots = now;
+        _missing = _missing.Where(m => now.Contains(m, ignoreCase)).ToArray(); // new folders are checked by the scan
     }
 
     static List<string> CleanRoots(IEnumerable<string> roots) =>
@@ -478,6 +575,17 @@ public sealed partial class Library
     }
 
     public const string DupFolderName = "duplicates";
+
+    /// <summary>The "duplicates" folders of every library folder there has been: when the user later adds the folder above
+    /// one of them instead, the copies moved aside do not come back as photos.</summary>
+    readonly JsonStore<HashSet<string>> _aside;
+
+    void RememberAside(IReadOnlyList<string> roots) => _aside.Update(s =>
+    {
+        bool added = false;
+        foreach (var d in roots.Select(DupFolderFor)) if (!s.Contains(d) && System.IO.Directory.Exists(d)) added |= s.Add(d);
+        return added;
+    });
 
     public static string DupFolderFor(string root) => System.IO.Path.Combine(root, DupFolderName);
 
@@ -549,18 +657,25 @@ public sealed partial class Library
             var effective = roots.Where(r => !roots.Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase) && IsUnder(r, o))).ToList();
             // Files moved aside as duplicates must not show up again.
             var dupDirs = roots.Select(DupFolderFor).ToList();
+            RememberAside(roots);
+            // ... unless the user chose such a folder itself (or one inside it) to look at
+            dupDirs.AddRange(_aside.Read(s => s.ToList()).Where(d => !roots.Any(r => r.Equals(d, StringComparison.OrdinalIgnoreCase) || IsUnder(r, d))));
             var files = new List<string>();
             foreach (var root in effective)
             {
                 if (!System.IO.Directory.Exists(root)) { complete = false; continue; } // missing folders are reported to the UI separately
-                // album folders (copies made by Fototeka, marked with a hidden file) would show every photo twice;
-                // albums are made a level or two below a library folder (e.g. on the Desktop): no need to walk the whole tree twice
-                var albumDirs = System.IO.Directory.EnumerateFiles(root, Albums.Marker,
-                        new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System })
-                    .Select(m => System.IO.Path.GetDirectoryName(m)!).ToList();
+                // album folders (copies made by Fototeka, marked with a hidden file) would show every photo twice: each folder
+                // with photos is asked once, and the ones above it up to the library folder
+                var albums = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                int top = root.TrimEnd('\\').Length;
+                bool InAlbum(string dir)
+                {
+                    if (albums.TryGetValue(dir, out var known)) return known;
+                    return albums[dir] = Albums.IsAlbum(dir) || dir.Length > top && System.IO.Path.GetDirectoryName(dir) is { } up && InAlbum(up);
+                }
                 files.AddRange(System.IO.Directory.EnumerateFiles(root, "*", opts)
                     .Where(IsMedia)
-                    .Where(f => !dupDirs.Any(d => IsUnder(f, d)) && !albumDirs.Any(d => IsUnder(f, d))));
+                    .Where(f => !dupDirs.Any(d => IsUnder(f, d)) && !InAlbum(System.IO.Path.GetDirectoryName(f)!)));
             }
             _total = files.Count;
 

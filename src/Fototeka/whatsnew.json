@@ -2,6 +2,81 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.5.7",
+   "pl": [
+    "Duplikaty: przed przeniesieniem lub usunięciem Fototeka porównuje zawartość, więc nie zabierze innego zdjęcia o tej samej nazwie ani jedynego egzemplarza.",
+    "Po sprzątaniu duplikatów ♥ i „Inne” przechodzą na zdjęcie, które zostaje.",
+    "Gdy folder kopii zniknął, backup kopiuje zdjęcia od nowa, a kopię z błędem odczytu robi jeszcze raz.",
+    "Lista folderów i ulubione wracają same, gdy plik ustawień jest uszkodzony albo zajęty przez inny program.",
+    "Zakładka Kalendarz uwzględnia wyszukiwanie i filtry.",
+    "W wąskim oknie mieszczą się wszystkie menu i przyciski, a komunikaty ich nie zasłaniają.",
+    "Uszkodzone zdjęcie HEIC nie zawiesza już programu, a obrócone zdjęcie bez daty zostaje na swoim miejscu na osi czasu.",
+    "Nowa lista „Uszkodzone” w Duplikatach i filtr „tylko bez podglądu” pokazują puste i uszkodzone pliki. Nie trafiają one już na okładki lat i miesięcy.",
+    "Przyciski na dolnym pasku nie przesuwają się przy zaznaczaniu.",
+    "Mapa: podgląd zdjęć nad grupą nie otwiera się już od nowa przy każdym kroku przybliżania kółkiem myszy."
+   ],
+   "en": [
+    "Duplicates: before moving or deleting, Fototeka compares the content, so it never takes another photo with the same name or your only copy.",
+    "After cleaning up duplicates, ♥ and “Other” move to the photo that stays.",
+    "When the backup folder is gone, the backup copies the photos again, and a copy damaged while reading is made once more.",
+    "The folder list and favorites come back by themselves when the settings file is damaged or in use by another program.",
+    "The Calendar tab follows the search and the filters.",
+    "In a narrow window all menus and buttons fit, and messages no longer cover them.",
+    "A damaged HEIC photo no longer freezes the program, and a rotated photo without a date keeps its place on the timeline.",
+    "A new “Damaged” list in Duplicates and the filter “only without a preview” show empty and damaged files. They no longer appear on year and month covers.",
+    "The buttons in the bottom bar stay in place while you select.",
+    "Map: the photo preview over a group no longer opens again with every zoom step of the mouse wheel."
+   ],
+   "de": [
+    "Duplikate: Vor dem Verschieben oder Löschen vergleicht Fototeka den Inhalt. So nimmt es nie ein anderes Foto mit gleichem Namen oder dein einziges Exemplar.",
+    "Nach dem Aufräumen der Duplikate gehen ♥ und „Sonstiges“ auf das Foto über, das bleibt.",
+    "Fehlt der Sicherungsordner, kopiert die Sicherung die Fotos neu. Eine beim Lesen beschädigte Kopie wird noch einmal erstellt.",
+    "Ordnerliste und Favoriten kommen von selbst zurück, wenn die Einstellungsdatei beschädigt oder von einem anderen Programm belegt ist.",
+    "Der Tab Kalender berücksichtigt Suche und Filter.",
+    "In einem schmalen Fenster passen alle Menüs und Schaltflächen hinein, und Meldungen verdecken sie nicht mehr.",
+    "Ein beschädigtes HEIC-Foto hängt das Programm nicht mehr auf, und ein gedrehtes Foto ohne Datum behält seinen Platz auf der Zeitachse.",
+    "Die neue Liste „Beschädigt“ unter Duplikate und der Filter „nur ohne Vorschau“ zeigen leere und beschädigte Dateien. Auf den Titelbildern der Jahre und Monate erscheinen sie nicht mehr.",
+    "Die Schaltflächen in der unteren Leiste bleiben beim Auswählen an ihrem Platz.",
+    "Karte: Die Fotovorschau über einer Gruppe öffnet sich beim Zoomen mit dem Mausrad nicht mehr bei jedem Schritt neu."
+   ],
+   "fr": [
+    "Doublons : avant de déplacer ou de supprimer, Fototeka compare le contenu. Il ne prend donc jamais une autre photo du même nom ni votre seul exemplaire.",
+    "Après le nettoyage des doublons, ♥ et « Autres » passent à la photo qui reste.",
+    "Si le dossier de sauvegarde a disparu, la sauvegarde recopie les photos, et une copie abîmée à la lecture est refaite.",
+    "La liste des dossiers et les favoris reviennent d’eux-mêmes quand le fichier de réglages est endommagé ou utilisé par un autre programme.",
+    "L’onglet Calendrier tient compte de la recherche et des filtres.",
+    "Dans une fenêtre étroite, tous les menus et boutons sont visibles et les messages ne les cachent plus.",
+    "Une photo HEIC endommagée ne bloque plus le programme, et une photo sans date garde sa place dans le temps après une rotation.",
+    "La nouvelle liste « Endommagés » dans Doublons et le filtre « seulement sans aperçu » montrent les fichiers vides et endommagés. Ils n’apparaissent plus sur les couvertures des années et des mois.",
+    "Les boutons de la barre du bas ne bougent plus pendant la sélection.",
+    "Carte : l'aperçu des photos d'un groupe ne se rouvre plus à chaque cran de zoom de la molette."
+   ],
+   "es": [
+    "Duplicados: antes de mover o eliminar, Fototeka compara el contenido, así que nunca se lleva otra foto con el mismo nombre ni tu único ejemplar.",
+    "Tras limpiar los duplicados, ♥ y «Otros» pasan a la foto que se queda.",
+    "Si la carpeta de la copia ha desaparecido, las fotos se copian de nuevo, y una copia dañada al leerla se vuelve a hacer.",
+    "La lista de carpetas y los favoritos vuelven solos cuando el archivo de ajustes está dañado o lo usa otro programa.",
+    "La pestaña Calendario tiene en cuenta la búsqueda y los filtros.",
+    "En una ventana estrecha caben todos los menús y botones, y los mensajes ya no los tapan.",
+    "Una foto HEIC dañada ya no bloquea el programa, y una foto sin fecha conserva su lugar en la línea de tiempo al girarla.",
+    "La nueva lista «Dañados» en Duplicados y el filtro «solo sin vista previa» muestran los archivos vacíos y dañados. Ya no aparecen en las portadas de años y meses.",
+    "Los botones de la barra inferior no se mueven al seleccionar.",
+    "Mapa: la vista previa de fotos sobre un grupo ya no vuelve a abrirse con cada paso de zoom de la rueda."
+   ],
+   "it": [
+    "Duplicati: prima di spostare o eliminare, Fototeka confronta il contenuto, quindi non prende mai un’altra foto con lo stesso nome né il tuo unico esemplare.",
+    "Dopo la pulizia dei duplicati, ♥ e «Altro» passano alla foto che resta.",
+    "Se la cartella del backup non c’è più, il backup copia di nuovo le foto, e una copia rovinata in lettura viene rifatta.",
+    "L’elenco delle cartelle e i preferiti tornano da soli quando il file delle impostazioni è danneggiato o usato da un altro programma.",
+    "La scheda Calendario tiene conto della ricerca e dei filtri.",
+    "In una finestra stretta ci stanno tutti i menu e i pulsanti, e i messaggi non li coprono più.",
+    "Una foto HEIC danneggiata non blocca più il programma, e una foto senza data mantiene il suo posto nella linea del tempo quando la ruoti.",
+    "Il nuovo elenco «Danneggiati» in Duplicati e il filtro «solo senza anteprima» mostrano i file vuoti e danneggiati. Non compaiono più sulle copertine di anni e mesi.",
+    "I pulsanti della barra in basso restano fermi durante la selezione.",
+    "Mappa: l'anteprima delle foto sopra un gruppo non si riapre più a ogni passo di zoom della rotellina."
+   ]
+  },
+  {
    "version": "1.5.6",
    "pl": [
     "Okno otwiera się tak, jak je zostawisz: zmaksymalizowane albo w tym samym rozmiarze i miejscu.",

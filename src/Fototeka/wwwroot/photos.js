@@ -250,7 +250,8 @@ async function aiFetch(q) {
     if (S.aiState && S.aiState.running) aiTimer = setTimeout(() => { if (aiActive() && S.qRaw === q) aiFetch(q); }, 8000);
     if (same) { renderAiBar(aiLastPick); return; } // only the indexing progress changed
   }
-  if (S.view === 'photos') renderPhotos(); else S.dirty.photos = true;
+  S.dirty.cal = true;
+  if (S.view === 'photos') renderPhotos(); else { S.dirty.photos = true; if (S.view === 'cal') renderCurrent(); }
 }
 
 // Best first; only the clear matches (close to the best score), at most AI_STEP per "Pokaż więcej" click.
@@ -305,6 +306,50 @@ function fillCameraFilter() {
   sel.value = S.f.cam;
 }
 
+// ---------------------------------------------------------------- files that can't be shown
+// p.np: an empty (0 bytes) or damaged file, or a format Windows can't open (NoPreview.cs, or a tile that failed here).
+// They stay in the grid and in every count; "tylko bez podglądu" in Filtry finds them, and is there only when they exist.
+const noPreviewItems = () => S.photos.filter((p) => p.np);
+function syncNoPreview() {
+  const n = noPreviewItems().length;
+  $('#fNoPrevRow').hidden = !n && !S.f.noprev; // while it is on, it can be switched off
+  $('#fNoPrevN').textContent = `(${nf.format(n)})`;
+  $('#dupBadN').textContent = n ? ` (${nf.format(n)})` : '';
+}
+/** Marks what can't be shown. A year / month card or the filter that shows such files is drawn again. */
+function markNoPreview(items) {
+  const fresh = items.filter((p) => p && !p.np);
+  if (!fresh.length) return;
+  for (const p of fresh) p.np = true;
+  syncNoPreview();
+  if (S.f.noprev) renderPhotos(); else zoRefresh();
+  if (S.dupMode === 'bad') { computeDups(); if (S.view === 'dups') renderDups(); }
+}
+let noPreviewRun = 0;
+async function loadNoPreview() {
+  const run = ++noPreviewRun, gen = S.loadGen;
+  try {
+    let st = await post('/api/nopreview/start');
+    while (!st.ready) {
+      await new Promise((r) => setTimeout(r, 1500));
+      if (run !== noPreviewRun || gen !== S.loadGen) return;
+      st = await api('/api/nopreview');
+    }
+    if (run === noPreviewRun && gen === S.loadGen) markNoPreview(st.ids.map((id) => S.byId.get(id)));
+  } catch (err) { clientLog('pliki bez podglądu: ' + (err && err.message || err)); }
+}
+// The line above the grid with the filter on. Only empty files are offered for selecting: there is nothing in them to
+// save. A damaged one may still be rescued, and one in an unknown format may be fine.
+function renderNoPreviewBar() {
+  $('#npBar').hidden = !S.f.noprev;
+  if (!S.f.noprev) return;
+  const n = S.list.length, empty = S.list.filter((p) => !p.s).length;
+  $('#npText').textContent = `${nf.format(n)} ${plural(n, 'plik bez podglądu', 'pliki bez podglądu', 'plików bez podglądu')}`
+    + (empty ? ' · ' + t('w tym puste: {0}', nf.format(empty)) : '');
+  $('#npEmpty').hidden = !empty;
+}
+$('#npEmpty').addEventListener('click', () => { clearSel(); selectItems(S.list.filter((p) => !p.s), true); updateSelBar(); });
+
 function readFilters() {
   S.f = {
     cam: $('#fCam').value,
@@ -313,18 +358,21 @@ function readFilters() {
     to: $('#fTo').value,
     motion: $('#fMotion').checked,
     noexif: $('#fNoExif').checked,
+    noprev: $('#fNoPrev').checked,
   };
   const n = Object.values(S.f).filter(Boolean).length;
   $('#filtersBadge').textContent = n ? n : '';
+  syncNoPreview();
   renderPhotos();
 }
-for (const id of ['#fCam', '#fGps', '#fFrom', '#fTo', '#fMotion', '#fNoExif']) $(id).addEventListener('change', readFilters);
+for (const id of ['#fCam', '#fGps', '#fFrom', '#fTo', '#fMotion', '#fNoExif', '#fNoPrev']) $(id).addEventListener('change', readFilters);
 // "Filtry" back to nothing (inputs, state, badge); the caller draws the grid
 function resetFilters() {
   $('#fCam').value = ''; $('#fGps').value = ''; $('#fFrom').value = ''; $('#fTo').value = '';
-  $('#fMotion').checked = false; $('#fNoExif').checked = false;
-  S.f = { cam: '', gps: '', from: '', to: '', motion: false, noexif: false };
+  $('#fMotion').checked = false; $('#fNoExif').checked = $('#fNoPrev').checked = false;
+  S.f = { cam: '', gps: '', from: '', to: '', motion: false, noexif: false, noprev: false };
   $('#filtersBadge').textContent = '';
+  syncNoPreview();
 }
 $('#fClear').addEventListener('click', () => { resetFilters(); renderPhotos(); });
 
@@ -356,9 +404,9 @@ function kindHas(k, p) {
   return set.has(kindOf(p));
 }
 const kindOk = (p) => kindHas(S.kind, p) && (!S.favOnly || p.f);
-// "only screenshots, favourites" — shown on the map and calendar while such a filter is on, or ''
+// "only screenshots, favourites, „beach”" — shown on the calendar while such a filter is on, or ''
 function kindNote() {
-  const parts = [kindText(S.kind), S.favOnly && t('ulubione')].filter(Boolean);
+  const parts = limitParts();
   return parts.length ? t('Tylko: {0} (przyciski w zakładce Zdjęcia)', parts.join(', ')) : '';
 }
 
@@ -369,7 +417,7 @@ function limitParts() {
   if (S.kind && S.kind !== 'all') { const ks = kindSet(S.kind); parts.push(...KINDS.filter((k) => ks.has(k)).map((k) => KIND_NAMES[k])); }
   if (S.favOnly) parts.push(t('ulubione'));
   if (S.qRaw) parts.push(`„${S.qRaw}”`);
-  if (F.cam || F.gps || F.from || F.to || F.motion || F.noexif) parts.push(t('filtry'));
+  if (F.cam || F.gps || F.from || F.to || F.motion || F.noexif || F.noprev) parts.push(t('filtry'));
   if (S.filter) parts.push(t('obszar z mapy'));
   return parts;
 }
@@ -388,6 +436,7 @@ function filtered() {
     if (F.to && p.day > F.to) return false;
     if (F.motion && !p.mp) return false;
     if (F.noexif && p.e) return false;
+    if (F.noprev && !p.np) return false;
     if (f && f.type === 'bounds') {
       const [s, w, n, e] = f.b;
       if (p.la == null || p.la < s || p.la > n || p.lo < w || p.lo > e || (f.year && p.y !== f.year)) return false;
@@ -395,6 +444,12 @@ function filtered() {
     }
     return true;
   });
+}
+
+// what the grid shows without a chosen period: the calendar counts exactly these, so a day opens as many as it says
+function calItems() {
+  if (!aiActive()) return filtered();
+  return S.aiQ === S.qRaw ? aiPick(filtered()).shown : [];
 }
 
 function sortList(list) {
@@ -417,6 +472,7 @@ function photosEmptyText(ai, pick, base, P) {
 }
 
 function renderPhotos() {
+  S.dirty.cal = true; // the calendar counts what passes the same search and filters
   // a hidden grid cannot be laid out (no width): draw it when the view is shown again
   if (S.view !== 'photos') { S.dirty.photos = true; return; }
   S.dirty.photos = false;
@@ -443,6 +499,7 @@ function renderPhotos() {
   for (const id of [...S.sel]) if (!visible.has(id)) S.sel.delete(id);
   S.lastSel = -1;
   updateSelBar();
+  renderNoPreviewBar();
 
   $('#filterChip').hidden = !S.filter;
   if (S.filter) $('#filterText').textContent = t('Obszar z mapy') + (S.filter.year ? ` (${S.filter.year})` : '') + (kindText(S.filter.kind) ? ' · ' + t('tylko {0}', kindText(S.filter.kind)) : '');
@@ -529,13 +586,22 @@ function updateSelBar() {
   const items = selectedItems();
   const n = items.length;
   $('#selBar').hidden = !n;
+  toastPlace();
   document.body.classList.toggle('selecting', n > 0);
   vgridSyncChecks(); // ○ / – / ✓ of the month / year headers
   if (!n) return;
-  $('#selInfo').textContent = t('Zaznaczono {0} ({1})', plikow(n), fmtSize(items.reduce((a, p) => a + p.s, 0)));
-  $('#selFav').textContent = items.every((p) => p.f) ? t('♡ Usuń z ulubionych') : t('♥ Do ulubionych');
-  $('#selShot').textContent = items.every((p) => p.ss) ? t('📷 To zdjęcia') : t('▭ To zrzuty ekranu');
-  $('#selOther').textContent = items.every((p) => p.o) ? t('🗂 Usuń z Inne') : t('🗂 Do Inne');
+  // every text keeps the room of its longest form (app.css .keepw): the buttons stay where they are while selecting
+  keepText('#selInfo', t('Zaznaczono {0} ({1})', plikow(n), fmtSize(items.reduce((a, p) => a + p.s, 0))),
+    t('Zaznaczono {0} ({1})', plikow(+'8'.repeat(String(S.list.length).length)), '8888 MB'));
+  const either = (sel, on, a, b) => keepText(sel, on ? a : b, on ? b : a);
+  either('#selFav', items.every((p) => p.f), t('♡ Usuń z ulubionych'), t('♥ Do ulubionych'));
+  either('#selShot', items.every((p) => p.ss), t('📷 To zdjęcia'), t('▭ To zrzuty ekranu'));
+  either('#selOther', items.every((p) => p.o), t('🗂 Usuń z Inne'), t('🗂 Do Inne'));
+}
+
+function keepText(sel, text, longest) {
+  $(sel).textContent = text;
+  $(sel).dataset.w = longest;
 }
 
 $('#selClear').addEventListener('click', clearSel);
@@ -673,6 +739,10 @@ async function rotateItem(p, dir, force = false) {
   }
   Object.assign(p, r.item);
   S.gen = r.gen;
+  // the turned file is no longer identical to its copies (Duplikaty would offer it and the server refuse)
+  if (S.hash) S.hash.groups = S.hash.groups.map((ids) => ids.filter((id) => id !== p.id));
+  computeDups(S.view === 'dups');
+  if (S.view === 'dups') renderCurrent();
   for (const el of tileEls(p.id)) {
     el.querySelector('img.big')?.remove(); // the sharp version of a big tile: made again, turned
     delete el.dataset.sharp;

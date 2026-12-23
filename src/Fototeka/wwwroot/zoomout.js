@@ -24,8 +24,10 @@ function zoGroups(level) {
 }
 
 function zoCard(g, big) {
-  const items = S.list.slice(g.start, g.end), cover = items.filter((p) => !p.v).concat(items.filter((p) => p.v)).slice(0, 4);
-  const cells = [0, 1, 2, 3].map((k) => (cover[k] ? `<img loading="lazy" decoding="async" src="${thumbUrl(cover[k])}" alt="">` : '<span></span>')).join('');
+  const items = S.list.slice(g.start, g.end), good = items.filter((p) => !p.np); // files that can't be shown never stand on the cover, and are named there only when there is nothing else
+  const cover = good.filter((p) => !p.v).concat(good.filter((p) => p.v)).slice(0, 4), n = items.length;
+  const cells = !cover.length ? `<span class="zo-none">${NO_PICTURE}${nf.format(n)} ${esc(plural(n, 'plik bez podglądu', 'pliki bez podglądu', 'plików bez podglądu'))}</span>`
+    : [0, 1, 2, 3].map((k) => (cover[k] ? `<img loading="lazy" decoding="async" data-id="${cover[k].id}" src="${thumbUrl(cover[k])}" alt="">` : '<span></span>')).join('');
   const name = g.m == null ? String(g.y) : MONTHS[g.m - 1];
   return `<button type="button" class="zo-card${big ? ' big' : ''}" data-k="${g.k}" data-i="${g.start}">`
     + `<span class="zo-cover">${cells}</span><span class="zo-name"><b>${esc(name)}</b> <small>${esc(countText(items))}</small></span></button>`;
@@ -163,6 +165,12 @@ zoEl.addEventListener('wheel', (e) => {
   if (steps > 0) { if (ZO.level === 'months') zoShow('years', origin, null); return; }
   zoIn(zoTarget(e), origin);
 }, { passive: false });
+
+// a cover picture that can't be shown: the next photo of that month / year takes its place
+zoEl.addEventListener('error', (e) => {
+  const p = S.byId.get(+e.target.dataset.id);
+  if (p && !p.v) markNoPreview([p]);
+}, true);
 
 zoEl.addEventListener('click', (e) => {
   const c = e.target.closest('.zo-card');

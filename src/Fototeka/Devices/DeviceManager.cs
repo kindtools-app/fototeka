@@ -326,6 +326,8 @@ public sealed class DeviceManager : IDisposable
 
     public string DataDir => Path.GetDirectoryName(_file)!;
 
+    static string HeldText => T("Inny program (np. antywirus) trzyma teraz plik z danymi Fototeki. Spróbuj ponownie za chwilę.");
+
     public sealed record ReminderRequest(bool? Enabled, int? Days);
 
     /// <summary>Backup reminder on/off and after how many days (reminder.json; the task follows in the background).</summary>
@@ -334,7 +336,8 @@ public sealed class DeviceManager : IDisposable
         if (r.Days is < 1 or > 3650) return T("Podaj liczbę dni od 1 do 3650.");
         lock (_lock)
         {
-            var s = Reminder.Load(DataDir);
+            var s = Reminder.Load(DataDir, out bool held);
+            if (held) return HeldText;
             if (r.Enabled != null) { s.Enabled = r.Enabled.Value; s.SnoozeUntil = null; }
             if (r.Days != null) s.Days = r.Days.Value;
             Reminder.Save(DataDir, s);
@@ -527,9 +530,20 @@ public sealed class DeviceManager : IDisposable
 
     static Dictionary<string, string> LoadIndex(string file)
     {
-        try { if (File.Exists(file)) return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file)) ?? new(); }
-        catch (Exception logEx) { FileOps.LogQuiet("wczytanie indeksu kopii", logEx); }
-        return new();
+        try
+        {
+            return FileOps.ReadTextPatiently(file) is { } text && !string.IsNullOrWhiteSpace(text)
+                ? JsonSerializer.Deserialize<Dictionary<string, string>>(text) ?? new() : new();
+        }
+        catch (Exception ex)
+        {
+            FileOps.LogQuiet("wczytanie indeksu kopii", ex);
+            // held: a run without the list would copy everything again and then replace the list
+            if (FileOps.IsHeld(ex)) throw new IOException(HeldText, ex);
+            // damaged: kept aside; the copies already in the folder are recognized by their content
+            if (FileOps.KeepBadCopy(file) == null) throw new IOException(HeldText, ex);
+            return new();
+        }
     }
 
     static void SaveIndex(string file, Dictionary<string, string> index)

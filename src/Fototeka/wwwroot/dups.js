@@ -23,9 +23,17 @@ function computeDups(keep = false) {
     S.dirty.dups = true;
     updateDupBadge();
     return;
+  } else if (S.dupMode === 'bad') {
+    // files that can't be shown (photos.js: p.np), the empty ones apart: nothing in those to save
+    const bad = noPreviewItems().sort((a, b) => (a.d + a.n).localeCompare(b.d + b.n));
+    S.dupGroups = [bad.filter((p) => !p.s), bad.filter((p) => p.s)].filter((g) => g.length);
+    updateDupBadge();
+    S.dirty.dups = true;
+    return;
   } else {
     const m = new Map();
     for (const p of S.photos) {
+      if (!p.s) continue; // empty files are not copies of each other (Library.cs: the same for identical content)
       const k = p.n.toLowerCase() + '|' + p.s;
       const g = m.get(k);
       if (g) g.push(p); else m.set(k, [p]);
@@ -153,10 +161,11 @@ function ensureHashes() {
   });
 }
 
+const DUP_AUTO_TITLE = $('#dupAuto').title; // translated with the page (translatePage)
 function renderDups() {
   S.dirty.dups = false;
-  const content = S.dupMode === 'content', similar = S.dupMode === 'similar';
-  $('#dupNote').innerHTML = similar
+  const content = S.dupMode === 'content', similar = S.dupMode === 'similar', bad = S.dupMode === 'bad';
+  $('#dupNote').innerHTML = bad ? et('Zanim usuniesz uszkodzony plik, sprawdź, czy masz dobrą kopię, np. w telefonie.') : similar
     ? t('{0}: prawie identyczne ujęcia zrobione w odstępie do 5 minut. ★ = podpowiedź najlepszego (największa rozdzielczość i plik).', `<b>${esc(t('Podobne zdjęcia i serie'))}</b>`)
     : content
       ? t('Pliki o {0} (suma kontrolna SHA-256) — nawet jeśli mają różne nazwy.', `<b>${esc(t('identycznej zawartości'))}</b>`)
@@ -169,7 +178,11 @@ function renderDups() {
     ensureHashes();
     return;
   }
-  $('#dupAuto').textContent = similar ? t('Zaznacz słabsze ujęcia (zostaw ★ najlepsze)') : t('Zaznacz kopie (zostaw 1 w grupie)');
+  $('#dupAuto').textContent = bad ? t('Zaznacz puste') : similar ? t('Zaznacz słabsze ujęcia (zostaw ★ najlepsze)') : t('Zaznacz kopie (zostaw 1 w grupie)');
+  $('#dupAuto').title = bad ? t('Pusty plik ma 0 bajtów, nie ma w nim zdjęcia') : DUP_AUTO_TITLE;
+  $('#dupAuto').disabled = bad && !groups.some((g) => !g[0].s);
+  $('#dupClean').hidden = bad;
+  $('#dupMove').textContent = bad ? t('Przenieś zaznaczone do…') : t('Przenieś zaznaczone do „duplicates”');
   // #10: series are not copies, the user picks the shots by hand
   $('#dupClean').disabled = similar;
   $('#dupClean').title = similar
@@ -181,19 +194,22 @@ function renderDups() {
     ensureSimilar();
     return;
   }
+  const clean = autoCleanPending; // asked for while the checksums were being made
+  autoCleanPending = false;
   $('#dupBar').hidden = !groups.length;
   if (!groups.length) {
     $('#dupSummary').textContent = '';
-    // nothing of this kind: offer the other two kinds right here
-    const others = [['name', t('Nazwa + rozmiar')], ['content', t('Identyczna zawartość')], ['similar', t('Podobne / serie')]].filter(([m]) => m !== S.dupMode);
+    // nothing of this kind: offer the other kinds right here
+    const others = [['name', t('Nazwa + rozmiar')], ['content', t('Identyczna zawartość')], ['similar', t('Podobne / serie')], ['bad', t('Uszkodzone')]].filter(([m]) => m !== S.dupMode);
     const tryOthers = S.photos.length
       ? `<div class="empty-try">${esc(t('Sprawdź też:'))} ${others.map(([m, l]) => `<button class="chip-btn" data-try="${m}">${esc(l)}</button>`).join('')}</div>` : '';
-    list.innerHTML = `<div class="empty">${esc(!S.photos.length ? t('Najpierw wybierz folder ze zdjęciami.') : similar ? t('Nie znaleziono serii ani podobnych zdjęć.') : t('Nie znaleziono duplikatów.'))}${tryOthers}</div>`;
+    list.innerHTML = `<div class="empty">${esc(!S.photos.length ? t('Najpierw wybierz folder ze zdjęciami.') : bad ? t('Nie znaleziono uszkodzonych ani pustych plików.') : similar ? t('Nie znaleziono serii ani podobnych zdjęć.') : t('Nie znaleziono duplikatów.'))}${tryOthers}</div>`;
+    if (clean) autoClean(); // says that there are no copies
     return;
   }
   let files = 0, waste = 0;
   for (const g of groups) { files += g.length; waste += g.reduce((a, p) => a + p.s, 0) - (g.best || keeperOf(g)).s; }
-  $('#dupSummary').textContent = similar
+  $('#dupSummary').textContent = bad ? `${plikow(files)} · ${fmtSize(sizeOf(groups.flat()))}` : similar
     ? `${nf.format(groups.length)} ${plural(groups.length, 'seria', 'serie', 'serii')} · ${plikow(files)} · ${t('bez najlepszych ujęć: {0}', fmtSize(waste))}`
     : `${nf.format(groups.length)} ${plural(groups.length, 'grupa', 'grupy', 'grup')} · ${plikow(files)} · ${t('zbędne kopie zajmują {0}', fmtSize(waste))}`;
   const T = {
@@ -202,6 +218,22 @@ function renderDups() {
     fileDate: ` (${esc(t('data pliku'))})`,
     reveal: esc(t('Pokaż w folderze')),
   };
+
+  if (bad) {
+    list.innerHTML = groups.map((g, gi) => `
+    <div class="dup">
+      <div class="dup-h"><b>${g[0].s ? et('Nie da się otworzyć') : et('Puste (0 B)')}</b><span>${plikow(g.length)}</span></div>
+      ${g.map((p, i) => `
+        <div class="dup-r${dupSel.has(p.id) ? ' sel' : ''}" data-id="${p.id}">
+          <input type="checkbox" data-sel="${p.id}" data-g="${gi}" ${dupSel.has(p.id) ? 'checked' : ''} title="${T.sel}">
+          <div class="tile nopic" data-g="${gi}" data-i="${i}" data-id="${p.id}">${NO_PICTURE}</div>
+          <div class="path"><b>${esc(p.n)}</b><div>${esc(p.d)}</div><div>${fmtSize(p.s)} · ${esc(fmtDate(p.t))}${p.e ? '' : T.fileDate}</div></div>
+          <button data-reveal="${p.id}">${T.reveal}</button>
+        </div>`).join('')}
+    </div>`).join('');
+    updateDupSel();
+    return;
+  }
 
   list.innerHTML = groups.map((g, gi) => {
     const names = [...new Set(g.map((p) => p.n))];
@@ -222,7 +254,7 @@ function renderDups() {
     </div>`;
   }).join('');
   updateDupSel();
-  if (autoCleanPending) { autoCleanPending = false; if (content) autoClean(); }
+  if (clean && content) autoClean();
 }
 
 function updateDupSel() {
@@ -254,7 +286,7 @@ $('#dupList').addEventListener('click', (e) => {
   if (cb) {
     const id = +cb.dataset.sel;
     const g = S.dupGroups[+cb.dataset.g];
-    if (cb.checked && g.every((p) => p.id === id || dupSel.has(p.id))) {
+    if (cb.checked && S.dupMode !== 'bad' && g.every((p) => p.id === id || dupSel.has(p.id))) {
       cb.checked = false;
       dialog({ title: t('Jedna kopia musi zostać'), body: `<p>${esc(t('W tej grupie zaznaczone są już wszystkie pozostałe kopie. Odznacz najpierw inną kopię, jeśli chcesz zostawić właśnie tę.'))}</p>`, buttons: [{ label: 'OK', value: true, primary: true }] });
       return;
@@ -268,6 +300,11 @@ $('#dupList').addEventListener('click', (e) => {
 });
 
 $('#dupAuto').addEventListener('click', () => {
+  if (S.dupMode === 'bad') {
+    for (const p of S.dupGroups.flat()) setRowSel(p.id, !p.s);
+    updateDupSel();
+    return;
+  }
   for (const g of S.dupGroups) {
     const keep = g.best || keeperOf(g); // series: the suggested best shot stays
     for (const p of g) setRowSel(p.id, p !== keep);
@@ -338,6 +375,8 @@ async function runDups(action, items) {
   } catch (err) { showError(err); return; }
   for (const p of items) dupSel.delete(p.id);
   const doneSize = fmtSize(sizeOf(items.filter((p) => res.removed.includes(p.id))));
+  // the copy that stays took over ♥ / "Inne" of the ones that went
+  for (const m of res.marked || []) { const p = S.byId.get(m.id); if (p) Object.assign(p, m); }
   removeLocal(res.removed, res.gen);
 
   const body = `<p>${action === 'move'
@@ -370,6 +409,8 @@ async function applyDups(action) {
   const items = [];
   for (const g of S.dupGroups) for (const p of g) if (dupSel.has(p.id)) items.push(p);
   if (!items.length) return;
+  // no copy is left behind here: the same questions as for photos selected in the grid
+  if (S.dupMode === 'bad') { if (action === 'move') transfer(items, true); else trashItems(items); return; }
   if (await confirmDups(action, items)) runDups(action, items);
 }
 
@@ -377,7 +418,7 @@ async function applyDups(action) {
 // name and size. In every group the original stays (keeperOf, as "Zaznacz kopie"); nothing is deleted for good.
 let autoCleanPending = false;
 async function autoClean() {
-  if (S.dupMode === 'similar') return;
+  if (S.dupMode === 'similar' || S.dupMode === 'bad') return;
   if (S.dupMode !== 'content') {
     // only identical content counts: show "Identyczna zawartość" first
     $('#dupModeSeg [data-dupmode="content"]').click();

@@ -7,12 +7,13 @@ const setPanel = $('#setPanel'), setBack = $('#setBack');
 function openSettings(folders) {
   // while a new version waits, its section stands at the top (placed only now: it must not move under the user's hand)
   if (UPD && UPD.waiting) $('.set-body').prepend($('#setUpdates')); else $('#setUpdatesPlace').after($('#setUpdates'));
+  if (setPanel.hidden) focusKeep('#setPanel');
   setPanel.hidden = setBack.hidden = false;
   if (!$('#setVer').textContent) api('/api/version').then((v) => { $('#setVer').textContent = `${v.product} ${v.version}`; }).catch(() => {});
   if (folders) $('#setFolders').scrollIntoView({ block: 'start' });
   $('#setClose').focus();
 }
-function closeSettings() { setPanel.hidden = setBack.hidden = true; }
+function closeSettings() { if (setPanel.hidden) return; setPanel.hidden = setBack.hidden = true; focusBack('#setPanel'); }
 const settingsOpen = () => !setPanel.hidden;
 
 $('#setBtn').addEventListener('click', () => (settingsOpen() ? closeSettings() : openSettings(false)));
