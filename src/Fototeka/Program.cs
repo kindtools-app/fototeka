@@ -43,7 +43,7 @@ public static class Program
         using var instance = SingleInstance.TryAcquire(DataDir, AppUpdates.UpdatedFrom != null ? TimeSpan.FromSeconds(30) : TimeSpan.Zero);
         if (instance == null)
         {
-            bool handed = toAdd.Count > 0 ? ExplorerMenu.SendToRunning(DataDir, toAdd) : ExplorerMenu.ShowRunning(DataDir);
+            bool handed = toAdd.Count > 0 ? SingleInstance.SendToRunning(DataDir, toAdd) : SingleInstance.ShowRunning(DataDir);
             if (Directory.Exists(DataDir))
             {
                 FileOps.LogDir = DataDir;
@@ -90,6 +90,7 @@ public static class Program
         var web = BuildServer(library, () => window, devices: devices, updates: updates, key: key, whatsNew: whatsNew);
         web.StartAsync().GetAwaiter().GetResult();
         var url = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        library.ScanFinished += () => Task.Run(() => Work.LowPriority(() => CacheCleaner.CleanIfDue(library)));
         library.ScanFinished += () => library.Ai?.OnScanFinished(); // AI search in use: index new photos now (else when idle)
 
         // From the folder menu: added to the list. Other folders on the command line replace the saved list; otherwise
@@ -120,7 +121,7 @@ public static class Program
         updates.Restart = () => shown.Dispatcher.BeginInvoke(shown.Close);
         updates.Start();
         using var menuCts = new CancellationTokenSource();
-        ExplorerMenu.Listen(DataDir, folders =>
+        SingleInstance.Listen(DataDir, folders =>
         {
             // no folders: a second start that only asks to come to the front
             var notice = folders.Count == 0 ? null : AddFromMenu(library, folders.Where(Directory.Exists).ToList());

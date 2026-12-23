@@ -36,7 +36,7 @@ public static class Motion
     public static string? Extract(string path, string cacheDir, string key)
     {
         var dest = Path.Combine(cacheDir, key + ".mp4");
-        if (File.Exists(dest)) return dest;
+        if (File.Exists(dest)) { CacheCleaner.Used(dest); return dest; }
         var data = File.ReadAllBytes(path);
         var range = FindMp4(data);
         if (range == null) return null;

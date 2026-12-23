@@ -384,8 +384,8 @@ $('#lbInfo').addEventListener('click', (e) => {
   if (b) lbAction(b.dataset.act);
 });
 
-// formats Rotate.cs can turn (Rotate.IsJpeg + Rotate.IsLosslessFormat); the others get greyed buttons that say why
-const ROTATABLE = /\.(jpe?g|jpe|png|bmp|tiff?|gif)$/i;
+// formats Rotate.cs can turn (Rotate.IsJpeg + Rotate.IsLosslessFormat + Rotate.IsWebP); the others get greyed buttons that say why
+const ROTATABLE = /\.(jpe?g|jpe|png|bmp|tiff?|gif|webp)$/i;
 function rotButtons(p) {
   if (ROTATABLE.test(p.n))
     return `<button data-act="rotl" title="${esc(t('Obróć w lewo (L)'))}">⟲</button><button data-act="rotr" title="${esc(t('Obróć w prawo (R)'))}">⟳</button>`;

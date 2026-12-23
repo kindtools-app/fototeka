@@ -166,7 +166,7 @@ function renderDups() {
   S.dirty.dups = false;
   const content = S.dupMode === 'content', similar = S.dupMode === 'similar', bad = S.dupMode === 'bad';
   $('#dupNote').innerHTML = bad ? et('Zanim usuniesz uszkodzony plik, sprawdź, czy masz dobrą kopię, np. w telefonie.') : similar
-    ? t('{0}: prawie identyczne ujęcia zrobione w odstępie do 5 minut. ★ = podpowiedź najlepszego (największa rozdzielczość i plik).', `<b>${esc(t('Podobne zdjęcia i serie'))}</b>`)
+    ? t('{0}: prawie identyczne ujęcia zrobione w odstępie do 5 minut. ★ = podpowiedź najlepszego (najostrzejsze ujęcie).', `<b>${esc(t('Podobne zdjęcia i serie'))}</b>`)
     : content
       ? t('Pliki o {0} (suma kontrolna SHA-256) — nawet jeśli mają różne nazwy.', `<b>${esc(t('identycznej zawartości'))}</b>`)
       : t('Pliki o {0} i {1}.', `<b>${esc(t('tej samej nazwie'))}</b>`, `<b>${esc(t('tym samym rozmiarze'))}</b>`);
@@ -203,7 +203,7 @@ function renderDups() {
     const others = [['name', t('Nazwa + rozmiar')], ['content', t('Identyczna zawartość')], ['similar', t('Podobne / serie')], ['bad', t('Uszkodzone')]].filter(([m]) => m !== S.dupMode);
     const tryOthers = S.photos.length
       ? `<div class="empty-try">${esc(t('Sprawdź też:'))} ${others.map(([m, l]) => `<button class="chip-btn" data-try="${m}">${esc(l)}</button>`).join('')}</div>` : '';
-    list.innerHTML = `<div class="empty">${esc(!S.photos.length ? t('Najpierw wybierz folder ze zdjęciami.') : bad ? t('Nie znaleziono uszkodzonych ani pustych plików.') : similar ? t('Nie znaleziono serii ani podobnych zdjęć.') : t('Nie znaleziono duplikatów.'))}${tryOthers}</div>`;
+    list.innerHTML = `<div class="empty">${!S.photos.length ? noPhotosHtml() : esc(bad ? t('Nie znaleziono uszkodzonych ani pustych plików.') : similar ? t('Nie znaleziono serii ani podobnych zdjęć.') : t('Nie znaleziono duplikatów.'))}${tryOthers}</div>`;
     if (clean) autoClean(); // says that there are no copies
     return;
   }
@@ -214,7 +214,7 @@ function renderDups() {
     : `${nf.format(groups.length)} ${plural(groups.length, 'grupa', 'grupy', 'grup')} · ${plikow(files)} · ${t('zbędne kopie zajmują {0}', fmtSize(waste))}`;
   const T = {
     sel: esc(t('Zaznacz do przeniesienia / usunięcia')),
-    best: `<b class="best" title="${esc(t('Podpowiedź: największa rozdzielczość i plik'))}">★ ${esc(t('najlepsze'))}</b> · `,
+    best: `<b class="best" title="${esc(t('Podpowiedź: najostrzejsze ujęcie, bez prześwietlenia'))}">★ ${esc(t('najlepsze'))}</b> · `,
     fileDate: ` (${esc(t('data pliku'))})`,
     reveal: esc(t('Pokaż w folderze')),
   };

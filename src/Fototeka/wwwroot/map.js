@@ -88,9 +88,8 @@ function renderMap() {
 
   if (!gps.length) {
     empty.hidden = false;
-    empty.textContent = S.photos.length
-      ? t('Żadne zdjęcie nie ma współrzędnych GPS w EXIF.')
-      : t('Najpierw wybierz folder ze zdjęciami.');
+    if (S.photos.length) empty.textContent = t('Żadne zdjęcie nie ma współrzędnych GPS w EXIF.');
+    else empty.innerHTML = noPhotosHtml();
     $('#mapCount').textContent = '';
     mapPts = []; mapSideKey = '';
     if (heatLayer) { map.removeLayer(heatLayer); heatLayer = null; }

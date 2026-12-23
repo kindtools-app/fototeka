@@ -4,8 +4,9 @@
 function renderCal() {
   const wrap = $('#calYears');
   const hours = $('#hourGrid');
+  $('.cal-wrap').classList.toggle('none', !S.photos.length); // no photos at all: only the way to add them
   if (!S.photos.length) {
-    wrap.innerHTML = `<div class="empty">${esc(t('Najpierw wybierz folder ze zdjęciami.'))}</div>`;
+    wrap.innerHTML = `<div class="empty">${noPhotosHtml()}</div>`;
     hours.innerHTML = '';
     $('#calLegend').innerHTML = '';
     return;

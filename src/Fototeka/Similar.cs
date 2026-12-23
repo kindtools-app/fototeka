@@ -12,7 +12,7 @@ namespace Fototeka;
 /// Similar photos and bursts: several almost identical shots taken one after another (series, retakes).
 /// Every camera photo gets a 64-bit "difference hash" of a tiny grey version of the picture (cached on disk);
 /// photos taken at most 5 minutes apart whose hashes differ in at most 10 bits form a group. Each group gets a
-/// suggested best shot (highest resolution, then the biggest file — usually the sharpest JPEG).
+/// suggested best shot: the sharpest one (Sharpness.cs), then the biggest file.
 /// Screenshots, "Inne" and videos are left out (screens of the same app look alike without being a series).
 /// </summary>
 public sealed class SimilarIndex
@@ -36,7 +36,9 @@ public sealed class SimilarIndex
 
     public bool Running => _job.Running;
 
-    public sealed record CacheEntry(long Size, long MTime, ulong Hash);
+    /// <param name="Sharp">Sharpness.Score, measured only for photos in a group; <paramref name="Side"/> = the shorter side
+    /// of the picture it was measured on (scores of different sizes can't be compared).</param>
+    public sealed record CacheEntry(long Size, long MTime, ulong Hash, double? Sharp = null, int Side = 0);
     public sealed record Group(List<int> Ids, int Best);
 
     public object State()
@@ -76,11 +78,101 @@ public sealed class SimilarIndex
             finally { Interlocked.Increment(ref _job.Done); }
         }));
         var groups = GroupPhotos(photos.Where(p => hashes.ContainsKey(p.Id)).Select(p => (p, hashes[p.Id])).ToList());
+        Rate(groups, photos.ToDictionary(p => p.Id), cache);
         // forget files that are gone (but not while a folder is missing, e.g. an unplugged drive)
         if (_library.LastScanComplete) Library.Prune(cache, all);
         Save();
         lock (_lock) _groups = groups;
         return true;
+    }
+
+    /// <summary>Measures the sharpness of the photos in the groups (once per file) and picks each group's best shot.</summary>
+    void Rate(List<Group> groups, Dictionary<int, Photo> byId, ConcurrentDictionary<string, CacheEntry> cache)
+    {
+        var members = groups.SelectMany(g => g.Ids).Select(id => byId[id])
+            .Where(p => cache.TryGetValue(p.Path, out var c) && c.Sharp == null).ToList();
+        _job.Total += members.Count;
+        Parallel.ForEach(members, new ParallelOptions { MaxDegreeOfParallelism = Work.Slots }, p => Work.LowPriority(() =>
+        {
+            try
+            {
+                var (score, side) = MeasureSharpness(p.Path) ?? (0, 0);
+                if (cache.TryGetValue(p.Path, out var c)) cache[p.Path] = c with { Sharp = score, Side = side };
+            }
+            finally { Interlocked.Increment(ref _job.Done); }
+        }));
+        for (int i = 0; i < groups.Count; i++)
+            groups[i] = groups[i] with
+            {
+                Best = PickBest(groups[i].Ids.Select(id => byId[id]).Select(p =>
+                    cache.TryGetValue(p.Path, out var c) && c.Side > 0 ? (p, c.Sharp, c.Side) : (p, null, 0)).ToList()),
+            };
+    }
+
+    /// <summary>
+    /// The sharpest shot. Much smaller copies (sent by a messenger) are out first; of shots about as sharp (within 10%)
+    /// the one with the most pixels, then the biggest file, then the earliest. When one can't be measured, or was
+    /// measured at another size, only these last rules count.
+    /// </summary>
+    internal static int PickBest(IReadOnlyList<(Photo P, double? Sharp, int Side)> shots)
+    {
+        static long Pixels(Photo p) => (long)p.M.W * p.M.H;
+        var most = shots.Max(s => Pixels(s.P));
+        var left = shots.Where(s => Pixels(s.P) >= most * 0.6).ToList();
+        if (left.All(s => s.Sharp != null && s.Side == left[0].Side))
+        {
+            var top = left.Max(s => s.Sharp!.Value);
+            left = left.Where(s => s.Sharp >= top * 0.9).ToList();
+        }
+        return left.OrderByDescending(s => Pixels(s.P)).ThenByDescending(s => s.P.M.Size).ThenBy(s => s.P.Time, StringComparer.Ordinal).First().P.Id;
+    }
+
+    const int SharpSide = 750; // a quarter of a 12 Mpx photo: JPEG decodes to it cheaply, and camera shake still shows
+
+    internal static (double Score, int Side)? MeasureSharpness(string path)
+    {
+        try
+        {
+            if (!MagickDecoder.IsHeif(path) && SharpWic(path) is { } wic) return wic;
+            // HEIC: the embedded preview when it is big enough; a full decode takes ~2 s per photo
+            var small = MagickDecoder.IsHeif(path) ? HeifThumb.Extract(path, 240) : null;
+            using var img = small != null ? new MagickImage(small, new MagickReadSettings { Format = MagickFormat.Heic }) : MagickDecoder.Open(path);
+            uint side = Math.Min(img.Width, img.Height);
+            if (side > SharpSide)
+                img.Resize(new MagickGeometry((uint)((ulong)img.Width * SharpSide / side), (uint)((ulong)img.Height * SharpSide / side)) { IgnoreAspectRatio = true });
+            img.Grayscale();
+            int w = (int)img.Width, h = (int)img.Height;
+            var rgb = img.GetPixels().ToByteArray(PixelMapping.RGB);
+            if (rgb == null || rgb.Length < w * h * 3) return null;
+            var g = new byte[w * h];
+            for (int i = 0; i < g.Length; i++) g[i] = rgb[i * 3];
+            return (Sharpness.Score(g, w, h), Math.Min(w, h));
+        }
+        catch { return null; } // unreadable: the other rules decide
+    }
+
+    static (double, int)? SharpWic(string path)
+    {
+        try
+        {
+            using var fs = File.OpenRead(path);
+            var probe = BitmapDecoder.Create(fs, BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+            int pw = probe.PixelWidth, ph = probe.PixelHeight;
+            fs.Position = 0;
+            var bi = new BitmapImage();
+            bi.BeginInit();
+            bi.CacheOption = BitmapCacheOption.OnLoad;
+            bi.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            if (pw <= ph) bi.DecodePixelWidth = Math.Min(SharpSide, pw); else bi.DecodePixelHeight = Math.Min(SharpSide, ph);
+            bi.StreamSource = fs;
+            bi.EndInit();
+            var gray = new FormatConvertedBitmap(bi, PixelFormats.Gray8, null, 0);
+            int w = gray.PixelWidth, h = gray.PixelHeight;
+            var px = new byte[w * h];
+            gray.CopyPixels(px, w, 0);
+            return (Sharpness.Score(px, w, h), Math.Min(w, h));
+        }
+        catch { return null; }
     }
 
     /// <summary>Groups photos taken within <see cref="Window"/> of each other whose hashes are close.</summary>
@@ -97,8 +189,7 @@ public sealed class SimilarIndex
             .Select(g =>
             {
                 var ps = g.Select(i => sorted[i].P).ToList();
-                var best = ps.OrderByDescending(p => (long)p.M.W * p.M.H).ThenByDescending(p => p.M.Size).ThenBy(p => p.Time, StringComparer.Ordinal).First();
-                return new Group(ps.Select(p => p.Id).ToList(), best.Id);
+                return new Group(ps.Select(p => p.Id).ToList(), PickBest(ps.Select(p => (p, (double?)null, 0)).ToList()));
             })
             .OrderByDescending(g => g.Ids.Count).ToList();
     }

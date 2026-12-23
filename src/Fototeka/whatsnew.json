@@ -2,6 +2,57 @@
  "releases": "https://github.com/kindtools-app/fototeka/releases",
  "versions": [
   {
+   "version": "1.6.0",
+   "pl": [
+    "Serie: ★ wskazuje teraz najostrzejsze ujęcie, a nie największy plik.",
+    "Zdjęcia WebP można obracać bez utraty jakości; data i dane aparatu zostają. Plik zapisany wcześniej ze stratną kompresją może przy pierwszym obrocie wyraźnie urosnąć.",
+    "Ustawienia: widać, ile miejsca zajmuje pamięć podręczna, i można ją wyczyścić. Nieużywane miniatury, podglądy i fragmenty mapy znikają same.",
+    "Puste zakładki Duplikaty, Mapa ciepła i Kalendarz mają przyciski do wybrania zdjęć.",
+    "Kalendarz po lewej nie zmienia rozmiaru, gdy zaznaczysz dużo dni lub przełączasz miesiące.",
+    "Przejrzane i poprawione tłumaczenia."
+   ],
+   "en": [
+    "Series: ★ now marks the sharpest shot, not the largest file.",
+    "WebP photos can be rotated without losing quality; the date and camera data stay. A file saved earlier with lossy compression can grow noticeably the first time you rotate it.",
+    "Settings show how much space the cache takes, and you can clear it. Unused thumbnails, previews and map pieces are removed automatically.",
+    "The empty Duplicates, Heat map and Calendar tabs have buttons for choosing photos.",
+    "The calendar on the left keeps its size when you select many days or switch months.",
+    "Translations reviewed and corrected."
+   ],
+   "de": [
+    "Serien: ★ markiert jetzt die schärfste Aufnahme, nicht die größte Datei.",
+    "WebP-Fotos lassen sich ohne Qualitätsverlust drehen; Datum und Kameradaten bleiben. Eine zuvor verlustbehaftet gespeicherte Datei kann beim ersten Drehen deutlich größer werden.",
+    "Die Einstellungen zeigen, wie viel Platz der Cache belegt, und du kannst ihn leeren. Unbenutzte Miniaturen, Vorschauen und Kartenteile verschwinden von selbst.",
+    "Die leeren Tabs Duplikate, Heatmap und Kalender haben Schaltflächen zum Auswählen von Fotos.",
+    "Der Kalender links behält seine Größe, wenn du viele Tage auswählst oder den Monat wechselst.",
+    "Übersetzungen durchgesehen und korrigiert."
+   ],
+   "fr": [
+    "Séries : ★ indique désormais la prise la plus nette, et non le plus gros fichier.",
+    "Les photos WebP pivotent sans perte de qualité ; la date et les données de l’appareil sont conservées. Un fichier déjà enregistré avec perte peut nettement grossir à la première rotation.",
+    "Les paramètres affichent la place occupée par le cache, que vous pouvez vider. Les miniatures, aperçus et morceaux de carte inutilisés sont supprimés automatiquement.",
+    "Les onglets Doublons, Carte de chaleur et Calendrier, quand ils sont vides, proposent des boutons pour choisir des photos.",
+    "Le calendrier de gauche garde sa taille quand vous sélectionnez beaucoup de jours ou changez de mois.",
+    "Traductions relues et corrigées."
+   ],
+   "es": [
+    "Series: ★ señala ahora la toma más nítida, no el archivo más grande.",
+    "Las fotos WebP se pueden girar sin perder calidad; la fecha y los datos de la cámara se conservan. Un archivo guardado antes con pérdida puede crecer bastante la primera vez que lo giras.",
+    "La configuración muestra cuánto ocupa la caché y permite vaciarla. Las miniaturas, vistas previas y partes del mapa sin usar se borran solas.",
+    "Las pestañas Duplicados, Mapa de calor y Calendario, cuando están vacías, tienen botones para elegir fotos.",
+    "El calendario de la izquierda mantiene su tamaño al seleccionar muchos días o cambiar de mes.",
+    "Traducciones revisadas y corregidas."
+   ],
+   "it": [
+    "Serie: ★ indica ora lo scatto più nitido, non il file più grande.",
+    "Le foto WebP si possono ruotare senza perdere qualità; la data e i dati della fotocamera restano. Un file salvato in precedenza con perdita può crescere parecchio alla prima rotazione.",
+    "Le impostazioni mostrano quanto spazio occupa la cache e permettono di svuotarla. Miniature, anteprime e parti di mappa inutilizzate si eliminano da sole.",
+    "Le schede Duplicati, Mappa di calore e Calendario, quando sono vuote, hanno pulsanti per scegliere le foto.",
+    "Il calendario a sinistra mantiene la sua dimensione quando selezioni molti giorni o cambi mese.",
+    "Traduzioni riviste e corrette."
+   ]
+  },
+  {
    "version": "1.5.7",
    "pl": [
     "Duplikaty: przed przeniesieniem lub usunięciem Fototeka porównuje zawartość, więc nie zabierze innego zdjęcia o tej samej nazwie ani jedynego egzemplarza.",

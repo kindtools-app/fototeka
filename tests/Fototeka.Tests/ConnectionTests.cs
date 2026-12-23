@@ -208,6 +208,27 @@ public class ConnectionTests
         Assert.False(Directory.Exists(Path.Combine(s.Lib.Path, "duplicates")));
     }
 
+    [Fact]
+    public void Only_the_newest_move_of_copies_can_be_undone_and_only_once()
+    {
+        using var s = new TestServer(t =>
+        {
+            t.Photo(@"a\IMG_1.jpg", 1); t.Photo(@"b\IMG_1.jpg", 1);
+            t.Photo(@"a\IMG_2.jpg", 2); t.Photo(@"b\IMG_2.jpg", 2);
+        });
+        string? Move(string name) => s.Post("/api/dups/apply", new
+        {
+            ids = new[] { s.Photos.First(p => p.Path.EndsWith(@"\b\" + name)).Id }, action = "move", mode = "name",
+        }).GetProperty("undo").GetString();
+        var first = Move("IMG_1.jpg");
+        var second = Move("IMG_2.jpg");
+        s.Post("/api/dups/undo", new { token = first }, HttpStatusCode.Conflict);
+        s.Post("/api/dups/undo", new { token = second }, HttpStatusCode.OK);
+        s.Settle();
+        s.Post("/api/dups/undo", new { token = second }, HttpStatusCode.Conflict);
+        Assert.Equal(3, s.Photos.Count); // IMG_1 from "b" stays in "duplicates"
+    }
+
     // copies were moved aside while "Wakacje" was the library folder; then the user adds the folder above it instead
     [Fact]
     public void Copies_moved_aside_stay_aside_when_the_parent_folder_is_added()

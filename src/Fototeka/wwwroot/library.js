@@ -186,10 +186,15 @@ function welcomeEmptyHtml() {
   return `<div class="welcome-empty"><b>${et('Nie ma tu jeszcze zdjęć')}</b><span>${et('Skopiuj je z telefonu albo pokaż te, które masz już na komputerze.')}</span>`
     + `<div>${btn('dev', t('Skopiuj z telefonu lub karty'))}${btn('folder', t('Dodaj folder z komputera'))}</div></div>`;
 }
-$('#photoEmpty').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-welcome]');
-  if (b) welcomeGo(b.dataset.welcome);
-});
+/** Duplikaty, Mapa ciepła, Kalendarz with no photos at all: the choices, or why there is nothing in the chosen folders. */
+function noPhotosHtml() {
+  return S.roots.length ? esc(t('Brak zdjęć ani filmów w wybranych folderach.')) : welcomeEmptyHtml();
+}
+for (const el of ['#photoEmpty', '#dupList', '#mapEmpty', '#calYears'])
+  $(el).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-welcome]');
+    if (b) welcomeGo(b.dataset.welcome);
+  });
 
 async function poll() {
   clearTimeout(pollTimer);

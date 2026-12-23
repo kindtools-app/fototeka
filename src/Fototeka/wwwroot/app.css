@@ -207,8 +207,10 @@ main { flex: 1; min-height: 0; display: flex; }
 @media (max-width: 560px) { .welcome-cards { grid-template-columns: minmax(0, 1fr); } }
 
 .side {
-  flex: 0 0 252px; overflow-y: auto; border-right: 1px solid var(--line);
-  background: var(--panel); padding: 10px 10px 30px; font-size: 13px;
+  flex: 0 0 256px; overflow-y: auto; border-right: 1px solid var(--line);
+  background: var(--panel); padding: 10px 4px 30px 10px; font-size: 13px;
+  /* the right margin is the scrollbar's own place, so the calendar keeps its size when a long list of chosen days scrolls */
+  scrollbar-width: thin; scrollbar-gutter: stable;
 }
 
 /* fold / unfold the calendar: "📅 «" at the top of the panel, a narrow strip "📅 »" when folded */
@@ -219,7 +221,7 @@ main { flex: 1; min-height: 0; display: flex; }
 .side-toggle:hover { background: var(--panel2); color: inherit; }
 .side-toggle .st-ico { font-size: 15px; }
 .side-toggle .st-arr { color: var(--text); font-weight: 700; }
-.side.folded { flex-basis: 40px; padding: 8px 4px; overflow: hidden; cursor: pointer; }
+.side.folded { flex-basis: 40px; padding: 8px 4px; overflow: hidden; scrollbar-gutter: auto; cursor: pointer; }
 .side.folded:hover { background: var(--panel2); }
 .side.folded #calBody { display: none; }
 .side.folded .side-toggle { flex-direction: column; gap: 2px; margin: 0 auto; padding: 6px 4px; }
@@ -234,7 +236,8 @@ main { flex: 1; min-height: 0; display: flex; }
 .cn-arrow { font-size: 18px; line-height: 1; color: var(--muted); }
 .cn-grid { display: grid; gap: 4px; }
 .cn-grid.years, .cn-grid.months { grid-template-columns: repeat(3, 1fr); }
-.cn-grid.days { grid-template-columns: repeat(7, 1fr); gap: 3px; }
+/* always six weeks, so a month of four or five does not move what is below */
+.cn-grid.days { grid-template-columns: repeat(7, 1fr); grid-template-rows: auto repeat(6, minmax(30px, auto)); gap: 3px; }
 .cn-dow { text-align: center; font-size: 10px; color: var(--muted); padding-bottom: 2px; }
 .cn-cell {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
@@ -503,6 +506,8 @@ b.keepw { justify-items: start; }
 
 /* ---------- calendar ---------- */
 .cal-wrap { max-width: 1000px; }
+.cal-wrap.none { max-width: none; }
+.cal-wrap.none .sub { display: none; }
 .sub { font-size: 15px; font-weight: 600; margin: 18px 0 8px; }
 .sub small { color: var(--muted); font-weight: 400; font-size: 12px; }
 .cal-year { margin-top: 22px; }
@@ -679,9 +684,11 @@ svg.ico { vertical-align: -2px; }
 .wn-box h3 { display: flex; align-items: center; gap: 10px; }
 .wn-ico { width: 28px; height: 28px; flex: none; }
 .wn .wn-ver { color: var(--muted); font-size: 13px; font-weight: 600; margin: 12px 0 2px; }
-.wn .wn-ver:first-child { margin-top: 2px; }
+.wn > .wn-ver:first-child { margin-top: 2px; }
 .wn ul { max-height: none; word-break: normal; font-size: 13.5px; margin: 4px 0 6px; overflow: visible; }
 .wn li { margin: 3px 0; }
+.wn .linkbtn { font-size: 13px; margin-top: 8px; }
+#wnOlder { outline: none; }
 .wn .wn-more { color: var(--muted); font-size: 13px; margin-top: 10px; }
 
 /* slideshow (slideshow.js) */

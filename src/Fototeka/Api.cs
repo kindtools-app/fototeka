@@ -17,11 +17,9 @@ public static class Api
     public sealed record DupRequest(List<int>? Ids, string? Action, string? Mode);
     public sealed record UndoRequest(string? Token);
 
-    // The last move of duplicates to "duplicates" (only this one can be undone, only while the app runs):
-    // the paths stay on the server, the page only gets a token.
-    static readonly object _undoLock = new();
-    static string? _undoToken;
-    static List<(string From, string To)> _undoMoves = [];
+    /// <summary>"Cofnij" after moving duplicates to "duplicates".</summary>
+    static readonly MoveUndo DupUndo = new();
+
     public sealed record IdsRequest(List<int>? Ids, bool? On);
     public sealed record FolderRequest(string? Path);
 
@@ -37,7 +35,19 @@ public static class Api
         Albums.Map(app, library);
         Transfer.Map(app, library);
         Jobs.Map(app);
+        MapCache(app, library);
         SmartAlbums.Map(app, library.DataDir);
+    }
+
+    // ------------------------------------------------------------ Settings → Pamięć podręczna (CacheCleaner.cs)
+    static void MapCache(IEndpointRouteBuilder app, Library library)
+    {
+        app.MapGet("/api/cache", async () => Results.Json(await Work.Low(() => CacheCleaner.Measure(library))));
+        app.MapPost("/api/cache/clear", async () => Results.Json(await Work.Low(() =>
+        {
+            CacheCleaner.Clear(library);
+            return CacheCleaner.Measure(library);
+        })));
     }
 
     public sealed record UpdateAutoRequest(bool On);
@@ -263,7 +273,9 @@ public static class Api
             ctx.Response.Headers.CacheControl = Immutable;
             var ext = Path.GetExtension(p.Path);
             if (p.Video) return Results.File(p.Path, Mime.ForVideo(ext), enableRangeProcessing: true);
-            if (Imaging.BrowserNative.Contains(ext)) return Results.File(p.Path, Mime.ForFile(ext), enableRangeProcessing: true);
+            // a WebP with an orientation in its EXIF: the browser ignores it there, so such a file is shown turned as a preview
+            bool turned = Rotate.IsWebP(ext) && p.M.Or > 1;
+            if (Imaging.BrowserNative.Contains(ext) && !turned) return Results.File(p.Path, Mime.ForFile(ext), enableRangeProcessing: true);
             // HEIC, TIFF…: converted once (HEIC takes ~2 s per photo), then served from the cache
             return await Cached(p, "_2560", () => Task.Run<byte[]?>(() => Imaging.Preview(p.Path, 2560, p.M.Or)), ctx);
         });
@@ -326,7 +338,9 @@ public static class Api
             catch (Exception ex) { return Error(T("Nie udało się obrócić: {0}", ex.Message), 500); }
             if (r == Rotate.Result.NeedsReencode) return Results.Json(new { needsReencode = true });
             if (r == Rotate.Result.Unsupported)
-                return Error(Rotate.IsLosslessFormat(Path.GetExtension(p.Path))
+                return Error(Rotate.IsWebP(Path.GetExtension(p.Path))
+                    ? T("Tego pliku WEBP nie da się obrócić: jest animowany albo uszkodzony. Plik został bez zmian.")
+                    : Rotate.IsLosslessFormat(Path.GetExtension(p.Path))
                     ? T("Animowanego GIF-a ani wielostronicowego TIFF-a nie da się obrócić. Plik został bez zmian.")
                     : T("Fototeka nie obraca plików {0}. Plik został bez zmian.", Path.GetExtension(p.Path).TrimStart('.').ToUpperInvariant()));
             var np = library.Refresh(id);
@@ -343,7 +357,11 @@ public static class Api
     {
         var key = Library.CacheKey(p);
         var file = Path.Combine(library.ThumbDir, key[..2], key + suffix + ".jpg");
-        if (File.Exists(file)) return file;
+        if (File.Exists(file))
+        {
+            if (suffix.Length > 0) CacheCleaner.Used(file);
+            return file;
+        }
         var gate = suffix == BigTileSuffix ? Work.BigTileGate : suffix.Length > 0 ? Work.ViewGate : p.Video ? Work.VideoGate : Work.Gate;
         await gate.WaitAsync(ct);
         try
@@ -553,16 +571,13 @@ public static class Api
             }
 
             library.Remove(removed);
-            string? undo = null;
-            if (moves.Count > 0)
-                lock (_undoLock) { _undoToken = undo = Guid.NewGuid().ToString("N"); _undoMoves = moves; }
             return Results.Json(new
             {
                 done = removed.Count,
                 removed,
                 failed,
                 folders = folders.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                undo,
+                undo = DupUndo.Remember(moves),
                 marked = marked.DistinctBy(p => p.Id).Select(library.ClientItem),
                 gen = library.GenText,
             });
@@ -575,14 +590,7 @@ public static class Api
             if (library.Scanning) return Error(T("Poczekaj na koniec skanowania."), 409);
             using var gate = FileJobs.TryEnter();
             if (gate == null) return Error(FileJobs.BusyText, 409);
-            List<(string From, string To)> moves;
-            lock (_undoLock)
-            {
-                if (req.Token == null || req.Token != _undoToken) return Error(T("Tego przeniesienia nie można już cofnąć."), 409);
-                moves = _undoMoves;
-                _undoToken = null;
-                _undoMoves = [];
-            }
+            if (DupUndo.Take(req.Token) is not { } moves) return Error(T("Tego przeniesienia nie można już cofnąć."), 409);
             var (back, failed) = FileOps.MoveBack(moves);
             foreach (var (from, to) in back) library.MovedFile(to, from);
             if (back.Count > 0) library.StartScan(); // the files come back into the library

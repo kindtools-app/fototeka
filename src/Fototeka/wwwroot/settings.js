@@ -12,6 +12,7 @@ function openSettings(folders) {
   if (!$('#setVer').textContent) api('/api/version').then((v) => { $('#setVer').textContent = `${v.product} ${v.version}`; }).catch(() => {});
   if (folders) $('#setFolders').scrollIntoView({ block: 'start' });
   $('#setClose').focus();
+  cacheLoad();
 }
 function closeSettings() { if (setPanel.hidden) return; setPanel.hidden = setBack.hidden = true; focusBack('#setPanel'); }
 const settingsOpen = () => !setPanel.hidden;
@@ -69,6 +70,31 @@ $('#aiModelDel').addEventListener('click', async () => {
     buttons: [{ label: t('Anuluj'), value: false, primary: true }, { label: t('Usuń model'), value: true, danger: true }],
   });
   if (go) aiModelPost('/api/ai/model/delete');
+});
+
+// Cache (CacheCleaner.cs): files Fototeka made itself and can make again; its size is counted each time Settings open
+let CACHE = null;
+function cacheShow(c) {
+  CACHE = c;
+  const all = c.thumbs + c.previews + c.map;
+  $('#cacheSize').textContent = t('Zajmuje {0}', fmtSize(all));
+  $('#cacheParts').textContent = t('Miniatury {0} · podglądy {1} · mapa {2}. Nieużywane od 30 dni znikają same.', fmtSize(c.thumbs), fmtSize(c.previews), fmtSize(c.map));
+  $('#cacheClear').disabled = !all;
+}
+function cacheLoad() {
+  api('/api/cache').then(cacheShow).catch(() => { $('#cacheSize').textContent = t('Nie udało się policzyć rozmiaru.'); });
+}
+$('#cacheClear').addEventListener('click', async () => {
+  const go = await dialog({
+    title: t('Wyczyścić pamięć podręczną?'),
+    body: `<p>${esc(t('Zwolni się {0}. Twoje zdjęcia, albumy, ulubione i ustawienia zostają bez zmian.', fmtSize(CACHE.thumbs + CACHE.previews + CACHE.map)))}</p>`
+      + `<p class="muted">${esc(t('Fototeka zrobi miniatury od nowa, gdy będziesz przeglądać zdjęcia, więc przez jakiś czas będą się pokazywać wolniej.'))}</p>`,
+    buttons: [{ label: t('Anuluj'), value: false }, { label: t('Wyczyść'), value: true, primary: true }],
+  });
+  if (!go) return;
+  $('#cacheClear').disabled = true;
+  $('#cacheSize').textContent = t('Czyszczenie…');
+  try { cacheShow(await post('/api/cache/clear')); } catch (err) { showError(err); cacheLoad(); }
 });
 
 // Updates (AppUpdates.cs): the exe from GitHub, installed here; the Store build only opens its page in the Store.
@@ -135,7 +161,9 @@ window.fotoUpdateFound = (v) => {
 };
 
 // "Co nowego" (WhatsNew.cs): once on the first start after an update (from the app: update = true), and again from
-// Settings (the whole history). After an update it lists every version since the previous one.
+// Settings (the newest WN_RECENT versions, the older ones behind a button). After an update it lists every version since
+// the previous one.
+const WN_RECENT = 3;
 const WN_ICON = '<svg class="wn-ico" viewBox="26 26 56 56" aria-hidden="true"><rect x="26" y="26" width="56" height="56" rx="10" fill="#17181B"/>'
   + '<rect x="32" y="32" width="20" height="20" rx="2" fill="#4F9CF7"/><rect x="56" y="32" width="20" height="20" rx="2" fill="#39D353"/>'
   + '<rect x="32" y="56" width="20" height="20" rx="2" fill="#F9D057"/><rect x="56" y="56" width="20" height="20" rx="2" fill="#F2F4F7"/>'
@@ -143,15 +171,25 @@ const WN_ICON = '<svg class="wn-ico" viewBox="26 26 56 56" aria-hidden="true"><r
 async function showWhatsNew(update) {
   let w;
   try { w = await api('/api/whatsnew' + (update ? '?update=1' : '')); } catch { return; }
-  const secs = w.sections.map((s) => `<div class="wn-ver">${esc(t('Nowe w {0}', s.version))}</div>`
+  const html = (list) => list.map((s) => `<div class="wn-ver">${esc(t('Nowe w {0}', s.version))}</div>`
     + `<ul>${s.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
+  const older = update ? [] : w.sections.splice(WN_RECENT);
+  const rest = older.length ? `<button type="button" id="wnOlderBtn" class="linkbtn">${esc(t('Pokaż starsze'))}</button><div id="wnOlder" tabindex="-1" hidden>${html(older)}</div>` : '';
   const more = w.more.length ? `<div class="wn-more">${esc(t('…oraz zmiany z {0}', w.more.join(', ')))}</div>` : '';
   await dialog({
     title: update ? t('Fototeka zaktualizowana do wersji {0}', w.version) : t('Co nowego w Fototece {0}', w.version),
-    body: `<div class="wn">${secs}${more}</div>`,
+    body: `<div class="wn">${html(w.sections)}${rest}${more}</div>`,
     link: { label: t('Wszystkie zmiany na GitHubie ↗'), run: () => post('/api/whatsnew/page', {}).catch(showError) },
     buttons: [{ label: 'OK', value: true, primary: true }],
-    init: () => { $('#modal .modal-box').classList.add('wn-box'); $('#modalTitle').insertAdjacentHTML('afterbegin', WN_ICON); },
+    init: () => {
+      $('#modal .modal-box').classList.add('wn-box');
+      $('#modalTitle').insertAdjacentHTML('afterbegin', WN_ICON);
+      $('#wnOlderBtn')?.addEventListener('click', () => {
+        $('#wnOlderBtn').hidden = true;
+        $('#wnOlder').hidden = false;
+        $('#wnOlder').focus({ preventScroll: true }); // the focused button is gone: Tab goes on from the older versions
+      });
+    },
   });
   $('#modal .modal-box').classList.remove('wn-box');
 }

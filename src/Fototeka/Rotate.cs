@@ -7,12 +7,13 @@ namespace Fototeka;
 
 /// <summary>
 /// Rotating photos. JPEG: only the EXIF Orientation tag is changed (pixels untouched, fully lossless).
-/// JPEG without that tag needs re-compression (asks the user first). PNG/BMP/TIFF/GIF are re-encoded losslessly.
+/// JPEG without that tag needs re-compression (asks the user first). PNG/BMP/TIFF/GIF/WebP are re-encoded losslessly
+/// (WebP: Rotate.WebP.cs).
 /// A re-encoded JPEG keeps everything around the picture: its APP segments (EXIF with Orientation set to 1, XMP, ICC,
 /// MPF…) and whatever follows the end of the JPEG (Samsung motion photo video + SEF trailer, Google MVIMG / Ultra HDR
 /// items), so a motion photo keeps its video. The file is replaced only when the new one is complete.
 /// </summary>
-public static class Rotate
+public static partial class Rotate
 {
     public enum Result { Done, NeedsReencode, Unsupported }
 
@@ -69,6 +70,7 @@ public static class Rotate
             ReencodeJpeg(path, currentOrientation, clockwise);
             return Result.Done;
         }
+        if (IsWebP(ext)) return TurnWebP(path, currentOrientation, clockwise);
         if (Lossless.Contains(ext))
         {
             BitmapEncoder enc = ext.ToLowerInvariant() switch
@@ -344,9 +346,12 @@ public static class Rotate
 
     /// <summary>EXIF segment (FF E1 len "Exif\0\0" TIFF…): Orientation and, when given, the pixel dimensions.
     /// False when there is an Orientation tag that can't be set.</summary>
-    static bool PatchExif(byte[] seg, int orientation, int width = 0, int height = 0)
+    static bool PatchExif(byte[] seg, int orientation, int width = 0, int height = 0) => PatchTiff(seg, 10, orientation, width, height);
+
+    /// <summary>The same for the TIFF block that starts at <paramref name="tiff"/> and ends with the array.</summary>
+    static bool PatchTiff(byte[] seg, int tiff, int orientation, int width, int height)
     {
-        var t = new Tiff(seg, 10, seg.Length);
+        var t = new Tiff(seg, tiff, seg.Length);
         if (!t.Valid) return false;
         int ifd0 = t.FirstIfd;
         int or = t.Entry(ifd0, 0x0112);

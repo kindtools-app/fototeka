@@ -33,14 +33,32 @@ public class SingleInstanceTests
     [Fact]
     public async Task A_show_request_reaches_the_running_Fototeka_without_folders()
     {
-        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") return; // see ExplorerMenuTests
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") return; // see below
         using var data = new TempDir();
         using var cts = new CancellationTokenSource();
         var got = new TaskCompletionSource<List<string>>();
-        ExplorerMenu.Listen(data.Path, f => got.TrySetResult(f), cts.Token);
+        SingleInstance.Listen(data.Path, f => got.TrySetResult(f), cts.Token);
         var until = DateTime.UtcNow.AddSeconds(10);
-        while (!ExplorerMenu.ShowRunning(data.Path) && DateTime.UtcNow < until) Thread.Sleep(50);
+        while (!SingleInstance.ShowRunning(data.Path) && DateTime.UtcNow < until) Thread.Sleep(50);
         Assert.Empty(await got.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        cts.Cancel();
+    }
+
+    [Fact]
+    public async Task A_running_Fototeka_gets_the_folders_and_none_running_means_false()
+    {
+        // GitHub's runner is elevated: its pipe owner check differs
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") return;
+        using var data = new TempDir();
+        Assert.False(SingleInstance.SendToRunning(data.Path, [@"C:\x"]));
+        using var cts = new CancellationTokenSource();
+        var got = new TaskCompletionSource<List<string>>();
+        SingleInstance.Listen(data.Path, f => got.TrySetResult(f), cts.Token);
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!SingleInstance.SendToRunning(data.Path, [@"D:\A", @"D:\B ć"]) && DateTime.UtcNow < until) Thread.Sleep(50);
+        Assert.Equal([@"D:\A", @"D:\B ć"], await got.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        using var other = new TempDir(); // another data folder (test profile) has its own Fototeka
+        Assert.False(SingleInstance.SendToRunning(other.Path, [@"D:\A"]));
         cts.Cancel();
     }
 }
