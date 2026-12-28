@@ -7,6 +7,9 @@ public static class FileOps
 {
     public sealed record Failure(string Name, string Error);
 
+    /// <summary>Settings files people may open. Shared: every new instance builds its own type cache again.</summary>
+    internal static readonly System.Text.Json.JsonSerializerOptions Indented = new() { WriteIndented = true };
+
     /// <summary>
     /// Writes a file so that readers only ever see the old or the complete new version: write to a uniquely named
     /// temporary file next to it, then replace. A failed write leaves no temporary file behind.
@@ -269,8 +272,41 @@ public static class FileOps
         }
     }
 
+    /// <summary>The longest path the Windows Shell takes for the Recycle Bin (MAX_PATH without the closing zero).</summary>
+    internal const int MaxBinPath = 259;
+
+    /// <summary>
+    /// Sends files to the Recycle Bin; returns the reason for every file that could not go there. One bad file must not
+    /// keep the rest: a path too long for the Recycle Bin makes Windows refuse the whole list, so such files are left out
+    /// (never deleted for good instead), and a list that failed is sent again file by file.
+    /// </summary>
+    public static Dictionary<string, string> RecycleEach(IReadOnlyList<string> paths, Action<IReadOnlyList<string>>? recycle = null)
+    {
+        recycle ??= Recycle;
+        var failed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var fit = new List<string>();
+        foreach (var p in paths)
+            if (p.Length > MaxBinPath) failed[p] = T("ścieżka jest za długa dla Kosza Windows (ponad {0} znaków)", MaxBinPath);
+            else fit.Add(p);
+        try { recycle(fit); return failed; }
+        catch (RecycleAbortedException ex) { foreach (var p in fit) failed[p] = ex.Message; return failed; } // the user's "no": not asked again
+        catch (Exception ex) when (fit.Count <= 1) { foreach (var p in fit) failed[p] = ex.Message; return failed; }
+        catch (Exception ex) { Log($"Kosz: {ex.Message} — próbuję po jednym pliku ({fit.Count})"); }
+        for (int i = 0; i < fit.Count; i++)
+        {
+            if (!File.Exists(fit[i])) continue; // already in the Recycle Bin
+            try { recycle([fit[i]]); }
+            catch (RecycleAbortedException ex) { foreach (var p in fit.Skip(i)) failed[p] = ex.Message; break; }
+            catch (Exception ex) { failed[fit[i]] = ex.Message; }
+        }
+        return failed;
+    }
+
+    /// <summary>The user answered "no" to a question of Windows.</summary>
+    public sealed class RecycleAbortedException(string message) : IOException(message);
+
     /// <summary>Sends files to the Recycle Bin (recoverable). Runs on an STA thread as the Shell expects.</summary>
-    public static void Recycle(IReadOnlyList<string> paths)
+    static void Recycle(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0) return;
         Sta.Run(() =>
@@ -284,7 +320,7 @@ public static class FileOps
             };
             int rc = SHFileOperation(ref op);
             if (rc != 0) throw new IOException(T("Windows zwrócił kod błędu {0}.", $"0x{rc:X}"));
-            if (op.fAnyOperationsAborted) throw new IOException(T("Operacja została przerwana."));
+            if (op.fAnyOperationsAborted) throw new RecycleAbortedException(T("Operacja została przerwana."));
         });
     }
 

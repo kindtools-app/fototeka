@@ -79,17 +79,18 @@ public sealed class JsonStore<T> where T : class
         }
     }
 
-    // under _lock
-    void Save()
+    // under _lock; false = not on the disk (the old file stays complete), SaveWatch tells the user and tries again
+    bool Save()
     {
-        try
-        {
-            var data = _serialize(_value);
-            FileOps.WriteAtomic(_file, data);
-            FileOps.WriteAtomic(BackupPath, data);
-        }
-        catch { /* logged by WriteAtomic; the old file stays complete */ }
+        var data = _serialize(_value);
+        try { FileOps.WriteAtomic(_file, data); }
+        catch (Exception ex) { SaveWatch.Failed(_file, ex, SaveAgain); return false; } // logged by WriteAtomic
+        SaveWatch.Saved(_file);
+        try { FileOps.WriteAtomic(BackupPath, data); } catch { /* logged by WriteAtomic; made with the next save */ }
+        return true;
     }
+
+    bool SaveAgain() { lock (_lock) return Save(); }
 
     // under _lock
     void Loaded(T value)

@@ -84,3 +84,14 @@ $('#calYears').addEventListener('click', (e) => {
     setPeriod({ y, m, d }, 'days');
   }
 });
+
+// The keyboard scrolls the calendar at once, without a click in it first
+document.addEventListener('keydown', (e) => {
+  if (!viewKeys(e, 'cal')) return;
+  const box = $('#calScroll'), page = box.clientHeight * 0.9;
+  const by = { ArrowDown: 60, ArrowUp: -60, PageDown: page, PageUp: -page, Home: -box.scrollHeight, End: box.scrollHeight }[e.key];
+  if (by == null) return;
+  e.preventDefault();
+  hideTip();
+  box.scrollBy({ top: by });
+});

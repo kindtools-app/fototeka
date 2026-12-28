@@ -98,6 +98,66 @@ public class ReminderTests
         Assert.Empty(Reminder.DueDevices([c], new ReminderSettings { Days = 1 }, DateTime.Now));
     }
 
+    /// <summary>A phone unplugged after it was listed: every file still to be read fails, the known ones are skipped.</summary>
+    sealed class Unplugged(DeviceInfo dev) : IDeviceProvider
+    {
+        public bool Gone;
+        public List<DeviceInfo> List() => [dev];
+        public IMediaSource Open(DeviceInfo device, bool forMove) => Gone ? new GoneSource(new DriveSource(device.Root)) : new DriveSource(device.Root);
+    }
+
+    sealed class GoneSource(IMediaSource listed) : IMediaSource
+    {
+        public IEnumerable<SourceFile> Enumerate(string scope, CancellationToken ct) => listed.Enumerate(scope, ct);
+        public void CopyTo(SourceFile file, string destPath, CancellationToken ct) => throw new IOException("urządzenie odłączone");
+        public void Delete(SourceFile file) => throw new InvalidOperationException();
+    }
+
+    /// <summary>Found with a real phone on 28.12.2026: 19 files copied, cable out, 51 errors — and it counted as a full backup.</summary>
+    [Fact]
+    public void A_backup_with_files_that_could_not_be_copied_is_not_a_complete_one()
+    {
+        using var data = new TempDir();
+        using var card = new TempDir();
+        using var dest = new TempDir();
+        var dcim = card.Sub("DCIM");
+        TestFiles.Jpeg(Path.Combine(dcim, "IMG_1.jpg"), shade: 60);
+        var dev = new DeviceInfo("mtp:test", "Galaxy", DeviceInfo.Phone, card.Path);
+        void Saved(string? lastOk) => File.WriteAllText(Path.Combine(data.Path, "devices.json"), JsonSerializer.Serialize(new[]
+        {
+            new { Id = dev.Id, Name = dev.Name, Kind = dev.Kind, Mode = "copy", Dest = dest.Path, Scope = "dcim", Layout = "flat", AddToLibrary = false, LastRun = lastOk, LastOk = lastOk },
+        }));
+        BackupConfig Backup(bool gone)
+        {
+            using (var mgr = new DeviceManager(data.Path, new Unplugged(dev) { Gone = gone }, null))
+            {
+                mgr.Poll();
+                Assert.Null(mgr.StartJob(dev.Id));
+                Assert.Equal("done", mgr.Wait(dev.Id, TimeSpan.FromSeconds(30))!.Phase);
+            }
+            return Reminder.LoadConfigs(data.Path).Single();
+        }
+
+        Saved("2026-09-01T10:00:00");
+        var c = Backup(gone: true);
+        Assert.Equal("Skopiowano 0, pominięto 0, błędy: 1", c.LastResult);
+        Assert.Equal("2026-09-01T10:00:00", c.LastOk);
+        Assert.NotEqual(c.LastOk, c.LastRun);
+        Assert.Single(Reminder.DueDevices([c], new ReminderSettings { Days = 1 }, DateTime.Now));
+
+        c = Backup(gone: false); // plugged in again: the rest is copied, and this one is complete
+        Assert.Equal("Skopiowano 1, pominięto 0", c.LastResult);
+        Assert.Equal(c.LastRun, c.LastOk);
+
+        // the first backup of a device: there is no earlier date, so the days count from it (one photo that can never be
+        // read must not turn the reminder off for good)
+        TestFiles.Jpeg(Path.Combine(dcim, "IMG_2.jpg"), shade: 90);
+        Saved(null);
+        c = Backup(gone: true);
+        Assert.EndsWith("błędy: 1", c.LastResult);
+        Assert.Equal(c.LastRun, c.LastOk);
+    }
+
     [Fact]
     public void An_automatic_backup_of_a_phone_plugged_in_locked_starts_by_itself_once_it_is_unlocked()
     {
@@ -218,5 +278,27 @@ public class ReminderTests
         Assert.Equal("true", x.Descendants(ns + "StartWhenAvailable").Single().Value);
         Assert.Equal("1", x.Descendants(ns + "DaysInterval").Single().Value);
         Assert.Empty(x.Descendants(ns + "UserId")); // the user who registers it
+    }
+}
+
+/// <summary>Switches the language of the whole program, so not at the same time as other tests.</summary>
+[Collection(nameof(ClosingTests))]
+public class ReminderLanguageTests
+{
+    [Fact]
+    public void The_reminder_says_when_the_last_backup_was_in_the_language_of_the_program()
+    {
+        var due = new Reminder.Due("Fold", 60, new DateTime(2026, 10, 5));
+        try
+        {
+            string In(string lang) { I18n.Set(lang); return Reminder.LastBackupText(due); }
+            Assert.Equal(": ostatnia kopia 60 dni temu (5 października 2026).", In("pl"));
+            Assert.Equal(": last backup 60 days ago (5 October 2026).", In("en"));
+            Assert.Equal(": letzte Sicherung vor 60 Tagen (5. Oktober 2026).", In("de"));
+            Assert.Equal(": última copia hace 60 días (5 de octubre de 2026).", In("es"));
+            Assert.Equal(" : dernière sauvegarde il y a 60 jours (5 octobre 2026).", In("fr"));
+            Assert.Equal(": ultimo backup 60 giorni fa (5 ottobre 2026).", In("it"));
+        }
+        finally { I18n.Set("pl"); }
     }
 }

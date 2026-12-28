@@ -81,8 +81,8 @@ public sealed class BackupConfig
     public string? LastRun { get; set; }
     public string? LastResult { get; set; }
     /// <summary>
-    /// Last backup that went through the whole device (not one that failed, e.g. on a locked phone, or was cancelled):
-    /// the reminder counts the days from it. "" = none yet. Null in devices.json saved before 8.12.2026, where
+    /// Last backup that went through the whole device (not one that failed, e.g. on a locked phone, was cancelled or
+    /// left out files it could not copy, unless it was the first one): the reminder counts the days from it. "" = none yet. Null in devices.json saved before 8.12.2026, where
     /// <see cref="LastRun"/> stands for it.
     /// </summary>
     public string? LastOk { get; set; }

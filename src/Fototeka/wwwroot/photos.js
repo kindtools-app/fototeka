@@ -159,7 +159,7 @@ function syncAiBtn() {
   const m = S.aiModel;
   $('#aiBtn').classList.toggle('on', aiOn());
   $('#aiBtn').classList.toggle('busy', !!(m && m.phase === 'downloading'));
-  $('#q').placeholder = aiOn() ? t('Co na zdjęciu? np. góry, plaża, kot') : t('Szukaj: nazwa pliku lub folder…');
+  $('#q').placeholder = aiOn() ? t('Co na zdjęciu? np. góry, plaża, kot') : t('Szukaj pliku lub folderu…');
 }
 syncAiBtn();
 function aiSwitched() {
@@ -366,13 +366,19 @@ function readFilters() {
   renderPhotos();
 }
 for (const id of ['#fCam', '#fGps', '#fFrom', '#fTo', '#fMotion', '#fNoExif', '#fNoPrev']) $(id).addEventListener('change', readFilters);
+const NO_FILTERS = { cam: '', gps: '', from: '', to: '', motion: false, noexif: false, noprev: false };
+// the inputs and the badge of "Filtry" follow S.f
+function syncFilterInputs() {
+  const F = S.f;
+  $('#fCam').value = F.cam; $('#fGps').value = F.gps; $('#fFrom').value = F.from; $('#fTo').value = F.to;
+  $('#fMotion').checked = F.motion; $('#fNoExif').checked = F.noexif; $('#fNoPrev').checked = F.noprev;
+  $('#filtersBadge').textContent = Object.values(F).filter(Boolean).length || '';
+  syncNoPreview();
+}
 // "Filtry" back to nothing (inputs, state, badge); the caller draws the grid
 function resetFilters() {
-  $('#fCam').value = ''; $('#fGps').value = ''; $('#fFrom').value = ''; $('#fTo').value = '';
-  $('#fMotion').checked = false; $('#fNoExif').checked = $('#fNoPrev').checked = false;
-  S.f = { cam: '', gps: '', from: '', to: '', motion: false, noexif: false, noprev: false };
-  $('#filtersBadge').textContent = '';
-  syncNoPreview();
+  S.f = { ...NO_FILTERS };
+  syncFilterInputs();
 }
 $('#fClear').addEventListener('click', () => { resetFilters(); renderPhotos(); });
 
@@ -422,6 +428,45 @@ function limitParts() {
   return parts;
 }
 
+// Everything that narrows the grid now, one entry each: its name and how to switch it off. off() changes only S (so the
+// empty grid can count what would be left without it); filtersOff() also brings the page's own buttons and inputs along.
+function activeFilters() {
+  const F = S.f, out = [];
+  const add = (label, off) => out.push({ label, off });
+  const field = (name, label) => { if (F[name]) add(label, () => { S.f = { ...S.f, [name]: NO_FILTERS[name] }; }); };
+  if (S.qRaw) add(t('Szukane: „{0}”', S.qRaw), () => setQuery(''));
+  if (S.kind !== 'all') add(capFirst(t('tylko {0}', kindText(S.kind))), () => { S.kind = 'all'; });
+  if (S.favOnly) add(t('Tylko ulubione'), () => { S.favOnly = false; });
+  field('cam', t('Aparat: {0}', F.cam === '__none' ? t('bez informacji') : F.cam));
+  field('gps', capFirst(F.gps === 'yes' ? t('tylko z GPS') : t('tylko bez GPS')));
+  field('from', t('Od {0}', F.from && fmtDate(F.from, false)));
+  field('to', t('Do {0}', F.to && fmtDate(F.to, false)));
+  field('motion', capFirst(t('tylko zdjęcia ruchome')));
+  field('noexif', capFirst(t('tylko bez daty EXIF')));
+  field('noprev', capFirst(t('tylko bez podglądu')));
+  if (S.filter) add(t('Obszar z mapy'), () => { S.filter = null; });
+  return out;
+}
+function filtersOff(list) {
+  clearTimeout(qTimer); // a search still being typed must not come back
+  for (const f of list) f.off();
+  setKind(S.kind);
+  $('#favBtn').classList.toggle('on', S.favOnly);
+  $('#q').value = S.qRaw;
+  syncFilterInputs();
+  S.dirty.map = S.dirty.cal = true;
+  renderPhotos();
+}
+/** How many items the grid would show with one of the filters off (P: only in that period). */
+function countWithout(f, P) {
+  const { kind, favOnly, q, qRaw, f: F, filter } = S;
+  try {
+    f.off();
+    const list = calItems();
+    return P ? list.reduce((n, p) => n + (inPeriod(p, P) ? 1 : 0), 0) : list.length;
+  } finally { Object.assign(S, { kind, favOnly, q, qRaw, f: F, filter }); }
+}
+
 function filtered() {
   const f = S.filter, F = S.f, ai = aiActive(), q = ai ? '' : S.q;
   const hits = ai ? (S.aiQ === S.qRaw && S.aiHits) || new Map() : null; // AI: only what the server found for this text
@@ -468,8 +513,41 @@ function photosEmptyText(ai, pick, base, P) {
   if (S.kind === 'other' && !S.photos.some((p) => p.o)) return /* only "Inne" chosen, and it is empty */ t('Kategoria „Inne” jest pusta. Zaznacz zdjęcia (np. rachunki, dokumenty) i kliknij „🗂 Do Inne” na dolnym pasku, wybierz to z menu pod prawym przyciskiem albo naciśnij I w podglądzie.');
   if (S.favOnly && !S.photos.some((p) => p.f)) return t('Nie masz jeszcze ulubionych — kliknij ♡ na kafelku albo F w podglądzie.');
   if (P && base.length) return t('Brak zdjęć z okresu: {0}. Prawy klik w kalendarzu cofa poziom wyżej.', periodText(P));
-  return t('Brak zdjęć dla tych filtrów.');
+  return ''; // only the filters: photosEmptyHtml says it
 }
+
+// The empty grid with filters on: why nothing is shown, each filter with its own ✕ and one button for all of them.
+let emptyFilters = []; // the filters behind the ✕ buttons drawn now
+function photosEmptyHtml(ai, pick, base, P) {
+  const text = photosEmptyText(ai, pick, base, P);
+  // the AI search is still looking (or failed): the filters are not the reason
+  emptyFilters = S.photos.length && !(ai && !pick) ? activeFilters() : [];
+  const n = emptyFilters.length;
+  if (!n) return esc(text || t('Brak zdjęć'));
+  const { from, to } = S.f, swapped = from && to && from > to;
+  let head = text ? `<span>${esc(text)}</span>` : `<b>${esc(n > 1 ? t('Żadne zdjęcie nie pasuje do {0} filtrów', n) : t('Żadne zdjęcie nie pasuje do filtra'))}</b>`;
+  let hint = '';
+  if (swapped) {
+    head = `<b>${et('Data „od” jest późniejsza niż „do”')}</b>`;
+    hint = t('Od {0}', fmtDate(from, false)) + ' · ' + t('Do {0}', fmtDate(to, false));
+  } else if (n > 1) {
+    // the filter whose removal brings back the most
+    let best = null, most = 0;
+    for (const f of emptyFilters) { const c = countWithout(f, P); if (c > most) { most = c; best = f; } }
+    if (best) hint = t('Bez filtra „{0}” byłoby tu: {1}.', best.label, plikow(most));
+  }
+  return `<div class="empty-f">${head}${hint ? `<span>${esc(hint)}</span>` : ''}`
+    + `<div>${emptyFilters.map((f, i) => `<button type="button" class="chip-btn" data-foff="${i}" title="${et('Usuń filtr')}">${esc(f.label)} ✕</button>`).join('')}</div>`
+    + `<div>${swapped ? `<button type="button" class="primary" data-fswap>${et('Zamień daty')}</button>` : ''}`
+    + `<button type="button"${swapped ? '' : ' class="primary"'} data-fall>${et('Wyczyść filtry')}</button></div></div>`;
+}
+$('#photoEmpty').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.foff != null) filtersOff([emptyFilters[+b.dataset.foff]]);
+  else if (b.hasAttribute('data-fall')) filtersOff(emptyFilters);
+  else if (b.hasAttribute('data-fswap')) { S.f = { ...S.f, from: S.f.to, to: S.f.from }; filtersOff([]); }
+});
 
 function renderPhotos() {
   S.dirty.cal = true; // the calendar counts what passes the same search and filters
@@ -510,7 +588,7 @@ function renderPhotos() {
     vgridClear();
     empty.hidden = false;
     if (!S.photos.length && !S.roots.length) empty.innerHTML = welcomeEmptyHtml();
-    else empty.textContent = photosEmptyText(ai, pick, base, P);
+    else empty.innerHTML = photosEmptyHtml(ai, pick, base, P);
     return;
   }
   empty.hidden = true;
@@ -692,9 +770,25 @@ const MARKS = {
 
 async function setMark(kind, items, on) {
   if (!items.length) return;
+  // what each item was before: true / false, or null = a screenshot / photo recognised automatically
+  const before = kind === 'fav' ? null : items.map((p) => [p.id, kind === 'other' ? !!p.o : p.sm ? !!p.ss : null]);
+  if (!await applyMark(kind, items, on)) return;
+  const msg = MARKS[kind].msg(on, items.length);
+  if (msg) toast(msg, before && { label: t('Cofnij'), run: () => undoMark(kind, before) });
+}
+/** Every item back to exactly what it was. By id: the list may have been loaded again meanwhile. */
+async function undoMark(kind, before) {
+  for (const was of [true, false, null]) {
+    const items = before.filter(([, v]) => v === was).map(([id]) => S.byId.get(id)).filter(Boolean);
+    if (items.length && !await applyMark(kind, items, was)) return;
+  }
+  toast(t('Cofnięto'));
+}
+/** Saves the mark and shows it everywhere; false when it could not be saved. */
+async function applyMark(kind, items, on) {
   const m = MARKS[kind];
   let r;
-  try { r = await post(m.url, { ids: items.map((p) => p.id), on }); } catch (err) { showError(err); return; }
+  try { r = await post(m.url, { ids: items.map((p) => p.id), on }); } catch (err) { showError(err); return false; }
   if (kind === 'shot') {
     // the server answers with the resulting marks (automatic detection + manual correction)
     const byId = new Map(r.items.map((x) => [x.id, x]));
@@ -716,8 +810,7 @@ async function setMark(kind, items, on) {
     // drawn now only when the grid is on screen; under the preview it waits until the preview closes
     if (S.view === 'photos' && lb.hidden) renderPhotos(); else S.dirty.photos = true;
   } else if (kind === 'fav') updateAlbumBtn();
-  const msg = m.msg(on, items.length);
-  if (msg) toast(msg);
+  return true;
 }
 function setFav(items, on) { return setMark('fav', items, on); }
 function setShot(items, on) { return setMark('shot', items, on); }
@@ -738,7 +831,7 @@ async function rotateItem(p, dir, force = false) {
     return;
   }
   Object.assign(p, r.item);
-  S.gen = r.gen;
+  if (r.gen > S.gen) S.gen = r.gen; // two photos turned at once: the answers may come in the other order
   // the turned file is no longer identical to its copies (Duplikaty would offer it and the server refuse)
   if (S.hash) S.hash.groups = S.hash.groups.map((ids) => ids.filter((id) => id !== p.id));
   computeDups(S.view === 'dups');
@@ -749,5 +842,5 @@ async function rotateItem(p, dir, force = false) {
     const img = el.querySelector('img'); img.classList.remove('ok'); img.src = thumbUrl(p);
   }
   vgridSharpenSoon();
-  if (!lb.hidden && LB.list[LB.i] === p) { lbImg.src = viewUrl(p); renderLbInfo(); }
+  if (!lb.hidden && LB.list[LB.i] === p) { lbShowTurned(p); renderLbInfo(); }
 }

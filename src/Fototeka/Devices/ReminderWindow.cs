@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -13,7 +12,6 @@ public sealed class ReminderWindow : Window
     // Kindtools palette (Quick Pair, Volume Leveler)
     static readonly Brush Bg = Hex("#242424"), Line = Hex("#3c3c3c"), Text = Hex("#ffffff"), Muted = Hex("#c5c5c5"),
         Accent = Hex("#60cdff"), AccentHover = Hex("#7ad6ff"), Btn = Hex("#2e2e2e"), BtnHover = Hex("#3a3a3a");
-    static readonly CultureInfo Pl = CultureInfo.GetCultureInfo("pl-PL");
 
     readonly string _dataDir;
     readonly StackPanel _body = new();
@@ -51,12 +49,12 @@ public sealed class ReminderWindow : Window
                 Inlines =
                 {
                     new System.Windows.Documents.Run(d.Name) { FontWeight = FontWeights.SemiBold },
-                    new System.Windows.Documents.Run($": ostatnia kopia {d.Days} dni temu ({d.LastRun.ToString("d MMMM yyyy", Pl)})."),
+                    new System.Windows.Documents.Run(Reminder.LastBackupText(d)),
                 },
             });
         _body.Children.Add(new TextBlock
         {
-            Text = T("Podłącz telefon kablem USB (na telefonie wybierz „Przesyłanie plików”) — Fototeka skopiuje nowe zdjęcia."),
+            Text = T("Podłącz telefon kablem USB i wybierz na nim „Przesyłanie plików”. Kopię uruchomisz w oknie Urządzenia."),
             TextWrapping = TextWrapping.Wrap,
             Foreground = Muted,
             Margin = new Thickness(0, 4, 0, 14),

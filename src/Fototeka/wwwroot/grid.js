@@ -10,6 +10,9 @@ const VG = { list: [], groups: [], rows: [], flat: false, cols: 1, size: 0, w: 0
 const VG_GAP = 4;      // same as the .vrow gap
 const VG_HEAD = 46;    // group header height
 const VG_BUF = 900;    // px drawn above / below the visible area
+// The browser can't place or scroll to anything below ~33.5 million px (2^25). Big tiles over a big library get there
+// (100 000 photos one or two per screen ≈ 39 million px): the tiles are then made just small enough to fit.
+const VG_MAX_HEIGHT = 30e6;
 
 // Tile size (the slider, Ctrl + wheel): from TILE_MIN up to about the height of the photo area, so a row (or a square)
 // can fill the window with one or two photos. Above TILE_THUMB the 320 px thumbnails get blurry: such tiles load
@@ -125,16 +128,35 @@ function vgridLayout(force, keep = true) {
   if (!force && w === VG.w && (ratio ? tile === VG.tile : cols === VG.cols)) return;
   const anchor = keep ? vgridAnchor() : null;
   VG.w = w;
-  VG.tile = tile;
+  VG.tile = tile; // as asked for: a later layout with the same size and width is skipped
   VG.cols = cols;
-  VG.size = (w - VG_GAP * (cols - 1)) / cols;
-  const flat = VG.flat;
   const ratios = ratio ? VG.list.map(tileRatio) : null;
+  let rows, y, use = tile;
+  for (let pass = 0; ; pass++) {
+    ({ rows, y } = vgridRows(ratios, w, use));
+    if (y <= VG_MAX_HEIGHT || use <= TILE_MIN || pass === 4) break;
+    use = Math.max(TILE_MIN, Math.floor(use * VG_MAX_HEIGHT / y * 0.97)); // the height grows about with the size
+  }
+  VG.rows = rows;
+  VG.ratios = ratios;
+  VG.height = y;
+  grid.style.height = y + 'px';
+  grid.style.setProperty('--vcols', vgridCols(use, w));
+  grid.classList.toggle('justified', ratio);
+  vgridResetRows(); // row numbers / positions changed
+  vgridRestore(anchor);
+  vgridDraw();
+}
+
+/** The rows of the whole list (group headers and tiles) at tile size `tile`, and its height. */
+function vgridRows(ratios, w, tile) {
+  const flat = VG.flat, cols = vgridCols(tile, w);
+  VG.size = (w - VG_GAP * (cols - 1)) / cols;
   const rows = [];
   let y = flat ? 12 : 0;
   for (const g of VG.groups) {
     if (!flat) { rows.push({ h: true, g, top: y, ht: VG_HEAD }); y += VG_HEAD; }
-    if (ratio) {
+    if (ratios) {
       // the row height follows the slider itself, not the square size of a whole number of columns: that one
       // stays the same over several slider steps (e.g. 280…320 px = 3 columns), so those steps changed nothing
       for (const r of justify(ratios, g.start, g.end, w, tile, VG_GAP)) {
@@ -148,15 +170,7 @@ function vgridLayout(force, keep = true) {
       }
     }
   }
-  VG.rows = rows;
-  VG.ratios = ratios;
-  VG.height = y;
-  grid.style.height = y + 'px';
-  grid.style.setProperty('--vcols', cols);
-  grid.classList.toggle('justified', ratio);
-  vgridResetRows(); // row numbers / positions changed
-  vgridRestore(anchor);
-  vgridDraw();
+  return { rows, y };
 }
 
 function vgridDraw() {
@@ -184,6 +198,11 @@ function vgridDraw() {
       VG.stick.firstChild.innerHTML = vgHeadHtml(r.g);
       vgridSyncChecks(VG.stick);
     }
+    // the next header coming up pushes the sticky one out, so two titles never lie on each other
+    let next = k + 1;
+    while (next < VG.rows.length && !VG.rows[next].h && VG.rows[next].top < view + VG_HEAD) next++;
+    const push = headerGone && VG.rows[next]?.h ? Math.min(0, VG.rows[next].top - view - VG_HEAD) : 0;
+    VG.stick.firstChild.style.transform = push ? `translateY(${push}px)` : '';
   } else VG.stick.hidden = true;
 
   if (lo === VG.from && to === VG.to) return;

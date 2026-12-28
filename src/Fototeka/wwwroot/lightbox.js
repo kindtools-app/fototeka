@@ -100,6 +100,8 @@ function vlcUi(s) {
     $('#vcTime').textContent = fmtDur((s.t || 0) / 1000) || '0:00';
     $('#vcSeek').value = VLC.len ? Math.round(1000 * (s.t || 0) / VLC.len) : 0;
   }
+}
+function vlcVolReport(s) {
   // The volume the user set wins: libvlc reports a new volume only some time after it was set (and while paused it
   // keeps reporting the old one), so taking every report made the slider jump back after a click or during a drag.
   // Reports are taken only while the user is not touching the slider and some time after the last change.
@@ -115,6 +117,7 @@ function vlcVolUi(vol, mute) {
 }
 // state from the host: {token, t, len, playing, ended, vol, mute} or {error, init}
 window.fotoVlc = (s) => {
+  if (VLC.on && !s.error && s.token === VLC.token) vlcVolReport(s); // also in the slideshow: ↑ ↓ start from it
   if (VLC.onState && VLC.on && (s.error || s.token === VLC.token)) { VLC.onState(s); return; }
   if (s.error) {
     if (s.init) S.vlcEmbed = false;           // VLC cannot be loaded: from now on use the browser player
@@ -141,11 +144,52 @@ $('#vcMute').addEventListener('click', () => {
   vlcSend('mute');
 });
 // the host un-mutes on a volume change: show that at once instead of waiting for its report
-$('#vcVol').addEventListener('input', (e) => {
+function vlcSetVol(vol) {
   VLC.volHold = performance.now() + 1500;
-  vlcVolUi(e.target.value, false);
-  vlcSend('vol:' + e.target.value);
-});
+  vlcVolUi(vol, false);
+  vlcSend('vol:' + vol);
+}
+$('#vcVol').addEventListener('input', (e) => vlcSetVol(e.target.value));
+
+// ---- ↑ ↓: the volume of the video being played, in the preview (VLC or the browser's player) and in the slideshow
+const VOL_STEP = 5;
+/** The next level (0–100): on multiples of the step. Muted: ↑ gives the sound back at the level it had, ↓ changes nothing. */
+function volNext(vol, mute, up) {
+  if (mute) return up ? { vol: vol || VOL_STEP, mute: false } : { vol, mute };
+  const k = vol / VOL_STEP;
+  return { vol: Math.min(100, Math.max(0, VOL_STEP * (up ? Math.floor(k) + 1 : Math.ceil(k) - 1))), mute: false };
+}
+/** box: where the level shows for a moment. false = no video is being played. */
+function volStep(up, box) {
+  let v;
+  if (VLC.on) {
+    v = volNext(VLC.vol ?? +$('#vcVol').value, VLC.mute, up);
+    if (!v.mute) vlcSetVol(v.vol);
+  } else if (!lb.hidden && !lbVideo.hidden && lbVideo.getAttribute('src')) {
+    v = volNext(Math.round(lbVideo.volume * 100), lbVideo.muted, up);
+    lbVideo.volume = v.vol / 100;
+    lbVideo.muted = v.mute;
+  } else return false;
+  volShow(box, v);
+  return true;
+}
+let volTimer = 0;
+function volShow(box, { vol, mute }) {
+  const level = mute ? 0 : vol;
+  box.innerHTML = `<span>${level ? '🔊' : '🔇'}</span><div><i style="width:${level}%"></i></div><b>${mute ? et('Wyciszony') : level + '%'}</b>`;
+  box.hidden = false;
+  clearTimeout(volTimer);
+  volTimer = setTimeout(volHide, 1200);
+}
+function volHide() { $('#lbVol').hidden = $('#ssVol').hidden = true; }
+// The preview: before anything else gets the key, because the browser's player changes the volume itself when it has the
+// focus, and a focused slider of the video bar would move: ↑ ↓ always mean the volume.
+window.addEventListener('keydown', (e) => {
+  if (lb.hidden || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || modalOpen() || !ctxMenu.hidden) return;
+  if (!volStep(e.key === 'ArrowUp', $('#lbVol'))) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
 $('#vcVol').addEventListener('pointerdown', () => { VLC.volDrag = true; });
 // pointerup may land outside the slider after a drag
 window.addEventListener('pointerup', () => {
@@ -195,11 +239,22 @@ function sizeLbImg(next) {
 lbImg.addEventListener('load', () => sizeLbImg());
 window.addEventListener('resize', () => sizeLbImg());
 
+// A photo turned while it is shown. Its picture from before the turn may still be loading (→ and R right after it):
+// that one must not come later and replace the turned one.
+function lbShowTurned(p) {
+  LB.token = (LB.token || 0) + 1;
+  lbAbortLoads();
+  if (!LB.motion) lbImg.hidden = false;
+  $('#lbErr').hidden = true;
+  lbImg.src = viewUrl(p);
+}
+
 function showLb() {
   const p = LB.list[LB.i];
   if (!p) return;
   LB.motion = false;
   $('#lbErr').hidden = true;
+  volHide();
   stopVideo();
   // a photo stays on screen until the next one can be shown (clearing it first showed black for a moment)
   const prevShown = !lbImg.hidden && !!lbImg.getAttribute('src') && lbImg.style.visibility !== 'hidden';
@@ -277,43 +332,55 @@ function lbAbortLoads(keepUrl) {
   });
 }
 
-// one "Rodzaj" row: motion photo and / or screenshot (a motion photo can also be marked as a screenshot)
+// the "Rodzaj" row is there for every item and always one line long, so I and S change only its text and nothing below moves;
+// who decided (the user or the automatic rule) is in its tooltip
 function lbKindRow(p) {
-  const parts = [
-    p.mp && t('zdjęcie ruchome'),
-    (p.ss || p.sm) && (p.ss ? t('zrzut ekranu / obrazek') : t('zdjęcie')) + ' ' + (p.sm ? t('(oznaczone ręcznie)') : t('(wykryte automatycznie)')),
-  ].filter(Boolean);
-  return parts.length ? [t('Rodzaj'), parts.join(' · ')] : null;
+  const kind = kindOf(p);
+  const what = kind === 'other' ? t('Inne') : kind === 'shot' ? t('Zrzut ekranu') : kind === 'vid' ? t('Film') : p.mp ? t('Zdjęcie ruchome') : t('Zdjęcie');
+  const name = p.v && p.du != null ? `${what} · ${fmtDur(p.du)}` : what;
+  const by = kind === 'other' || p.sm ? t('(oznaczone ręcznie)') : kind === 'shot' ? t('(wykryte automatycznie)') : '';
+  return [t('Rodzaj'), name, by && `${name} ${by}`];
 }
+// a button with two names keeps the width of the longer one (app.css: data-alt), or the buttons after it would jump
+const lbTwoNames = (on, a, b) => ` data-alt="${esc(on ? b : a)}">${esc(on ? a : b)}`;
+
+// a long folder path in two lines: its beginning and its end; the whole one is in the tooltip
+const lbShortPath = (d) => (d.length > 44 ? d.slice(0, 11) + '…' + d.slice(-32) : d);
+// one line: German and Spanish dates are too long for it with the month in full
+const lbDateFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
+const lbDate = (s) => (LANG === 'de' || LANG === 'es' ? `${lbDateFmt.format(new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)))}, ${s.slice(11, 16)}` : fmtDate(s));
 
 function renderLbInfo() {
   const p = LB.list[LB.i];
   if (!p) return;
+  // Every file has the same rows and the same first buttons, each in its place ("—" = nothing there), so stepping through
+  // photos moves nothing. What only some files have (map, motion, VLC) comes after them, and "Usuń" never changes its place.
+  const none = '—', size = `${fmtSize(p.s)} (${nf.format(p.s)} B)`, gps = p.la != null && `${p.la.toFixed(5)}, ${p.lo.toFixed(5)}`;
   const rows = [
-    [t('Data'), fmtDate(p.t) + (p.e ? '' : ' ' + t('(data pliku — brak w metadanych)'))],
-    p.v && p.du != null && [t('Długość'), fmtDur(p.du)],
+    [t('Data'), lbDate(p.t), fmtDate(p.t)],
     lbKindRow(p),
-    p.o && [t('Kategoria'), t('Inne (Twój wybór)')],
-    p.c && [t('Aparat'), p.c],
-    p.w && [t('Wymiary'), `${p.w} × ${p.h}`],
-    [t('Rozmiar'), `${fmtSize(p.s)} (${nf.format(p.s)} B)`],
-    p.la != null && ['GPS', `${p.la.toFixed(5)}, ${p.lo.toFixed(5)}`],
-    [t('Folder'), p.d],
-  ].filter(Boolean);
-  $('#lbInfo').innerHTML = `<h3>${esc(p.n)}</h3><dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    [t('Aparat'), p.c || none],
+    [t('Wymiary'), p.w ? `${p.w} × ${p.h}` : none],
+    [t('Rozmiar'), size],
+    ['GPS', gps || none],
+    [t('Folder'), lbShortPath(p.d), p.d],
+  ];
+  const note = p.e ? '' : t('(data pliku — brak w metadanych)');
+  $('#lbInfo').innerHTML = `<h3 title="${esc(p.n)}">${esc(p.n)}</h3><dl>${rows.map(([k, v, tip]) => `<dt>${esc(k)}</dt><dd title="${esc(tip || v)}">${esc(v)}</dd>`).join('')}</dl>
+    <div class="note" title="${esc(note)}">${esc(note)}</div>
     <div class="acts">
-      <button data-act="fav" class="${p.f ? 'on' : ''}" title="${esc(t('Ulubione (F)'))}">${esc(p.f ? t('♥ Ulubione') : t('♡ Do ulubionych'))}</button>
-      ${p.mp ? `<button data-act="motion" title="${esc(t('Odtwórz ruch (M)'))}">${esc(LB.motion ? t('◼ Pokaż zdjęcie') : t('▶ Odtwórz ruch'))}</button>` : ''}
-      ${!p.v ? rotButtons(p) : ''}
-      ${p.v && S.vlc ? `<button data-act="vlc">▶ ${esc(t('Otwórz w VLC'))}</button>` : ''}
-      <button data-act="shot" title="${esc(t('Zrzut ekranu / obrazek z internetu (S)'))}">${esc(p.ss ? t('📷 To jest zdjęcie') : t('▭ To zrzut ekranu'))}</button>
-      <button data-act="other" title="${esc(t('Twoja kategoria „Inne”, np. rachunki (I)'))}">${esc(p.o ? t('🗂 Usuń z Inne') : t('🗂 Do Inne'))}</button>
+      <button data-act="fav" class="${p.f ? 'on' : ''}" title="${esc(t('Ulubione (F)'))}"${lbTwoNames(p.f, t('♥ Ulubione'), t('♡ Do ulubionych'))}</button>
+      ${rotButtons(p)}
+      <button data-act="shot" title="${esc(t('Zrzut ekranu / obrazek z internetu (S)'))}"${lbTwoNames(p.ss, t('📷 To jest zdjęcie'), t('▭ To zrzut ekranu'))}</button>
+      <button data-act="other" title="${esc(t('Twoja kategoria „Inne”, np. rachunki (I)'))}"${lbTwoNames(p.o, t('🗂 Usuń z Inne'), t('🗂 Do Inne'))}</button>
       <button data-act="reveal">${esc(t('Pokaż w folderze'))}</button>
-      <button data-act="open">${esc(p.v ? t('Otwórz w domyślnym odtwarzaczu') : t('Otwórz w programie'))}</button>
-      ${p.la != null ? `<button data-act="map">${esc(t('Pokaż na mapie'))}</button>` : ''}
+      <button data-act="open" title="${esc(p.v ? t('Otwórz w domyślnym odtwarzaczu') : t('Otwórz w programie'))}"${lbTwoNames(p.v, t('Otwórz w domyślnym odtwarzaczu'), t('Otwórz w programie'))}</button>
       <button data-act="trash" class="danger" title="${esc(t('Usuń do Kosza (Delete)'))}">${esc(t('Usuń'))}</button>
+      ${p.la != null ? `<button data-act="map">${esc(t('Pokaż na mapie'))}</button>` : ''}
+      ${p.mp ? `<button data-act="motion" title="${esc(t('Odtwórz ruch (M)'))}"${lbTwoNames(LB.motion, t('◼ Pokaż zdjęcie'), t('▶ Odtwórz ruch'))}</button>` : ''}
+      ${p.v && S.vlc ? `<button data-act="vlc">▶ ${esc(t('Otwórz w VLC'))}</button>` : ''}
     </div>
-    <div class="keys">${esc(t('← → przełączanie · F ulubione · S zrzut ekranu · I Inne · R / L obrót · Delete usuń'))}${p.mp ? ' · ' + esc(t('M ruch')) : ''}${p.v ? '' : ' · ' + esc(t('Ctrl + kółko zoom'))} · ${esc(t('P panel'))} · ${esc(t('Esc zamknij'))}</div>`;
+    <div class="keys">${esc(t('← → przełączanie · F ulubione · S zrzut ekranu · I Inne · R / L obrót · Delete usuń'))}${p.mp ? ' · ' + esc(t('M ruch')) : ''}${' · ' + esc(p.v ? t('↑ ↓ głośność') : t('Ctrl + kółko zoom'))} · ${esc(t('P panel'))} · ${esc(t('Esc zamknij'))}</div>`;
 }
 
 function toggleMotion() {

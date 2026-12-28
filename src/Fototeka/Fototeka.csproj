@@ -21,10 +21,10 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
-    <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.1" />
+    <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.2" />
     <PackageReference Include="MetadataExtractor" Version="2.9.3" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
   </ItemGroup>
 
   <ItemGroup>

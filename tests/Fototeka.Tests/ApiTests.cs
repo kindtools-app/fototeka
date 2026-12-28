@@ -146,6 +146,22 @@ public sealed class ApiTests : IAsyncLifetime
         Assert.Empty((await _http.GetFromJsonAsync<JsonElement>("/api/smart")).EnumerateArray());
     }
 
+    /// <summary>Only the program's own scripts run in the page (Program.PagePolicy).</summary>
+    [Fact]
+    public async Task Every_answer_carries_the_page_policy()
+    {
+        foreach (var path in new[] { "/", "/core.js", "/api/state", "/api/thumb/999" })
+        {
+            var r = await _http.GetAsync(path);
+            var csp = r.Headers.GetValues("Content-Security-Policy").Single();
+            Assert.Contains("script-src 'self';", csp);
+            Assert.DoesNotContain("unsafe-eval", csp);
+            Assert.Equal("nosniff", r.Headers.GetValues("X-Content-Type-Options").Single());
+        }
+        var html = await _http.GetStringAsync("/");
+        Assert.DoesNotMatch(@"<script(?![^>]*\bsrc=)|\son[a-z]+\s*=", html); // an inline script would not run
+    }
+
     [Fact]
     public async Task Lists_photos_and_serves_ui_and_thumbnails()
     {
@@ -410,6 +426,36 @@ public sealed class ApiTests : IAsyncLifetime
         Assert.Equal(id, again.GetProperty("item").GetProperty("id").GetInt32());
     }
 
+    async Task<(int Id, string Path)[]> Pictures() => (await Photos()).GetProperty("photos").EnumerateArray()
+        .Select(x => (x.GetProperty("id").GetInt32(), Path.Combine(x.GetProperty("d").GetString()!, x.GetProperty("n").GetString()!))).ToArray();
+
+    /// <summary>Two quick presses on the same photo add up, however close they are.</summary>
+    [Fact]
+    public async Task Two_rotations_of_one_photo_at_once_make_180_degrees()
+    {
+        var (id, path) = (await Pictures())[0];
+        var both = await Task.WhenAll(Post($"/api/rotate/{id}?dir=right"), Post($"/api/rotate/{id}?dir=right"));
+        Assert.All(both, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.Equal(3, Library.ReadMeta(path, 1, 1).Or); // 3 = upside down
+    }
+
+    /// <summary>A photo that takes long (here: held open by another program, so its save is retried for over a second)
+    /// does not keep the others waiting (#55).</summary>
+    [Fact]
+    public async Task Rotating_another_photo_does_not_wait()
+    {
+        var pics = await Pictures();
+        Task<HttpResponseMessage> slow;
+        using (new FileStream(pics[0].Path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            slow = Post($"/api/rotate/{pics[0].Id}?dir=right");
+            await Task.Delay(200); // it is saving now
+            Assert.Equal(HttpStatusCode.OK, (await Post($"/api/rotate/{pics[1].Id}?dir=right")).StatusCode);
+            Assert.False(slow.IsCompleted, "drugie zdjęcie czekało na pierwsze");
+        }
+        (await slow).Dispose();
+    }
+
     [Fact]
     public async Task Copy_paths_without_window_returns_text_for_browser_fallback()
     {
@@ -445,6 +491,25 @@ public sealed class ApiTests : IAsyncLifetime
         var start = await _http.GetFromJsonAsync<JsonElement>("/api/browse");
         Assert.True(start.GetProperty("places").GetArrayLength() > 0);
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/browse?path=" + Uri.EscapeDataString(Path.Combine(_lib.Path, "nope")))).StatusCode);
+    }
+
+    /// <summary>#73: a preview is drawn only for a file directly in a folder that "add folders" has shown.</summary>
+    [Fact]
+    public async Task Folder_preview_is_drawn_only_for_folders_that_were_shown()
+    {
+        var inside = Path.Combine(_lib.Path, "IMG_2.jpg");
+        var deeper = Directory.GetFiles(_lib.Sub("a"), "*.jpg").Single();
+        Task<HttpResponseMessage> Preview(string file) => _http.GetAsync("/api/fthumb?path=" + Uri.EscapeDataString(file));
+        Assert.Equal(HttpStatusCode.NotFound, (await Preview(inside)).StatusCode); // nothing was shown yet
+
+        // shown with a trailing backslash and in other letters: still the same folder
+        (await _http.GetAsync("/api/browse?path=" + Uri.EscapeDataString(_lib.Path.ToUpperInvariant() + "\\"))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await Preview(inside)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Preview(deeper)).StatusCode); // a subfolder was only listed, not opened
+        Assert.Equal(HttpStatusCode.NotFound, (await Preview(Path.Combine(_lib.Path, "x", "..", "a", Path.GetFileName(deeper)))).StatusCode);
+
+        (await _http.GetAsync("/api/browse?path=" + Uri.EscapeDataString(_lib.Sub("a")))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await Preview(deeper)).StatusCode);
     }
 
     [Fact]

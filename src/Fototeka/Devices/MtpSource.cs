@@ -43,7 +43,7 @@ public sealed class MtpSource(string devicePath) : IMediaSource, IDisposable
                     bool fs = it.IsFileSystem;
                     string path = it.Path ?? "";
                     // portable devices: "::{20D04FE0-…}\\\?\usb#vid_…#{6ac27878-a6fa-4155-ba85-f98f491d4f33}" (WPD)
-                    if (fs || !path.StartsWith("::") || !path.Contains(@"\\?\", StringComparison.Ordinal)) continue;
+                    if (fs || !path.StartsWith("::", StringComparison.Ordinal) || !path.Contains(@"\\?\", StringComparison.Ordinal)) continue;
                     string name = it.Name ?? T("Urządzenie");
                     list.Add(new DeviceInfo("mtp:" + path.ToLowerInvariant(), name, DeviceInfo.Phone, path));
                 }
@@ -117,10 +117,10 @@ public sealed class MtpSource(string devicePath) : IMediaSource, IDisposable
             }
             // The display name hides the extension when Explorer is set to hide extensions: use the real file name.
             string name = display;
-            try { if (it.ExtendedProperty("System.FileName") is string fn && fn.Length > 0) name = fn; } catch { }
+            try { if (it.ExtendedProperty("System.FileName") is string fn && fn.Length > 0) name = fn; } catch (Exception ex) { FileOps.LogQuiet("telefon: nazwa pliku", ex); }
             if (!Library.IsMedia(name)) continue;
             long size = 0;
-            try { size = Convert.ToInt64(it.ExtendedProperty("System.Size") ?? 0); } catch { }
+            try { size = Convert.ToInt64(it.ExtendedProperty("System.Size") ?? 0); } catch (Exception ex) { FileOps.LogQuiet("telefon: rozmiar pliku", ex); }
             string handle = (string)it.Path;
             _items[handle] = (object)it;
             yield return new SourceFile(rel + "\\" + name, Backup.Safe(name), size, Modified(it), handle);

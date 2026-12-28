@@ -2,7 +2,7 @@
 
 // ---------------------------------------------------------------- folder browser
 // Shows the photos inside a folder (and how many there are with subfolders) before it is added.
-const FB = { path: null, list: null, sel: new Map(), cache: new Map(), counts: new Map(), shown: null, hoverTimer: 0, countCtl: null };
+const FB = { path: null, list: null, sel: new Map(), cache: new Map(), counts: new Map(), capped: new Map(), shown: null, hoverTimer: 0, countCtl: null };
 const fbKey = (p) => p.toLowerCase().replace(/[\\/]+$/, '');
 const fbAdded = (p) => S.roots.some((r) => fbKey(r) === fbKey(p));
 const fthumb = (path) => `${IMG}/api/fthumb?path=${encodeURIComponent(path)}&${KEYQ}`;
@@ -101,12 +101,13 @@ function fbShow(l) {
   const here = l.fileCount
     ? t('bezpośrednio w folderze: {0} {1} ze zdjęciami lub filmami', `<b>${nf.format(l.fileCount)}</b>`, plural(l.fileCount, 'plik', 'pliki', 'plików'))
     : esc(t('bezpośrednio w folderze nie ma zdjęć ani filmów'));
-  info.innerHTML = `<b>${esc(l.name || l.path)}</b>${l.path === FB.path ? '' : ` <span>(${esc(t('podgląd'))})</span>`}<br>${here}<br><span id="fbDeep">${esc(t('Razem z podfolderami: liczę…'))}</span>`;
+  info.innerHTML = `<b>${esc(l.name || l.path)}</b>${l.path === FB.path ? '' : ` <span>(${esc(t('podgląd'))})</span>`}<br>${here}<br>`
+    + (l.album ? `<div class="fb-album">${esc(albumNote())}</div>` : `<span id="fbDeep">${esc(t('Razem z podfolderami: liczę…'))}</span>`);
   grid.innerHTML = l.files.length
     ? l.files.map((f) => `<div class="ft" title="${esc(f.name)}"><img loading="lazy" decoding="async" src="${fthumb(f.path)}" alt="">${f.video ? '<span class="vb">▶</span>' : ''}</div>`).join('')
       + (l.filesMore ? `<div class="note">…${esc(t('i {0} więcej', nf.format(l.fileCount - l.files.length)))}</div>` : '')
     : `<div class="note">${esc(l.dirs.length ? t('Zdjęcia są w podfolderach. Otwórz któryś po lewej albo najedź na niego.') : t('Pusty folder.'))}</div>`;
-  fbDeepCount(l.path);
+  if (!l.album) fbDeepCount(l.path);
 }
 
 async function fbDeepCount(path) {
@@ -119,29 +120,33 @@ async function fbDeepCount(path) {
     if (c.videos) parts.push(filmow(c.videos));
     el.innerHTML = t('Razem z podfolderami: {0} w {1} {2}', `<b>${parts.join(', ')}</b>${c.capped ? '+' : ''}`, nf.format(c.folders), plural(c.folders, 'folderze', 'folderach', 'folderach'));
   };
-  if (FB.counts.has(k)) { show(FB.counts.get(k)); return; }
+  if (FB.counts.has(k)) { show(FB.counts.get(k)); fbRenderFoot(); return; }
   if (FB.countCtl) FB.countCtl.abort();
   const ctl = new AbortController();
   FB.countCtl = ctl;
   try {
     const c = await api('/api/browse/count?path=' + encodeURIComponent(path), { signal: ctl.signal });
-    if (!c.capped) FB.counts.set(k, c);
+    if (c.capped) FB.capped.set(k, c); else FB.counts.set(k, c);
     show(c);
+    fbRenderFoot();
   } catch { /* aborted or no access */ }
 }
 
+// One button that says what it adds: the ticked folders, or (nothing ticked) the open one, by name and with everything in it.
+// There used to be two, and "this folder" added the whole Desktop when a folder on it was meant.
 function fbRenderFoot() {
-  const n = FB.sel.size;
+  const n = FB.sel.size, open = FB.path && !n;
   const names = [...FB.sel.values()].map(lastSeg);
-  $('#fbSel').innerHTML = n ? t('Zaznaczone: {0}', `<b>${n}</b>`) + ` — ${esc(names.join(', '))}` : esc(t('Zaznacz foldery polami wyboru albo dodaj otwarty folder.'));
-  $('#fbSel').title = [...FB.sel.values()].join('\n');
-  const addSel = $('#fbAddSel');
-  addSel.disabled = !n;
-  addSel.textContent = n ? `${t('Dodaj zaznaczone')} (${n})` : t('Dodaj zaznaczone');
-  const here = $('#fbAddHere');
-  here.hidden = !FB.path;
-  here.disabled = !FB.path || fbAdded(FB.path);
-  here.textContent = FB.path && fbAdded(FB.path) ? t('Ten folder już jest dodany') : t('Dodaj ten folder');
+  $('#fbSel').innerHTML = n ? t('Zaznaczone: {0}', `<b>${n}</b>`) + ` — ${esc(names.join(', '))}`
+    : esc(FB.path ? t('Żeby dodać tylko wybrane foldery, zaznacz je na liście.') : t('Zaznacz foldery na liście albo otwórz któryś.'));
+  $('#fbSel').title = n ? [...FB.sel.values()].join('\n') : $('#fbSel').textContent;
+  const b = $('#fbAdd'), added = open && fbAdded(FB.path);
+  b.disabled = !n && !FB.path || added;
+  const k = FB.path && fbKey(FB.path), c = open && (FB.counts.get(k) || FB.capped.get(k)), name = open && (FB.list.name || FB.path);
+  b.textContent = !open ? (n ? `${t('Dodaj zaznaczone')} (${n})` : t('Dodaj zaznaczone'))
+    : added ? t('Ten folder już jest dodany')
+      : c && !FB.list.album ? t('Dodaj cały „{0}” ({1})', name, plikow(c.photos + c.videos) + (c.capped ? '+' : '')) : t('Dodaj cały „{0}”', name);
+  b.title = open ? `${FB.path}\n${t('(razem z podfolderami)')}` : '';
 }
 
 async function fbAdd(paths) {
@@ -149,7 +154,9 @@ async function fbAdd(paths) {
   if (!paths.length) return;
   if (await setRoots([...S.roots, ...paths])) {
     closeFolderBrowser();
-    toast(t('Dodano {0} {1}', paths.length, plural(paths.length, 'folder', 'foldery', 'folderów')));
+    const mine = new Set(paths.map(fbKey));
+    toast(paths.length === 1 ? t('Dodano folder: {0}', paths[0]) : t('Dodano {0} {1}', paths.length, plural(paths.length, 'folder', 'foldery', 'folderów')),
+      { label: t('Cofnij'), run: () => setRoots(S.roots.filter((r) => !mine.has(fbKey(r)))) });
   }
 }
 
@@ -186,8 +193,7 @@ $('#fbCrumbs').addEventListener('click', (e) => {
 $('#fbUp').addEventListener('click', () => { if (FB.path) fbGo(FB.list.parent || null).catch(showError); });
 $('#fbClose').addEventListener('click', closeFolderBrowser);
 $('#fb').addEventListener('mousedown', (e) => { if (e.target.id === 'fb') closeFolderBrowser(); });
-$('#fbAddSel').addEventListener('click', () => fbAdd([...FB.sel.values()]));
-$('#fbAddHere').addEventListener('click', () => { if (FB.path) fbAdd([FB.path]); });
+$('#fbAdd').addEventListener('click', () => fbAdd(FB.sel.size ? [...FB.sel.values()] : FB.path ? [FB.path] : []));
 $('#fbSys').addEventListener('click', async () => {
   try {
     const r = await post('/api/pick');

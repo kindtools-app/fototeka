@@ -346,6 +346,316 @@ sealed class Checks(Page page, nint main, int pid, string dir)
             return bad.join(', ') || null;
             """));
 
+        await Check("przyklejony tytuł roku ustępuje następnemu: dwa tytuły nigdy nie leżą na sobie", async () => (string?)await page.Eval("""
+            const sc = $('#photoScroll'), was = [S.group, S.tile, sc.scrollTop], photos0 = S.photos, bad = [], frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)));
+            try {
+              const src = photos0.filter((p) => !p.v); // three years, few photos in each
+              S.photos = Array.from({ length: 60 }, (_, i) => { const y = 2024 - (i / 20 | 0); return { ...src[i % src.length], y, m: 5, t: `${y}-05-01T12:00:00`, day: `${y}-05-01` }; });
+              S.group = 'year'; setTile(200); renderPhotos();
+              const next = VG.rows.filter((r) => r.h)[1].top, off = $('#photoGrid').getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+              for (const d of [60, 46, 35, 20, 5, 0, -10, -60]) {
+                sc.scrollTop = off + next - d;
+                await frame();
+                const heads = [...document.querySelectorAll('#photoGrid .vh')].filter((e) => e.offsetParent && getComputedStyle(e).visibility !== 'hidden').map((e) => ({ y: e.getBoundingClientRect().top, t: e.querySelector('.vt').textContent, stick: !!e.closest('#vgStick') }));
+                const st = heads.find((h) => h.stick), top = sc.getBoundingClientRect().top;
+                const over = st && heads.find((h) => !h.stick && h.t !== st.t && h.y > st.y && h.y < st.y + 45.5 && h.y < top + 46);
+                if (over) bad.push(`${d}px przed następnym: ${st.t} i ${over.t} odległe o ${Math.round(over.y - st.y)}px`);
+                if (d > 0 && st?.t !== '2024' || d < 0 && st?.t !== '2023') bad.push(`${d}px: na górze ${st?.t}`);
+              }
+            } finally { S.photos = photos0; S.group = was[0]; setTile(was[1]); S.dirty.photos = true; renderPhotos(); sc.scrollTop = was[2]; }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("pasek o niezapisanych zmianach mówi, co się stało, i znika po zapisie", async () => (string?)await page.Eval("""
+            const bar = $('#unsavedBar'), bad = [], top = () => $('#photoScroll').getBoundingClientRect(), before = top();
+            for (const [p, text] of [[{ reason: 'full', drive: 'D:' }, t('Dysk {0} jest pełny.', 'D:')], [{ reason: 'denied', drive: 'D:' }, t('Windows nie pozwala pisać w folderze z danymi Fototeki.')], [{ reason: 'other', drive: 'D:' }, t('Dysk z danymi Fototeki nie odpowiada albo inny program blokuje plik.')]]) {
+              window.fotoUnsaved(p);
+              const r = bar.getBoundingClientRect(), b = $('#unsavedRetry').getBoundingClientRect();
+              if (bar.hidden || !bar.textContent.includes(text)) bad.push(p.reason + ': nie ma przyczyny');
+              if (b.right > innerWidth || bar.scrollWidth > bar.clientWidth) bad.push(p.reason + ': przycisk poza oknem');
+              if (r.top < $('header.top').getBoundingClientRect().bottom - 1 || top().bottom > innerHeight + 1 || top().top < r.bottom) bad.push(p.reason + ': zasłania siatkę');
+            }
+            window.fotoUnsaved(null);
+            if (!bar.hidden || $('#toast').hidden) bad.push('nie znika albo nie mówi, że zapisano');
+            if (Math.abs(top().height - before.height) > 1) bad.push('siatka nie wróciła na miejsce');
+            $('#toast').hidden = true;
+            return bad.join(', ') || null;
+            """));
+
+        await Check("Duplikaty: liczby przy rodzajach to tyle grup, ile lista pokaże", async () => (string?)await page.Eval("""
+            const was = [S.photos, S.hash, S.dupMode], bad = [], n = (id) => $(id).textContent.trim();
+            try {
+              const two = was[0].slice(0, 2).map((p, i) => ({ ...p, id: 900001 + i }));
+              S.photos = [...was[0], ...two]; S.byId = new Map(S.photos.map((p) => [p.id, p]));
+              S.hash = { groups: two.map((p, i) => [was[0][i].id, p.id]) };
+              for (const [mode, id] of [['name', '#dupNameN'], ['content', '#dupContentN']]) {
+                S.dupMode = mode; computeDups();
+                if (n(id) !== `(${nf.format(S.dupGroups.length)})` || S.dupGroups.length < 2) bad.push(`${mode}: ${n(id)}, a grup ${S.dupGroups.length}`);
+              }
+              if (n('#dupContentN') !== `(${$('#dupBadge').textContent})`) bad.push('inna liczba niż na zakładce');
+              S.photos = was[0].slice(0, 1); S.hash = { groups: [] }; computeDups();
+              if (n('#dupNameN') || n('#dupContentN')) bad.push('nawias przy zerze');
+            } finally { [S.photos, S.hash, S.dupMode] = was; S.byId = new Map(S.photos.map((p) => [p.id, p])); computeDups(); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("pusta siatka wymienia włączone filtry, każdy da się usunąć osobno i wszystkie naraz", async () => (string?)await page.Eval("""
+            const bad = [], was = { f: { ...S.f }, favOnly: S.favOnly, kind: S.kind }, box = $('#photoEmpty'), day = S.photos[0].day;
+            const chips = () => box.querySelectorAll('[data-foff]').length, set = (o) => { Object.assign(S, o); filtersOff([]); };
+            try {
+              set({ favOnly: false, kind: 'all', f: { ...NO_FILTERS, from: '2999-01-01', cam: '__none' } });
+              if (box.hidden || chips() !== 2) bad.push(`etykiet: ${chips()} zamiast 2`);
+              const left = S.photos.filter((p) => !p.c).length;
+              if (left && !box.textContent.includes(plikow(left))) bad.push('brak podpowiedzi, ile byłoby bez filtra');
+              box.querySelector('[data-foff]').click();
+              if (S.f.cam || $('#fCam').value || S.f.from !== '2999-01-01' || chips() !== 1) bad.push('✕ nie usuwa jednego filtra');
+              box.querySelector('[data-fall]').click();
+              if (S.list.length !== S.photos.length || $('#fFrom').value || $('#filtersBadge').textContent || !box.hidden) bad.push('„Wyczyść filtry” nie czyści');
+              set({ f: { ...NO_FILTERS, from: '2999-01-01', to: day } });
+              box.querySelector('[data-fswap]')?.click();
+              if (S.f.from !== day || S.f.to !== '2999-01-01' || !S.list.length) bad.push('„Zamień daty” nie zamienia');
+            } finally { set(was); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("„Cofnij” po I i S w podglądzie przywraca dokładnie poprzedni stan", async () => (string?)await page.Eval("""
+            const until = async (ok) => { for (let i = 0; i < 60 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); return ok(); };
+            const key = (k) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+            const p = S.photos.find((x) => !x.v && !x.o && !x.sm), state = () => [!!p.o, !!p.ss, !!p.sm].join(), bad = [];
+            const go = async (k, name) => {
+              const before = state();
+              key(k);
+              if (!await until(() => state() !== before && !$('#toastAct').hidden && !$('#toast').hidden)) { bad.push(name + ': nie ma „Cofnij”'); return; }
+              $('#toastAct').click();
+              if (!await until(() => state() === before)) bad.push(`${name}: ${state()} zamiast ${before}`);
+            };
+            openLightbox([p], 0);
+            await go('i', 'I'); await go('s', 'S');
+            await setShot([p], !p.ss); // chosen by hand now: Undo must bring back that, not the automatic rule
+            await go('s', 'S po ręcznym wyborze');
+            await undoMark('shot', [[p.id, null]]);
+            closeLightbox();
+            return bad.join(', ') || null;
+            """));
+
+        await Check("panel podglądu: po I, S i F nic się nie przesuwa, a „Rodzaj” jest zawsze", async () => (string?)await page.Eval("""
+            const until = async (ok) => { for (let i = 0; i < 60 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); return ok(); };
+            const key = (k) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+            const shape = () => [...document.querySelectorAll('#lbInfo dt, #lbInfo dd, #lbInfo .acts button')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }).join(' ');
+            const kind = () => { const dt = [...document.querySelectorAll('#lbInfo dt')].find((e) => e.textContent === t('Rodzaj')); return dt ? dt.nextElementSibling.textContent : 'brak'; };
+            const p = S.photos.find((x) => !x.v && !x.o && !x.ss && !x.sm && !x.f && !x.mp), bad = [], hidden = lb.classList.contains('noinfo');
+            openLightbox([p], 0); setLbInfo(true);
+            const before = shape(), want = { i: t('Inne'), s: t('Zrzut ekranu'), f: t('Zdjęcie') };
+            if (kind() !== t('Zdjęcie')) bad.push('zwykłe zdjęcie: ' + kind());
+            for (const [k, on] of [['i', () => p.o], ['s', () => p.ss], ['f', () => p.f]]) {
+              key(k); await until(on); await new Promise((r) => setTimeout(r, 50));
+              if (kind() !== want[k]) bad.push(`${k}: ${kind()} zamiast ${want[k]}`);
+              if (shape() !== before) bad.push(k + ': panel się przesunął');
+              key(k); await until(() => !on());
+            }
+            await undoMark('shot', [[p.id, null]]);
+            setLbInfo(!hidden); closeLightbox();
+            return bad.join(', ') || null;
+            """));
+
+        await Check("podgląd: zdjęcie obrócone w trakcie wczytywania zostaje obrócone, a długa nazwa nie przesuwa panelu", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [];
+            const p = S.photos.find((x) => !x.v && !x.np && !x.mp), was = { mt: p.mt, n: p.n }, hidden = lb.classList.contains('noinfo');
+            openLightbox([p], 0); setLbInfo(true); // the picture is loading now
+            p.mt += 1; lbShowTurned(p);            // and the turned one comes under a new address (rotateItem)
+            await wait(1500);
+            if (!lbImg.src.endsWith(viewUrl(p))) bad.push('wrócił obraz sprzed obrotu');
+            const top = (n) => { p.n = n; renderLbInfo(); return Math.round($('#lbInfo dl').getBoundingClientRect().y); };
+            const tops = ['a.jpg', 'Screenshot_20190910-134820_upday.jpg', 'x'.repeat(150) + '.jpg'].map(top);
+            if (new Set(tops).size > 1) bad.push('nazwa przesuwa panel: ' + tops.join(', '));
+            Object.assign(p, was);
+            setLbInfo(!hidden); closeLightbox();
+            return bad.join(', ') || null;
+            """));
+
+        await Check("panel podglądu: każdy plik ma te same wiersze i przyciski w tych samych miejscach", async () => (string?)await page.Eval("""
+            const base = S.photos.find((x) => !x.v && !x.np), video = S.photos.find((x) => x.v), hidden = lb.classList.contains('noinfo'), bad = [];
+            const no = { la: null, lo: null, c: '', mp: false, ss: false, o: false, f: false, sm: false, e: true, w: 1200, h: 1600 };
+            const make = (n, o) => ({ ...base, ...no, n, ...o });
+            const all = [
+              ['zrzut bez danych', make('Screenshot_20210912-140404_Samsung Experience Home.jpg', { ss: true, e: false, d: 'C:\\Users\\x\\Pictures\\Telefon\\Samsung Galaxy\\DCIM\\Screenshots\\2021' })],
+              ['zdjęcie z aparatem i GPS', make('20220208_195237.jpg', { la: 52.22967, lo: 21.01223, c: 'samsung SM-G991B', d: 'D:\\Foto' })],
+              ['ruchome, bez wymiarów, długi aparat', make('a.heic', { mp: true, w: 0, h: 0, c: 'Canon Canon EOS-1D X Mark III Professional' })],
+              ['długa nazwa, ulubione, inne', make('x'.repeat(150) + '.jpg', { f: true, o: true, s: 12345678901 })],
+              ['film', { ...(video || base), ...no, v: true, du: 20, n: 'film.mp4' }],
+            ];
+            const list = LB.list, at = LB.i, wasHidden = lb.hidden;
+            lb.hidden = false; setLbInfo(true);
+            const shape = (p) => {
+              LB.list = [p]; LB.i = 0; renderLbInfo();
+              return [...document.querySelectorAll('#lbInfo dt, #lbInfo dd, #lbInfo .acts button')].filter((e) => !['map', 'motion', 'vlc'].includes(e.dataset.act))
+                .map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }).join(' ');
+            };
+            const want = shape(all[0][1]);
+            for (const [name, p] of all.slice(1)) if (shape(p) !== want) bad.push(name);
+            LB.list = list; LB.i = at; lb.hidden = wasHidden; setLbInfo(!hidden);
+            return bad.length ? 'inny układ: ' + bad.join(', ') : null;
+            """));
+
+        // reported on 1.6.1-test8: two fingers over the photos beside the map enlarged the whole program
+        await Check("dwa palce na gładziku nigdy nie powiększają całej strony, a zdjęcia w siatce tak", async () =>
+        {
+            async Task<string?> Pinch(string name, string sel)
+            {
+                var at = await page.Eval($$"""(() => { const e = $('{{sel}}'), r = e.getBoundingClientRect(); return r.width && r.height ? `${r.x + r.width / 2};${r.y + Math.min(r.height / 2, 200)}` : null; })()""");
+                if ((string?)at is not { } spot) return name + ": nie widać";
+                var xy = spot.Split(';').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                await page.Pinch(xy[0], xy[1], 3);
+                await Task.Delay(300);
+                return (double?)await page.Eval("visualViewport.scale") is > 0.99 and < 1.01 ? null : name + ": powiększyła się cała strona";
+            }
+            var bad = new List<string?>();
+            var view = (string?)await page.Eval("S.view");
+            await page.Eval("setView('photos'); 1");
+            await Task.Delay(300);
+            var tile = (double?)await page.Eval("S.tile");
+            await page.Eval("setTile(160); 1");
+            bad.Add(await Pinch("siatka", "#photoScroll"));
+            if (!((double?)await page.Eval("S.tile") > 160)) bad.Add("siatka: zdjęcia się nie powiększyły");
+            await page.Eval($"setTile({tile?.ToString(System.Globalization.CultureInfo.InvariantCulture)}); setView('map'); 1");
+            await Task.Delay(600);
+            bad.Add(await Pinch("pasek mapy", "#mapKindSeg"));
+            if ((bool?)await page.Eval("$('#mapSide').getClientRects().length > 0") == true) bad.Add(await Pinch("zdjęcia obok mapy", "#mapSide"));
+            await page.Eval($"setView('{view}'); 1");
+            bad.RemoveAll(b => b == null);
+            return bad.Count > 0 ? string.Join(", ", bad) : null;
+        });
+
+        await Check("kalendarz i mapa słuchają klawiszy od razu, bez kliknięcia", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            const key = (k, on = document.body) => on.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+            const bad = [], view = S.view, box = $('#calScroll');
+            document.activeElement?.blur();
+            setView('cal'); await wait(200);
+            const small = document.createElement('style'); small.textContent = '#calScroll { flex: none !important; height: 200px !important; }'; // a short calendar must scroll too
+            document.head.append(small);
+            box.scrollTop = 0;
+            key('ArrowDown'); await wait(50); const one = box.scrollTop;
+            if (!(one > 0)) bad.push('kalendarz: strzałka w dół');
+            key('End'); await wait(50); if (box.scrollTop + box.clientHeight < box.scrollHeight - 2) bad.push('kalendarz: End');
+            key('Home'); await wait(50); if (box.scrollTop !== 0) bad.push('kalendarz: Home');
+            key('PageDown'); await wait(50); if (!(box.scrollTop > one)) bad.push('kalendarz: Page Down');
+            box.scrollTop = 0;
+            openDevices(); await wait(200); key('ArrowDown'); await wait(50); if (box.scrollTop !== 0) bad.push('kalendarz przewija się pod oknem Urządzenia');
+            closeDevices();
+            small.remove();
+            setView('map'); await wait(600);
+            if (map) {
+              map.setView([52, 19], 6, { animate: false });
+              key('ArrowRight'); await wait(500); if (!(map.getCenter().lng > 19.1)) bad.push('mapa: strzałka w prawo');
+              key('ArrowUp'); await wait(500); if (!(map.getCenter().lat > 52.1)) bad.push('mapa: strzałka w górę');
+              key('+'); await wait(600); const near = map.getZoom(); if (!(near > 6)) bad.push('mapa: +');
+              key('-'); await wait(600); if (!(map.getZoom() < near)) bad.push('mapa: -');
+              const at = map.getCenter().lng; key('ArrowRight', $('#mapYear')); await wait(400);
+              if (Math.abs(map.getCenter().lng - at) > 0.01) bad.push('mapa: strzałka w liście lat rusza mapę');
+            }
+            setView(view);
+            return bad.join(', ') || null;
+            """));
+
+        await Check("okno Urządzenia ma wysokość treści, album mówi, czemu jest pusty, podpowiedź w wyszukiwaniu się mieści", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [];
+            openDevices(); await wait(400);
+            const box = $('.dev-box'), list = $('#devList'), last = list.lastElementChild;
+            if (last && box.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom > 40) bad.push('puste miejsce w oknie Urządzenia');
+            closeDevices();
+            const album = { path: 'X:\\Album', parent: null, name: 'Album', places: [], dirs: [], files: [], fileCount: 3, filesMore: false, album: true };
+            fbShow(album);
+            if (!$('#fbInfo').textContent.includes(albumNote())) bad.push('wybór folderu nie mówi, że to album');
+            fbShow({ ...album, path: 'X:\\Inny', album: false });
+            if ($('#fbInfo').textContent.includes(albumNote())) bad.push('zwykły folder opisany jako album');
+            const roots = S.roots, albums = S.albumRoots;
+            S.roots = ['X:\\Album']; S.albumRoots = ['X:\\Album'];
+            if (!noPhotosHtml().includes(esc(albumNote()))) bad.push('pusta siatka nie mówi, że to album');
+            S.roots = ['X:\\Album', 'X:\\Inny'];
+            if (noPhotosHtml().includes(esc(albumNote()))) bad.push('pusta siatka: album, choć jest też zwykły folder');
+            S.roots = roots; S.albumRoots = albums;
+            const q = $('#q'), c = document.createElement('canvas').getContext('2d');
+            c.font = getComputedStyle(q).font;
+            if (c.measureText(q.placeholder).width > 184) bad.push('podpowiedź w wyszukiwaniu ucięta w wąskim oknie');
+            return bad.join(', ') || null;
+            """));
+
+        await Check("wybór folderu: jeden przycisk mówi, co doda, a otwarty folder nie dodaje się zamiast zaznaczonego", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], real = api, realRoots = setRoots;
+            const desk = 'X:\\Desktop', album = desk + '\\Album';
+            const l = (path, o) => ({ path, parent: null, name: path.split('\\').pop(), places: [], dirs: [], files: [], fileCount: 0, filesMore: false, album: false, ...o });
+            let sent = null;
+            setRoots = async (r) => { sent = r.filter((x) => !S.roots.includes(x)); return true; };
+            api = async (u, o) => !u.startsWith('/api/browse') ? real(u, o) : u.startsWith('/api/browse/count') ? { photos: 340, videos: 2, folders: 9, capped: false }
+              : l(desk, { dirs: [{ name: 'Album', path: album, media: 2, more: false, sub: false }] });
+            try {
+              FB.sel.clear(); FB.cache.clear(); FB.counts.clear(); $('#fb').hidden = false;
+              await fbGo(desk); await wait(100);
+              const b = $('#fbAdd');
+              if (!b.textContent.includes('Desktop') || !b.textContent.includes(plikow(342))) bad.push('otwarty folder: ' + b.textContent);
+              b.click(); await wait(50);
+              if (String(sent) !== desk) bad.push('nie dodał otwartego folderu: ' + sent);
+              if ($('#toastAct').hidden || $('#toastAct').textContent !== t('Cofnij')) bad.push('brak „Cofnij” po dodaniu');
+              $('#fb').hidden = false; await fbGo(desk);
+              $('#fbDirs input[type=checkbox]').click();
+              if (b.textContent.includes('Desktop') || !b.textContent.includes('(1)')) bad.push('zaznaczony folder: ' + b.textContent);
+              b.click(); await wait(50);
+              if (String(sent) !== album) bad.push('zamiast zaznaczonego dodał: ' + sent);
+            } finally { api = real; setRoots = realRoots; FB.sel.clear(); FB.cache.clear(); FB.counts.clear(); $('#fb').hidden = true; $('#toast').hidden = true; localStorage.removeItem('fbPath'); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("skan bez nowych plików nie rusza siatki, a „Odśwież” rysuje ją od nowa", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], real = api, view = S.view;
+            setView('photos'); await wait(200);
+            const tile = () => $('#view-photos .tile img'), one = tile(), src = one?.src, gen = S.loadGen;
+            if (!one) return 'brak kafelków';
+            let extra = {};
+            api = async (u, o) => { const d = await real(u, o); if (u !== '/api/photos') return d; const c = { ...d, gen: d.gen + '1' }; c.photos = c.photos.map((p, i) => (i ? p : { ...p, ...extra })); return c; };
+            try {
+              await loadPhotos();
+              if (S.loadGen !== gen || tile() !== one || one.src !== src) bad.push('siatka narysowana od nowa bez powodu');
+              extra = { f: !S.photos[0].f };
+              await loadPhotos();
+              if (S.loadGen === gen) bad.push('zmiana w bibliotece pominięta');
+              const after = S.loadGen; S.loadAll = true;
+              api = async (u, o) => { const d = await real(u, o); return u === '/api/photos' ? { ...d, gen: d.gen + '2' } : d; };
+              await loadPhotos();
+              if (S.loadGen === after) bad.push('„Odśwież” nic nie rysuje');
+            } finally { api = real; S.loadAll = true; await loadPhotos(); setView(view); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("dodany album: komunikat mówi, czemu nic nie doszło, a lista w Ustawieniach go opisuje", async () => (string?)await page.Eval("""
+            const bad = [], real = api, was = S.albumRoots, album = 'X:\\Album';
+            const told = () => !$('#toast').hidden && $('#toastText').textContent === albumNote() && !$('#toastAct').hidden;
+            const load = async (albums) => {
+              api = async (u, o) => { const d = await real(u, o); return u === '/api/photos' ? { ...d, roots: [...d.roots, ...albums], albums } : d; };
+              $('#toast').hidden = true;
+              try { await loadPhotos(); } finally { api = real; }
+            };
+            await load([]); if (told()) bad.push('komunikat bez albumu');
+            await load([album]); if (!told()) bad.push('brak komunikatu po dodaniu albumu');
+            if ($('#rootList small')?.title !== albumNote()) bad.push('lista folderów nie opisuje albumu');
+            await load([album]); if (told()) bad.push('komunikat powtarza się przy każdym odświeżeniu');
+            $('#toast').hidden = true;
+            await loadPhotos(); S.albumRoots = was;
+            return bad.join(', ') || null;
+            """));
+
+        await Check("duplikaty: w tym samym folderze zostaje najstarszy plik, nie ten z krótszą nazwą", async () => (string?)await page.Eval("""
+            const f = (n, ct, d = 'C:\\\\Z\\\\2024-11') => ({ n, d, ct }), bad = [];
+            const is = (want, ...g) => { for (const l of [g, g.slice().reverse()]) if (keeperOf(l).n !== want) bad.push(`${keeperOf(l).n} zamiast ${want}`); };
+            is('20241117_114212.mp4', f('20241117_114212 — kopia.mp4', 2), f('20241117_114212.mp4', 1), f('fdfgd.mp4', 3));
+            is('a.mp4', f('a - Copy.mp4', 1), f('a.mp4', 2)); // a copy by its name, whatever the dates say
+            is('b.mp4', f('b.mp4', 2), f('bb.mp4', 1, 'C:\\\\Z\\\\2024-11\\\\kopie')); // the folder goes before the date
+            is('a.mp4', f('a.mp4', null), f('abc.mp4', null)); // a disk without that date: the shortest name, as before
+            is('abc.mp4', f('a.mp4', null), f('abc.mp4', 5));
+            if (!S.photos.every((p) => p.ct > 0)) bad.push('brak daty utworzenia w /api/photos');
+            return bad.join(', ') || null;
+            """));
+
         await Check("strzałki mówią, czy prowadzą do nowszych, czy do starszych", async () => (string?)await page.Eval("""
             const l = S.photos.slice().sort((a, b) => (a.t < b.t ? 1 : -1)), tips = () => $('#lbPrev').title + ' ' + $('#lbNext').title;
             openLightbox(l, 1); const desc = tips();
@@ -427,6 +737,33 @@ sealed class Checks(Page page, nint main, int pid, string dir)
                     if (how == "klik") Click(VideoWindow(main)); else await page.Space();
                     if (bad == null && !await page.Until(want ? playing : "$('#vcPlay').textContent === '▶'", 2000)) bad = $"{how} nie {(want ? "wznawia" : "pauzuje")}";
                 }
+            await Close();
+            return bad;
+        });
+
+        await Check("↑ ↓ zmieniają głośność filmu co 5%, także z fokusem na suwaku, a ↑ włącza wyciszony dźwięk", async () =>
+        {
+            await Open(1);
+            if (!await page.Until("VLC.on && +$('#vcSeek').value > 0", 5000)) { await Close(); return "film nie ruszył"; }
+            var bad = (string?)await page.Eval("""
+                const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], i = LB.i;
+                const key = (k, on = document) => on.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+                const is = async (v, mute, what) => {
+                  if ($('#lbVol').hidden) bad.push(what + ': nie ma wskaźnika');
+                  await wait(2000); // the player's own report by now
+                  if (Math.round(VLC.vol) !== v || !!VLC.mute !== mute) bad.push(`${what}: ${VLC.vol}${VLC.mute ? ' wyciszony' : ''} zamiast ${v}${mute ? ' wyciszony' : ''}`);
+                };
+                vlcSetVol(62); await wait(300);
+                key('ArrowUp'); await is(65, false, '↑ z 62');
+                const seek = $('#vcSeek'); seek.focus();
+                key('ArrowDown', seek); key('ArrowDown', seek); await is(55, false, '↓ ↓ na suwaku'); seek.blur();
+                $('#vcMute').click(); await wait(300);
+                key('ArrowDown'); await is(55, true, '↓ przy wyciszonym');
+                key('ArrowUp'); await is(55, false, '↑ przy wyciszonym');
+                vlcSetVol(100);
+                if (LB.i !== i) bad.push('strzałka zmieniła film');
+                return bad.join(', ') || null;
+                """);
             await Close();
             return bad;
         });

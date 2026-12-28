@@ -12,7 +12,9 @@ public sealed record Meta(long Size, long MTime, string? Taken, double? Lat, dou
     [System.Text.Json.Serialization.JsonIgnore] public (int W, int H) Shown => Rot is 90 or 270 ? (H, W) : (W, H);
 }
 
-public sealed record Photo(int Id, string Path, string Name, string Dir, bool Video, Meta M)
+/// <param name="Created">When the file was made on this disk (UTC ticks; 0 = not asked, see Library.CreatedMs). Copying a
+/// file in Windows gives the copy a new one but the same modification time, so only this tells the original from its copy.</param>
+public sealed record Photo(int Id, string Path, string Name, string Dir, bool Video, Meta M, long Created = 0)
 {
     /// <summary>Date used for sorting: EXIF / video creation date, otherwise the file's modification time.</summary>
     public string Time => M.Taken ?? new DateTime(M.MTime, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
@@ -79,6 +81,8 @@ public sealed partial class Library
     public long ItemsGen => Interlocked.Read(ref _itemsGen);
     /// <summary>The last scan saw every selected folder (none missing, no error): caches may forget files it did not find.</summary>
     public bool LastScanComplete { get; private set; }
+    /// <summary>Chosen folders that are Fototeka albums (Albums.cs): the last scan left them out, the page says why.</summary>
+    public IReadOnlyList<string> AlbumRoots { get; private set; } = [];
 
     public Library(string dataDir)
     {
@@ -190,6 +194,7 @@ public sealed partial class Library
         missing = MissingRoots(),
         unread = Unread,
         unreadDamaged = UnreadDamaged,
+        unsaved = SaveWatch.Now,
         scanning = Scanning,
         total = _total,
         done = _done,
@@ -209,6 +214,17 @@ public sealed partial class Library
 
     public IEnumerable<Photo> All => _photos.Where(p => p != null).Cast<Photo>();
 
+    /// <summary>Photo.Created in ms since 1970; null when the disk does not keep it (Windows then says 1601 or 1980).</summary>
+    static long? CreatedMs(Photo p) =>
+        new DateTime(p.Created, DateTimeKind.Utc) is { Year: > 1980 } c ? new DateTimeOffset(c).ToUnixTimeMilliseconds() : null;
+
+    /// <summary>Only a hint for Duplikaty: a disk that gives a wrong date must not keep the file out of the library.</summary>
+    static long CreatedTicks(FileInfo fi)
+    {
+        try { return fi.CreationTimeUtc.Ticks; }
+        catch (ArgumentOutOfRangeException) { return 0; }
+    }
+
     public object ClientItem(Photo p) => new
     {
         id = p.Id,
@@ -216,6 +232,7 @@ public sealed partial class Library
         d = p.Dir,
         s = p.M.Size,
         mt = p.M.MTime.ToString(CultureInfo.InvariantCulture),
+        ct = CreatedMs(p),
         t = p.Time,
         e = p.M.Taken != null,
         v = p.Video,
@@ -237,6 +254,7 @@ public sealed partial class Library
         gen = GenText,
         scan = ScanGen,
         roots = Roots,
+        albums = AlbumRoots,
         photos = All.Select(ClientItem).ToList(), // built now, under the current state (not lazily while the response is written)
     };
 
@@ -661,6 +679,7 @@ public sealed partial class Library
             // ... unless the user chose such a folder itself (or one inside it) to look at
             dupDirs.AddRange(_aside.Read(s => s.ToList()).Where(d => !roots.Any(r => r.Equals(d, StringComparison.OrdinalIgnoreCase) || IsUnder(r, d))));
             var files = new List<string>();
+            var albumRoots = roots.Where(Albums.IsAlbum).ToList(); // also one inside another chosen folder
             foreach (var root in effective)
             {
                 if (!System.IO.Directory.Exists(root)) { complete = false; continue; } // missing folders are reported to the UI separately
@@ -677,6 +696,7 @@ public sealed partial class Library
                     .Where(IsMedia)
                     .Where(f => !dupDirs.Any(d => IsUnder(f, d)) && !InAlbum(System.IO.Path.GetDirectoryName(f)!)));
             }
+            AlbumRoots = albumRoots;
             _total = files.Count;
 
             var result = new Photo?[files.Count];
@@ -696,7 +716,7 @@ public sealed partial class Library
                     if (!cache.TryGetValue(f, out var m) || m.Size != fi.Length || m.MTime != mtime || video && m.Rot == null || m.W == 0 && IsTiff(f)) // Rot, a TIFF's size: older cache
                         m = video ? ReadVideoMeta(f, fi.Length, mtime) : ReadMeta(f, fi.Length, mtime);
                     fresh[f] = m;
-                    result[i] = new Photo(0, f, fi.Name, fi.DirectoryName ?? "", video, m);
+                    result[i] = new Photo(0, f, fi.Name, fi.DirectoryName ?? "", video, m, CreatedTicks(fi));
                 }
                 catch (Exception ex)
                 {

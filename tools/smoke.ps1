@@ -55,15 +55,35 @@ try {
     }
     if (-not $ready) { throw 'strona nie wystartowała w 30 s' }
 
+    # syntax of every local script (a syntax error stops the whole file silently). The page policy (#69) forbids
+    # new Function in page code; DevTools may still use it, but only before the first await: so load first, then compile.
+    $count = Invoke-Page @'
+(async () => {
+  window.__smoke = [];
+  for (const s of document.querySelectorAll('script[src]')) {
+    if (/^https?:/.test(s.getAttribute('src'))) continue;
+    window.__smoke.push([s.getAttribute('src'), await (await fetch(s.src)).text()]);
+  }
+  return window.__smoke.length;
+})()
+'@
+    if (-not $count) { $problems += 'składnia: brak skryptów do sprawdzenia' }
+    $syntax = (Invoke-Page @'
+(() => {
+  const out = [];
+  for (const [name, src] of window.__smoke) { try { new Function(src); } catch (e) { out.push('składnia ' + name + ': ' + e.message); } }
+  // the check itself must work: a broken script has to give a SyntaxError
+  try { new Function('let ='); out.push('składnia: sprawdzanie nie działa'); } catch (e) { if (!(e instanceof SyntaxError)) out.push('składnia: sprawdzanie nie działa'); }
+  delete window.__smoke;
+  return JSON.stringify(out);
+})()
+'@) | ConvertFrom-Json
+    $problems += @($syntax)
+
     $js = @'
 (async () => {
   const out = [];
-  // 1. syntax of every local script (a syntax error stops the whole file silently)
-  for (const s of document.querySelectorAll('script[src]')) {
-    if (/^https?:/.test(s.getAttribute('src'))) continue;
-    const src = await (await fetch(s.src)).text();
-    try { new Function(src); } catch (e) { out.push('składnia ' + s.getAttribute('src') + ': ' + e.message); }
-  }
+  // 1. the syntax of the scripts is checked before this block
   // 2. wait for the photo list (when a folder was given), then open every tab and come back
   for (let i = 0; i < 120 && S.roots.length && !S.photos.length; i++) await new Promise((r) => setTimeout(r, 500));
   for (const v of ['dups', 'map', 'cal', 'photos']) {

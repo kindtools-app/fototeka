@@ -78,7 +78,7 @@ function cacheShow(c) {
   CACHE = c;
   const all = c.thumbs + c.previews + c.map;
   $('#cacheSize').textContent = t('Zajmuje {0}', fmtSize(all));
-  $('#cacheParts').textContent = t('Miniatury {0} · podglądy {1} · mapa {2}. Nieużywane od 30 dni znikają same.', fmtSize(c.thumbs), fmtSize(c.previews), fmtSize(c.map));
+  $('#cacheParts').textContent = t('Miniatury {0} · podglądy {1} · mapa {2}. Niepotrzebne pliki znikają same.', fmtSize(c.thumbs), fmtSize(c.previews), fmtSize(c.map));
   $('#cacheClear').disabled = !all;
 }
 function cacheLoad() {
@@ -161,9 +161,10 @@ window.fotoUpdateFound = (v) => {
 };
 
 // "Co nowego" (WhatsNew.cs): once on the first start after an update (from the app: update = true), and again from
-// Settings (the newest WN_RECENT versions, the older ones behind a button). After an update it lists every version since
-// the previous one.
-const WN_RECENT = 3;
+// Settings (the newest WN_RECENT versions, the older ones behind a button). After an update it lists only what is
+// new since the previous one, at most the two newest versions.
+const WN_RECENT = 2;
+const WN_KINDS = [['new', t('Nowe')], ['better', t('Ulepszenia')], ['fix', t('Poprawki')], ['safe', t('Bezpieczeństwo')]]; // WhatsNew.cs: Kinds
 const WN_ICON = '<svg class="wn-ico" viewBox="26 26 56 56" aria-hidden="true"><rect x="26" y="26" width="56" height="56" rx="10" fill="#17181B"/>'
   + '<rect x="32" y="32" width="20" height="20" rx="2" fill="#4F9CF7"/><rect x="56" y="32" width="20" height="20" rx="2" fill="#39D353"/>'
   + '<rect x="32" y="56" width="20" height="20" rx="2" fill="#F9D057"/><rect x="56" y="56" width="20" height="20" rx="2" fill="#F2F4F7"/>'
@@ -171,14 +172,16 @@ const WN_ICON = '<svg class="wn-ico" viewBox="26 26 56 56" aria-hidden="true"><r
 async function showWhatsNew(update) {
   let w;
   try { w = await api('/api/whatsnew' + (update ? '?update=1' : '')); } catch { return; }
-  const html = (list) => list.map((s) => `<div class="wn-ver">${esc(t('Nowe w {0}', s.version))}</div>`
-    + `<ul>${s.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
+  const ul = (items) => `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`;
+  // grouped when the notes say what each item is (from 1.6.0 on); a group without items is not shown
+  const groups = (s) => (s.kinds ? WN_KINDS.map(([k, name]) => [name, s.items.filter((_, i) => s.kinds[i] === k)])
+    .filter(([, items]) => items.length).map(([name, items]) => `<div class="wn-kind">${esc(name)}</div>${ul(items)}`).join('') : ul(s.items));
+  const html = (list) => list.map((s) => `<div class="wn-ver">${esc(t('Nowe w {0}', s.version))}</div>${groups(s)}`).join('');
   const older = update ? [] : w.sections.splice(WN_RECENT);
   const rest = older.length ? `<button type="button" id="wnOlderBtn" class="linkbtn">${esc(t('Pokaż starsze'))}</button><div id="wnOlder" tabindex="-1" hidden>${html(older)}</div>` : '';
-  const more = w.more.length ? `<div class="wn-more">${esc(t('…oraz zmiany z {0}', w.more.join(', ')))}</div>` : '';
   await dialog({
     title: update ? t('Fototeka zaktualizowana do wersji {0}', w.version) : t('Co nowego w Fototece {0}', w.version),
-    body: `<div class="wn">${html(w.sections)}${rest}${more}</div>`,
+    body: `<div class="wn">${html(w.sections)}${rest}</div>`,
     link: { label: t('Wszystkie zmiany na GitHubie ↗'), run: () => post('/api/whatsnew/page', {}).catch(showError) },
     buttons: [{ label: 'OK', value: true, primary: true }],
     init: () => {

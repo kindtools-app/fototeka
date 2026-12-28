@@ -156,7 +156,12 @@ public sealed class MainWindow : Window
         // several times in a short while will not get better: stop trying (the window can still be closed)
         var now = DateTime.UtcNow;
         _restarts.RemoveAll(t => now - t > TimeSpan.FromMinutes(2));
-        if (_restarts.Count >= 3) { FileOps.Log("WebView2: 3 awarie w 2 minuty — bez kolejnej próby"); return; }
+        if (_restarts.Count >= 3)
+        {
+            FileOps.Log("WebView2: 3 awarie w 2 minuty — bez kolejnej próby");
+            Dispatcher.BeginInvoke(ShowDead);
+            return;
+        }
         _restarts.Add(now);
         // after the event handler returns (WebView2 must not be torn down inside its own event)
         Dispatcher.BeginInvoke(async () =>
@@ -167,8 +172,83 @@ public sealed class MainWindow : Window
                 await RecreateWeb();
                 FileOps.Log("WebView2: uruchomiony ponownie");
             }
-            catch (Exception ex) { FileOps.Log($"WebView2: ponowne uruchomienie nie powiodło się: {ex}"); }
+            catch (Exception ex) { FileOps.Log($"WebView2: ponowne uruchomienie nie powiodło się: {ex}"); ShowDead(); }
         });
+    }
+
+    UIElement? _dead;
+
+    /// <summary>
+    /// The page can't be brought back: a message drawn by the window itself (there is no page to draw it) with "start
+    /// again" and "close", instead of a picture that reacts to nothing. The header went with the page, so this also has
+    /// the window's own buttons and can be dragged by its top.
+    /// </summary>
+    void ShowDead()
+    {
+        if (_dead != null) return;
+        SetFullScreen(false);
+        _player.Command("stop");
+        _player.Command("hide");
+        _layers.Children.Remove(_web); // a native window: it would cover the message
+        _dead = DeadPanel(async () =>
+        {
+            FileOps.Log("WebView2: ponowne uruchomienie na życzenie");
+            _layers.Children.Remove(_dead);
+            _dead = null;
+            _restarts.Clear();
+            try { await RecreateWeb(); }
+            catch (Exception ex) { FileOps.Log($"WebView2: ponowne uruchomienie nie powiodło się: {ex}"); ShowDead(); }
+        });
+        _layers.Children.Add(_dead);
+    }
+
+    UIElement DeadPanel(Action restart)
+    {
+        static System.Windows.Media.Brush Color(byte v) => new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(v, v, v));
+        System.Windows.Controls.Button Button(string text, bool primary, Action click)
+        {
+            var b = new System.Windows.Controls.Button
+            {
+                Content = text, Padding = new Thickness(20, 9, 20, 9), Margin = new Thickness(5), FontSize = 14,
+                Foreground = System.Windows.Media.Brushes.White, IsDefault = primary, BorderBrush = Color(0x66),
+                Background = primary ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x00, 0x60, 0xc0)) : Color(0x33),
+            };
+            b.Click += (_, _) => click();
+            return b;
+        }
+        System.Windows.Controls.Button Caption(string glyph, string name, Action click)
+        {
+            var b = Button(glyph, false, click);
+            (b.FontFamily, b.FontSize, b.Padding, b.Margin) = (new System.Windows.Media.FontFamily("Segoe MDL2 Assets"), 10, new Thickness(17, 10, 17, 10), new Thickness(0));
+            (b.Background, b.BorderThickness) = (System.Windows.Media.Brushes.Transparent, new Thickness(0));
+            System.Windows.Automation.AutomationProperties.SetName(b, name);
+            return b;
+        }
+        var text = new StackPanel { MaxWidth = 480, Margin = new Thickness(20, 0, 20, 60), VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = T("Okno Fototeki przestało działać"), FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = Color(0xee), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+        text.Children.Add(new TextBlock
+        {
+            Text = T("Zdjęcia i Twoje ustawienia są bezpieczne. Zawiódł składnik Windows, który rysuje okno (WebView2), najczęściej z braku pamięci. Zamknij kilka innych programów i spróbuj ponownie."),
+            FontSize = 14, LineHeight = 22, Foreground = Color(0xcc), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 18),
+        });
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        buttons.Children.Add(Button(T("Uruchom ponownie"), true, restart));
+        buttons.Children.Add(Button(T("Zamknij Fototekę"), false, Close));
+        text.Children.Add(buttons);
+
+        var bar = new DockPanel { Height = 40, VerticalAlignment = VerticalAlignment.Top, Background = System.Windows.Media.Brushes.Transparent, LastChildFill = false };
+        foreach (var b in new[]
+        {
+            Caption("\uE8BB", T("Zamknij"), Close),
+            Caption("\uE922", T("Maksymalizuj"), () => OnPageMessage("max")),
+            Caption("\uE921", T("Minimalizuj"), () => OnPageMessage("min")),
+        }) { DockPanel.SetDock(b, Dock.Right); bar.Children.Add(b); }
+        bar.MouseLeftButtonDown += (_, _) => OnPageMessage("drag");
+
+        var panel = new Grid { Background = Color(0x1c) };
+        panel.Children.Add(text);
+        panel.Children.Add(bar);
+        return panel;
     }
 
     public enum RecoveryStep { None, Reload, Recreate }
@@ -202,12 +282,16 @@ public sealed class MainWindow : Window
 
     string? _pendingScript;
 
+    /// <summary>The page's WebView2, or null when there is none now: not started yet, or its process has died (asking
+    /// the control for it then throws).</summary>
+    CoreWebView2? Core { get { try { return _web.CoreWebView2; } catch (Exception) { return null; } } }
+
     /// <summary>A script for the page once it has loaded (the toast about a folder added at start).</summary>
     public void ShowWhenLoaded(string script) => _pendingScript = script;
 
     void RunPending()
     {
-        if (_pendingScript is not { } js || _web.CoreWebView2 == null) return;
+        if (_pendingScript is not { } js || Core == null) return;
         _pendingScript = null;
         try { _ = _web.CoreWebView2.ExecuteScriptAsync(js); } catch (Exception ex) { FileOps.Log($"WebView2: {ex.Message}"); }
     }
@@ -215,7 +299,7 @@ public sealed class MainWindow : Window
     /// <summary>Runs a script in the page now, from any thread (the update notice).</summary>
     public void RunScript(string script) => Dispatcher.BeginInvoke(() =>
     {
-        if (_web.CoreWebView2 == null) return;
+        if (Core == null) return;
         try { _ = _web.CoreWebView2.ExecuteScriptAsync(script); } catch (Exception ex) { FileOps.Log($"WebView2: {ex.Message}"); }
     });
 
@@ -248,11 +332,11 @@ public sealed class MainWindow : Window
             case "full:1": SetFullScreen(true); break;
             case "full:0": SetFullScreen(false); break;
             default:
-                if (msg != null && msg.StartsWith("vlc:")) { _player.Command(msg[4..]); break; }
+                if (msg != null && msg.StartsWith("vlc:", StringComparison.Ordinal)) { _player.Command(msg[4..]); break; }
                 // after the message handler returns: the drag loop must not run inside a WebView2 event
-                if (msg != null && msg.StartsWith("files:")) { var ids = msg[6..]; Dispatcher.BeginInvoke(() => DragFiles(ids)); break; }
+                if (msg != null && msg.StartsWith("files:", StringComparison.Ordinal)) { var ids = msg[6..]; Dispatcher.BeginInvoke(() => DragFiles(ids)); break; }
                 // "resize:<hit-test code>" HTLEFT(10) … HTBOTTOMRIGHT(17)
-                if (msg != null && msg.StartsWith("resize:") && int.TryParse(msg.AsSpan(7), out int ht) && ht is >= 10 and <= 17
+                if (msg != null && msg.StartsWith("resize:", StringComparison.Ordinal) && int.TryParse(msg.AsSpan(7), out int ht) && ht is >= 10 and <= 17
                     && WindowState == WindowState.Normal)
                     NcMouseDown(ht);
                 break;
@@ -438,7 +522,7 @@ public sealed class MainWindow : Window
 
     void SendState()
     {
-        if (_web.CoreWebView2 == null) return;
+        if (Core == null) return;
         bool max = WindowState == WindowState.Maximized;
         // after a WebView2 crash the call itself throws: that must not take the window down
         try { _ = _web.CoreWebView2.ExecuteScriptAsync($"window.fotoWinState && window.fotoWinState({(max ? "true" : "false")})"); }

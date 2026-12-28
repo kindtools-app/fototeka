@@ -29,7 +29,7 @@ document.addEventListener('click', (e) => {
 function renderRoots() {
   const roots = S.roots;
   $('#rootList').innerHTML = roots.length
-    ? roots.map((r, i) => `<div class="root${S.missing.includes(r) ? ' missing' : ''}"><span>${esc(r)}</span><button data-rm="${i}" title="${esc(t('Usuń z listy (pliki nie są usuwane)'))}">✕</button></div>`).join('')
+    ? roots.map((r, i) => `<div class="root${S.missing.includes(r) ? ' missing' : ''}"><span>${esc(r)}${S.albumRoots.includes(r) ? `<small title="${esc(albumNote())}">${esc(t('album Fototeki, nie jest pokazywany'))}</small>` : ''}</span><button data-rm="${i}" title="${esc(t('Usuń z listy (pliki nie są usuwane)'))}">✕</button></div>`).join('')
     : `<div class="root-empty">${esc(t('Nie wybrano jeszcze żadnego folderu.'))}</div>`;
 }
 
@@ -84,6 +84,7 @@ $('#folderForm').addEventListener('submit', async (e) => {
 });
 
 $('#scanBtn').addEventListener('click', async () => {
+  S.loadAll = true; // asked for by hand: everything is drawn again, also when nothing changed
   try { await post('/api/scan'); } catch (err) { showError(err); }
   poll(); // always: the bar must follow the server even if the request above failed
 });
@@ -170,7 +171,7 @@ function showWelcome() {
   const d = dialog({
     title: t('Witaj w Fototece'),
     body: `<p>${et('Skąd wziąć zdjęcia? Możesz skopiować je z telefonu albo pokazać te, które masz już na komputerze.')}</p>`
-      + `<div class="welcome-cards">${card('dev', t('Skopiuj z telefonu lub karty'), t('Podłącz telefon kablem USB albo włóż kartę. Fototeka zrobi kopię na dysku i od razu ją pokaże.'))}`
+      + `<div class="welcome-cards">${card('dev', t('Skopiuj z telefonu lub karty'), t('Podłącz telefon kablem USB albo włóż kartę i uruchom kopię. Skopiowane zdjęcia zobaczysz w Fototece.'))}`
       + `${card('folder', t('Dodaj folder z komputera'), t('Wskaż folder, w którym masz już zdjęcia, np. Obrazy. Pliki zostają tam, gdzie są.'))}</div>`,
     buttons: [{ label: t('Później'), value: null }],
     init: (body) => {
@@ -187,8 +188,11 @@ function welcomeEmptyHtml() {
     + `<div>${btn('dev', t('Skopiuj z telefonu lub karty'))}${btn('folder', t('Dodaj folder z komputera'))}</div></div>`;
 }
 /** Duplikaty, Mapa ciepła, Kalendarz with no photos at all: the choices, or why there is nothing in the chosen folders. */
+// a folder made by "Utwórz album" and chosen as a library folder: why its photos are not shown (also in folders.js)
+const albumNote = () => t('To album Fototeki, czyli kopie zdjęć. Fototeka go nie pokazuje, żeby nic nie było podwójnie. Oryginały zobaczysz w ich folderach.');
 function noPhotosHtml() {
-  return S.roots.length ? esc(t('Brak zdjęć ani filmów w wybranych folderach.')) : welcomeEmptyHtml();
+  if (!S.roots.length) return welcomeEmptyHtml();
+  return esc(S.roots.every((r) => S.albumRoots.includes(r)) ? albumNote() : t('Brak zdjęć ani filmów w wybranych folderach.'));
 }
 for (const el of ['#photoEmpty', '#dupList', '#mapEmpty', '#calYears'])
   $(el).addEventListener('click', (e) => {
@@ -207,11 +211,31 @@ async function poll() {
   } finally { pollBusy = false; }
   if (pollAgain) { pollAgain = false; poll(); }
 }
+// Changes that could not be saved (SaveWatch.cs): p = { reason, drive }, null when everything is on the disk again.
+// The server tries again by itself; the window calls this, and /api/state says it to a page that has just loaded.
+window.fotoUnsaved = (p) => {
+  const bar = $('#unsavedBar'), was = !bar.hidden;
+  bar.hidden = !p;
+  if (!p) { if (was) toast(t('Zmiany są zapisane')); return; }
+  const why = p.reason === 'full' ? t('Dysk {0} jest pełny.', p.drive)
+    : p.reason === 'denied' ? t('Windows nie pozwala pisać w folderze z danymi Fototeki.')
+      : t('Dysk z danymi Fototeki nie odpowiada albo inny program blokuje plik.');
+  $('#unsavedText').innerHTML = `<b>${et('Ostatnie zmiany nie są jeszcze zapisane.')} ${esc(why)}</b><br>`
+    + esc((p.reason === 'full' ? t('Zwolnij trochę miejsca.') + ' ' : '') + t('Fototeka sama ponawia próbę co kilkanaście sekund. Do tego czasu jej nie zamykaj.'));
+};
+$('#unsavedRetry').addEventListener('click', async (e) => {
+  const b = e.currentTarget;
+  b.disabled = true;
+  try { window.fotoUnsaved((await post('/api/unsaved/retry')).unsaved); } catch (err) { showError(err); }
+  b.disabled = false;
+});
+
 async function pollOnce() {
   let st;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 5000);
   try { st = await api('/api/state', { signal: ctl.signal }); } finally { clearTimeout(timer); }
+  if (st.unsaved || !$('#unsavedBar').hidden) window.fotoUnsaved(st.unsaved);
   const missing = st.missing || [];
   if (JSON.stringify(st.roots) !== JSON.stringify(S.roots) || JSON.stringify(missing) !== JSON.stringify(S.missing)) {
     S.roots = st.roots || [];
@@ -257,12 +281,26 @@ async function pollOnce() {
   else if (!S.photos.length) renderCurrent();
 }
 
+// the list from the server is the one on screen: the same files in the same order, with the same data and marks
+const samePhotos = (list) => list.length === S.photos.length
+  && list.every((p, i) => { const q = S.photos[i]; for (const k in p) if (p[k] !== q[k]) return false; return true; });
+
 async function loadPhotos() {
   const data = await api('/api/photos');
-  S.gen = S.loadGen = data.gen;
+  const first = !S.loadGen, hadAlbums = S.albumRoots;
+  // a scan that brought nothing new (an album added, an empty folder): the grid and its thumbnails stay as they are
+  const same = !S.loadAll && S.photos.length > 0 && samePhotos(data.photos);
+  S.loadAll = false;
+  S.gen = data.gen;
+  if (!same) S.loadGen = data.gen;
   S.scanGen = data.scan;
   S.roots = data.roots || [];
+  S.albumRoots = data.albums || [];
+  // an album was added just now, in any way (folder window, Windows dialog, Explorer menu): nothing new appears, so say why
+  const album = !first && S.albumRoots.find((r) => !hadAlbums.includes(r));
+  if (album) toast(albumNote(), { label: t('Usuń z listy'), run: () => setRoots(S.roots.filter((r) => r !== album)) });
   renderRoots();
+  if (same) { bgHashes(); loadNoPreview(); return; } // the server's background results belong to one scan: asked for again
   const np = new Set(noPreviewItems().map((p) => `${p.id}|${p.mt}|${p.s}`)); // still so when the file has not changed
   S.photos = data.photos.map((p) => Object.assign(p, {
     np: np.has(`${p.id}|${p.mt}|${p.s}`),

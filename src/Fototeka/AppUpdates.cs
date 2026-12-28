@@ -138,7 +138,7 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
     void Save()
     {
         if (_held) { FileOps.Log("updates.json: zajęty przez inny program — zmiany nie zapisano"); return; }
-        try { FileOps.WriteAtomic(_file, JsonSerializer.SerializeToUtf8Bytes(_settings, new JsonSerializerOptions { WriteIndented = true })); }
+        try { FileOps.WriteAtomic(_file, JsonSerializer.SerializeToUtf8Bytes(_settings, FileOps.Indented)); }
         catch (Exception ex) { FileOps.Log($"updates.json: {ex.Message}"); }
     }
 

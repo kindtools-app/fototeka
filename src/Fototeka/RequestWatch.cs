@@ -26,7 +26,7 @@ public static class RequestWatch
         app.Use(async (ctx, next) =>
         {
             var path = ctx.Request.Path.Value ?? "";
-            if (path.StartsWith("/api/pick") || path.StartsWith("/api/view") || path.StartsWith("/api/motion")) { await next(); return; }
+            if (path.StartsWith("/api/pick", StringComparison.Ordinal) || path.StartsWith("/api/view", StringComparison.Ordinal) || path.StartsWith("/api/motion", StringComparison.Ordinal)) { await next(); return; }
             var id = Interlocked.Increment(ref _next);
             Active[id] = new Entry { What = $"{ctx.Request.Method} {path}{ctx.Request.QueryString} (host {ctx.Request.Host.Host})", Start = DateTime.UtcNow };
             try { await next(); }

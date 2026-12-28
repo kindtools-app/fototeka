@@ -9,7 +9,7 @@ public static class Browse
     public sealed record Place(string Name, string Path, string Kind);
     public sealed record Dir(string Name, string Path, int Media, bool More, bool Sub);
     public sealed record MediaFile(string Name, string Path, bool Video);
-    public sealed record Listing(string? Path, string? Parent, string Name, List<Place> Places, List<Dir> Dirs, List<MediaFile> Files, int FileCount, bool FilesMore);
+    public sealed record Listing(string? Path, string? Parent, string Name, List<Place> Places, List<Dir> Dirs, List<MediaFile> Files, int FileCount, bool FilesMore, bool Album = false);
     public sealed record Count(int Photos, int Videos, int Folders, bool Capped);
 
     /// <summary>Per-folder cap when counting the media directly inside a subfolder (keeps huge folders fast).</summary>
@@ -25,6 +25,29 @@ public static class Browse
         AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
         RecurseSubdirectories = false,
     };
+
+    /// <summary>
+    /// The folders shown in "add folders" since the program started: a preview is drawn only for a file directly in one of
+    /// them (/api/fthumb), so the page cannot ask about any other place on the disks.
+    /// </summary>
+    public sealed class Shown
+    {
+        readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _folders = new(StringComparer.OrdinalIgnoreCase);
+
+        public Listing Add(Listing l)
+        {
+            if (l.Path != null) _folders[Key(l.Path)] = 0;
+            return l;
+        }
+
+        public bool Has(string file)
+        {
+            try { return System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(file)) is { } dir && _folders.ContainsKey(Key(dir)); }
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return false; } // not a path at all
+        }
+
+        static string Key(string dir) => System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(dir));
+    }
 
     /// <summary>Start page: user folders and drives.</summary>
     public static Listing Start()
@@ -94,7 +117,7 @@ public static class Browse
             if (files.Count < PreviewFiles) files.Add(new(System.IO.Path.GetFileName(f), f, IsVideo(f)));
         }
 
-        return new Listing(di.FullName, di.Parent?.FullName, di.Name, [], [.. dirs], files, count, count > files.Count);
+        return new Listing(di.FullName, di.Parent?.FullName, di.Name, [], [.. dirs], files, count, count > files.Count, Albums.IsAlbum(di.FullName));
     }
 
     /// <summary>All photos/videos in a folder including subfolders (what adding it would bring in), capped by time.</summary>

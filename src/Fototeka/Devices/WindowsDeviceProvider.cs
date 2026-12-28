@@ -36,12 +36,16 @@ public sealed class WindowsDeviceProvider : IDeviceProvider
         }
         try
         {
-            if (!listing.Wait(TimeSpan.FromSeconds(15))) { lock (_lock) return [.. _lastPhones]; }
+            if (!listing.Wait(TimeSpan.FromSeconds(15)))
+            {
+                FileOps.LogQuiet("lista telefonów", new TimeoutException("Windows nie odpowiada od 15 s"));
+                lock (_lock) return [.. _lastPhones];
+            }
             var phones = listing.Result;
             lock (_lock) _lastPhones = phones;
             return [.. phones];
         }
-        catch { return []; } /* shell error: try next time */
+        catch (Exception ex) { FileOps.LogQuiet("lista telefonów", ex.InnerException ?? ex); return []; } /* shell error: try next time */
     }
 
     /// <summary>A phone is read through WPD (fast listing, opened read-only) when copying; moving keeps the Shell
@@ -93,7 +97,7 @@ public sealed class WindowsDeviceProvider : IDeviceProvider
                     // id: volume serial number (same card in another USB port / with another letter = same device)
                     list.Add(new DeviceInfo($"drive:{serial:X8}:{idLabel}", label, DeviceInfo.Drive, d.RootDirectory.FullName, letter));
                 }
-                catch { /* removed meanwhile */ }
+                catch (Exception ex) { FileOps.LogQuiet("lista dysków i kart", ex); } /* removed meanwhile */
             }
         }
         return list;

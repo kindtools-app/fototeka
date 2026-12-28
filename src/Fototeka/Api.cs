@@ -28,8 +28,9 @@ public static class Api
 
     public static void Map(IEndpointRouteBuilder app, Library library, Func<MainWindow?> window)
     {
-        MapLibrary(app, library, window);
-        MapMedia(app, library);
+        var shown = new Browse.Shown();
+        MapLibrary(app, library, window, shown);
+        MapMedia(app, library, shown);
         MapFiles(app, library, window);
         Tiles.Map(app, library.TileDir);
         Albums.Map(app, library);
@@ -125,9 +126,11 @@ public static class Api
     }
 
     // ------------------------------------------------------------ folders, scanning, listing
-    static void MapLibrary(IEndpointRouteBuilder app, Library library, Func<MainWindow?> window)
+    static void MapLibrary(IEndpointRouteBuilder app, Library library, Func<MainWindow?> window, Browse.Shown shown)
     {
         app.MapGet("/api/state", () => Results.Json(library.State()));
+        // "Spróbuj teraz" on the bar about changes that could not be saved (SaveWatch.cs)
+        app.MapPost("/api/unsaved/retry", async () => Results.Json(new { unsaved = await Task.Run(SaveWatch.RetryNow) }));
         app.MapGet("/api/photos", () => Results.Json(library.ClientList()));
         app.MapGet("/api/players", () => Results.Json(new { vlc = Shell.FindVlc() != null, embed = window() != null && EmbeddedPlayer.VlcAvailable() }));
 
@@ -154,7 +157,7 @@ public static class Api
         app.MapGet("/api/browse", async (string? path) =>
         {
             if (string.IsNullOrWhiteSpace(path)) return Results.Json(await Task.Run(Browse.Start));
-            try { return Results.Json(await Task.Run(() => Browse.List(path))); }
+            try { return Results.Json(shown.Add(await Task.Run(() => Browse.List(path)))); }
             catch (DirectoryNotFoundException) { return Error(T("Folder nie istnieje: {0}", path), 404); }
             catch (UnauthorizedAccessException) { return Error(T("Brak dostępu do folderu: {0}", path), 403); }
             catch (Exception ex) { return Error(ex.Message, 500); }
@@ -217,7 +220,7 @@ public static class Api
     internal const int BigTile = 1080;
     internal const string BigTileSuffix = "_t1080";
 
-    static void MapMedia(IEndpointRouteBuilder app, Library library)
+    static void MapMedia(IEndpointRouteBuilder app, Library library, Browse.Shown shown)
     {
         // Generated JPEG (thumbnail, or a preview with a suffix) from the disk cache (thumbs\ab\<key><suffix>.jpg), made on
         // first request. At most half of the cores make them (Work.Gate…; each decode is single-threaded): the PC stays usable.
@@ -239,11 +242,12 @@ public static class Api
             return p == null ? Task.FromResult(Results.NotFound()) : CachedThumb(p, ctx);
         });
 
-        // Thumbnail of any photo/video file by path (folder browser, before the folder is in the library).
+        // Thumbnail of any photo/video file by path (folder browser, before the folder is in the library),
+        // only from the folders the browser has shown.
         // Same cache key as library thumbnails, so they are reused after the folder is added.
         app.MapGet("/api/fthumb", async (string? path, HttpContext ctx) =>
         {
-            if (string.IsNullOrEmpty(path) || !Library.IsMedia(path)) return Results.NotFound();
+            if (string.IsNullOrEmpty(path) || !Library.IsMedia(path) || !shown.Has(path)) return Results.NotFound();
             var fi = new FileInfo(path);
             if (!fi.Exists) return Results.NotFound();
             bool video = Library.VideoExtensions.Contains(fi.Extension);
@@ -317,11 +321,12 @@ public static class Api
         app.MapPost("/api/play/{id:int}", (int id, string? player) =>
             WithItem(library, id, p => Shell.Play(p.Path, player == "vlc")));
 
-        // One rotation at a time: two quick presses must compose (the second reads the orientation the first wrote).
-        var rotating = new object();
+        // One rotation of the same photo at a time: two quick presses must compose (the second reads the orientation the
+        // first wrote). Other photos don't wait. An id belongs to one file for good, so its lock can stay.
+        var rotating = new System.Collections.Concurrent.ConcurrentDictionary<int, object>();
         app.MapPost("/api/rotate/{id:int}", (int id, string? dir, bool? force) =>
         {
-          lock (rotating)
+          lock (rotating.GetOrAdd(id, _ => new object()))
           {
             var p = library.Get(id);
             if (p == null || p.Video) return Results.NotFound();
@@ -633,12 +638,11 @@ public static class Api
     {
         var existing = items.Where(p => File.Exists(p.Path)).ToList();
         missing = existing.Count < items.Count;
-        try { FileOps.Recycle(existing.Select(p => p.Path).ToList()); }
-        catch (Exception ex) { failed.Add(new(T("(Kosz)"), ex.Message)); }
+        var why = FileOps.RecycleEach(existing.Select(p => p.Path).ToList());
         var gone = new List<int>();
         foreach (var p in items)
             if (!existing.Contains(p)) failed.Add(new(p.Name, T("pliku nie ma już w tym miejscu — lista zostanie odświeżona")));
-            else if (File.Exists(p.Path)) failed.Add(new(p.Name, T("nie został usunięty")));
+            else if (File.Exists(p.Path)) failed.Add(new(p.Name, why.GetValueOrDefault(p.Path) ?? T("nie został usunięty")));
             else gone.Add(p.Id);
         return gone;
     }

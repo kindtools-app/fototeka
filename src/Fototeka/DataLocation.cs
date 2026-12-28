@@ -140,6 +140,6 @@ public static class DataLocation
         if (string.IsNullOrEmpty(exe)) return null;
         var root = Path.GetPathRoot(exe);
         var sys = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
-        return string.IsNullOrEmpty(root) || root.StartsWith(@"\\") || string.Equals(root, sys, StringComparison.OrdinalIgnoreCase) ? null : root;
+        return string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal) || string.Equals(root, sys, StringComparison.OrdinalIgnoreCase) ? null : root;
     }
 }

@@ -31,6 +31,8 @@
     <button type="button" data-win="close" title="Zamknij" class="close">&#xE8BB;</button>
   </div>
 </header>
+<!-- changes that could not be saved (SaveWatch.cs): stays until they are on the disk -->
+<div class="unsaved" id="unsavedBar" role="alert" hidden><span class="ub-ico" aria-hidden="true">⚠</span><div id="unsavedText"></div><button type="button" id="unsavedRetry">Spróbuj teraz</button></div>
 <div class="rz" id="winEdges" hidden>
   <div data-ht="12" class="t"></div><div data-ht="15" class="b"></div><div data-ht="10" class="l"></div><div data-ht="11" class="r"></div>
   <div data-ht="13" class="tl"></div><div data-ht="14" class="tr"></div><div data-ht="16" class="bl"></div><div data-ht="17" class="br"></div>
@@ -43,8 +45,8 @@
     <aside class="side" id="sideNav"><button type="button" id="calToggle" class="side-toggle" title="Ukryj kalendarz"><span class="st-ico">📅</span><span class="st-arr">«</span></button><div id="calBody"></div></aside>
     <div class="content">
       <div class="toolbar" id="photoBar">
-        <input type="search" id="q" class="search" placeholder="Szukaj: nazwa pliku lub folder…" spellcheck="false">
-        <button id="aiBtn" class="toggle" title="Wyszukiwanie AI: szuka po tym, co jest na zdjęciu (np. góry, plaża, kot, tort urodzinowy), a nie po nazwie pliku. Działa bez internetu.">✨ AI</button>
+        <input type="search" id="q" class="search" placeholder="Szukaj pliku lub folderu…" spellcheck="false">
+        <button id="aiBtn" class="toggle" title="Wyszukiwanie AI: szuka po tym, co jest na zdjęciu (np. góry, plaża, kot, tort urodzinowy), a nie po nazwie pliku. Po jednorazowym pobraniu modelu działa bez internetu.">✨ AI</button>
         <div class="pop-anchor">
           <button id="filtersBtn" title="Filtry"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg><span class="lbl"> Filtry</span> <span class="badge blue" id="filtersBadge"></span> ▾</button>
           <div class="pop filters" id="filtersPop" hidden>
@@ -131,8 +133,8 @@
     <div class="content">
       <div class="toolbar">
         <div class="seg" id="dupModeSeg" role="group" aria-label="Rodzaj duplikatów">
-          <button data-dupmode="name" title="Ta sama nazwa i ten sam rozmiar pliku">Nazwa + rozmiar</button>
-          <button data-dupmode="content" title="Identyczna zawartość (suma kontrolna SHA-256), nazwy mogą się różnić">Identyczna zawartość</button>
+          <button data-dupmode="name" title="Ta sama nazwa i ten sam rozmiar pliku">Nazwa + rozmiar<span id="dupNameN"></span></button>
+          <button data-dupmode="content" title="Identyczna zawartość (suma kontrolna SHA-256), nazwy mogą się różnić">Identyczna zawartość<span id="dupContentN"></span></button>
           <button data-dupmode="similar" title="Prawie identyczne ujęcia i serie zdjęć zrobione jedno po drugim — wybierz najlepsze">Podobne / serie</button>
           <button data-dupmode="bad" title="Pliki, których nie da się wyświetlić: puste, uszkodzone albo w formacie, którego Windows nie obsługuje">Uszkodzone<span id="dupBadN"></span></button>
         </div>
@@ -142,7 +144,7 @@
       </div>
       <div class="toolbar dup-bar" id="dupBar">
         <button id="dupClean"><span class="full">✨ Posprzątaj automatycznie…</span><span class="short">✨ Posprzątaj…</span></button>
-        <button id="dupAuto" title="W każdej grupie zostaje oryginał: najpierw plik bez „kopia”, „copy” czy „(2)” w nazwie, potem ten z najkrótszą ścieżką; pozostałe kopie zostaną zaznaczone">Zaznacz kopie (zostaw 1 w grupie)</button>
+        <button id="dupAuto" title="W każdej grupie zostaje oryginał: najpierw plik bez „kopia”, „copy” czy „(2)” w nazwie, potem ten z najkrótszą ścieżką folderu, a potem najstarszy na dysku; pozostałe kopie zostaną zaznaczone">Zaznacz kopie (zostaw 1 w grupie)</button>
         <button id="dupNone">Odznacz wszystko</button>
         <div class="count" id="dupSelInfo"></div>
         <div class="spacer"></div>
@@ -222,7 +224,7 @@
         <input type="range" id="vcSeek" min="0" max="1000" value="0" title="Przewijanie">
         <span id="vcLen">0:00</span>
         <button id="vcMute" title="Wycisz">🔊</button>
-        <input type="range" id="vcVol" min="0" max="100" value="100" title="Głośność">
+        <input type="range" id="vcVol" min="0" max="100" value="100" title="Głośność (↑ ↓)">
       </div>
     </div>
     <div class="lb-err" id="lbErr" hidden></div>
@@ -231,6 +233,7 @@
     <button class="lb-infobtn" id="lbInfoBtn" title="Ukryj panel z danymi (P)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.1"/></svg></button>
     <button class="lb-close" id="lbClose" title="Zamknij (Esc)">✕</button>
     <div class="lb-pos" id="lbPos"></div>
+    <div class="volbox" id="lbVol" hidden></div>
   </div>
   <aside class="lb-info" id="lbInfo"></aside>
 </div>
@@ -242,6 +245,7 @@
   <div class="ss-vid" id="ssVid" hidden></div>
   <div class="ss-title" id="ssTitle"><div class="ss-t1" id="ssT1"></div><div class="ss-t2" id="ssT2"></div></div>
   <div class="ss-date" id="ssDate"></div>
+  <div class="volbox" id="ssVol" hidden></div>
   <div class="ss-hint ss-ui">Spacja pauza · ← → · Esc koniec</div>
   <div class="ss-pill ss-ui">
     <button id="ssPrev" title="Poprzednie (←)">⏮</button>
@@ -284,9 +288,8 @@
     </div>
     <div class="fb-foot">
       <div class="fb-sel" id="fbSel"></div>
-      <button type="button" id="fbSys" title="Systemowe okno wyboru folderów Windows">Okno Windows…</button>
-      <button type="button" id="fbAddHere">Dodaj ten folder</button>
-      <button type="button" id="fbAddSel" class="primary">Dodaj zaznaczone</button>
+      <button type="button" id="fbSys" title="Systemowe okno wyboru folderów Windows">Wybierz w oknie Windows…</button>
+      <button type="button" id="fbAdd" class="primary">Dodaj zaznaczone</button>
     </div>
   </div>
 </div>
@@ -388,7 +391,7 @@
       </div>
       <div class="set-card">
         <label class="set-row">
-          <span><b>Automatycznie sprawdzaj aktualizacje</b><small id="updStoreHint" hidden>Raz dziennie Fototeka pyta Microsoft Store, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.</small><small id="updGitHint">Raz dziennie Fototeka pyta GitHub, czy jest nowsza wersja. Nie wysyła żadnych danych o Tobie ani o Twoich zdjęciach.</small></span>
+          <span><b>Automatycznie sprawdzaj aktualizacje</b><small id="updStoreHint" hidden>Raz dziennie Fototeka pyta Microsoft Store, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.</small><small id="updGitHint">Raz dziennie Fototeka pyta GitHub, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.</small></span>
           <input type="checkbox" class="switch" id="updAuto">
         </label>
         <div class="set-row" id="updGitRow">

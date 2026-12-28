@@ -52,10 +52,18 @@ public static class Reminder
     public static void Save(string dataDir, ReminderSettings s)
     {
         s.Days = Math.Clamp(s.Days, 1, 3650);
-        FileOps.WriteAtomic(SettingsFile(dataDir), JsonSerializer.SerializeToUtf8Bytes(s, new JsonSerializerOptions { WriteIndented = true }));
+        FileOps.WriteAtomic(SettingsFile(dataDir), JsonSerializer.SerializeToUtf8Bytes(s, FileOps.Indented));
     }
 
     public sealed record Due(string Name, int Days, DateTime LastRun);
+
+    /// <summary>The reminder's sentence after the name of the device.</summary>
+    internal static string LastBackupText(Due d)
+    {
+        var lang = I18n.Lang;
+        var format = lang switch { "de" => "d. MMMM yyyy", "es" => "d 'de' MMMM 'de' yyyy", _ => "d MMMM yyyy" };
+        return T(": ostatnia kopia {0} dni temu ({1}).", d.Days, d.LastRun.ToString(format, CultureInfo.GetCultureInfo(lang)));
+    }
 
     /// <summary>Devices whose last complete backup is older than the set number of days (never backed up ones are not counted).</summary>
     public static List<Due> DueDevices(IEnumerable<BackupConfig> configs, ReminderSettings s, DateTime now)

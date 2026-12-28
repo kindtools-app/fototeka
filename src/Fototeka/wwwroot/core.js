@@ -67,7 +67,37 @@ function setPref(key, v) {
 // every view must be drawn again (new item set)
 const allDirty = () => ({ photos: true, dups: true, map: true, cal: true });
 
+/**
+ * One photo or video of S.photos. The program sends the short names (Library.cs, ClientItem); "(page)" marks what the page
+ * adds itself. PageContractTests compares this list with both sides, so a renamed field cannot go unnoticed.
+ * @typedef {Object} Photo
+ * @property {number} id   stays the same across rescans
+ * @property {string} n    file name
+ * @property {string} d    folder
+ * @property {number} s    size in bytes
+ * @property {string} mt   modification time (ticks; part of the picture addresses)
+ * @property {number} ct   when the file was created on this disk (ms)
+ * @property {string} t    date and time taken, "2024-05-01T12:34:56"
+ * @property {boolean} e   the date comes from EXIF
+ * @property {boolean} v   video
+ * @property {number} du   video length in seconds
+ * @property {number} la   latitude
+ * @property {number} lo   longitude
+ * @property {string} c    camera
+ * @property {number} w    width as displayed
+ * @property {number} h    height as displayed
+ * @property {boolean} f   favourite
+ * @property {boolean} mp  motion photo
+ * @property {boolean} ss  screenshot / internet picture
+ * @property {boolean} sm  ... marked by the user
+ * @property {boolean} o   in "Inne"
+ * @property {number} y    (page) year
+ * @property {number} m    (page) month
+ * @property {string} day  (page) "2024-05-01"
+ * @property {boolean} np  (page) cannot be shown: no thumbnail
+ */
 const S = {
+  albumRoots: [], // chosen folders that are Fototeka albums, so not shown
   photos: [],
   byId: new Map(),
   gen: '',        // server state version (changes on every scan / edit)
@@ -205,6 +235,7 @@ function fmtDur(s) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
 function countText(list) {
+  if (list.length && list.every((p) => p.np)) return plikow(list.length); // nothing in it can be shown: files, not photos
   let v = 0;
   for (const p of list) if (p.v) v++;
   const i = list.length - v;
@@ -311,6 +342,12 @@ document.addEventListener('wheel', (e) => {
   e.preventDefault();
 }, { passive: false, capture: true });
 
+// A touchpad pinch comes as Ctrl + wheel. Where nothing zooms (the strip of photos beside the map, the menu bar, windows
+// on top), the browser would enlarge the whole page, as if the program were a picture (IsZoomControlEnabled = false does
+// not cover it). Capture: also where a part of the page keeps the wheel to itself. The photos, the preview and the map
+// still get the event and zoom by themselves.
+document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
+
 // Windows drawn over the page: Tab goes round inside the top one (it used to walk on to the buttons hidden behind it),
 // and after closing, someone using the keyboard is back on the button that opened it, not at the start of the page.
 const PANELS = ['#modal', '#fb', '#dev', '#setPanel', '#lb']; // from the top
@@ -408,6 +445,12 @@ function dialogNext() {
   if (init) init($('#modalBody'));
 }
 const modalOpen = () => !$('#modal').hidden;
+// a key pressed in the given tab itself: no window, preview or menu over it, not in a field that uses the keys
+function viewKeys(e, view) {
+  return S.view === view && !e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey
+    && $('#ss').hidden && $('#ctx').hidden && !PANELS.some((s) => { const p = $(s); return p && !p.hidden; })
+    && !(e.target instanceof Element && e.target.matches('input:not([type=checkbox]), select, textarea'));
+}
 
 // Progress window of a background copy (an album, moving / copying a selection): bar, file count, MB, current file and
 // "Przerwij". Esc only hides the window: the job goes on and its result is shown at the end. job: the id from the

@@ -315,3 +315,14 @@ function showOnMap(p) {
   setView('map');
   if (map) { mapFitted = true; map.setView([p.la, p.lo], 15); }
 }
+
+// Arrows move the map and + / - zoom it at once, without a click on it first (then Leaflet's own keys do the same)
+document.addEventListener('keydown', (e) => {
+  if (!map || !viewKeys(e, 'map') || $('#map').contains(document.activeElement)) return;
+  const pan = { ArrowDown: [0, 80], ArrowUp: [0, -80], ArrowRight: [80, 0], ArrowLeft: [-80, 0] }[e.key];
+  if (pan) map.panBy(pan);
+  else if (e.key === '+' || e.key === '=') map.zoomIn();
+  else if (e.key === '-') map.zoomOut();
+  else return;
+  e.preventDefault();
+});

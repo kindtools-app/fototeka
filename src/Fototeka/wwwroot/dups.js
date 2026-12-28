@@ -7,6 +7,7 @@ const dupSel = new Set(); // ids of files selected for move / delete
 // space, a group of 3 that loses one copy would jump far down the list and look gone; it is sorted again only when
 // the user comes back to the tab, changes the mode or the library is reloaded.
 function computeDups(keep = false) {
+  nameGroups.of = null; // a rotated file has a new size in the same list
   const prev = keep ? dupRanks() : null;
   S.dupKept = keep;
   let groups;
@@ -31,14 +32,7 @@ function computeDups(keep = false) {
     S.dirty.dups = true;
     return;
   } else {
-    const m = new Map();
-    for (const p of S.photos) {
-      if (!p.s) continue; // empty files are not copies of each other (Library.cs: the same for identical content)
-      const k = p.n.toLowerCase() + '|' + p.s;
-      const g = m.get(k);
-      if (g) g.push(p); else m.set(k, [p]);
-    }
-    groups = [...m.values()];
+    groups = sameNameGroups().slice();
   }
   groups = groups
     .filter((g) => g.length > 1)
@@ -54,6 +48,24 @@ function computeDups(keep = false) {
 function updateDupBadge() {
   const n = S.hash ? S.hash.groups.filter((ids) => ids.filter((id) => S.byId.has(id)).length > 1).length : 0;
   $('#dupBadge').textContent = n ? nf.format(n) : '';
+  const names = sameNameGroups().length;
+  $('#dupContentN').textContent = n ? ` (${nf.format(n)})` : '';
+  $('#dupNameN').textContent = names ? ` (${nf.format(names)})` : '';
+}
+
+/** Files with the same name and size, two or more. Worked out once per list: every mode shows how many there are. */
+let nameGroups = { of: null, groups: [] };
+function sameNameGroups() {
+  if (nameGroups.of === S.photos) return nameGroups.groups;
+  const m = new Map();
+  for (const p of S.photos) {
+    if (!p.s) continue; // empty files are not copies of each other (Library.cs: the same for identical content)
+    const k = p.n.toLowerCase() + '|' + p.s;
+    const g = m.get(k);
+    if (g) g.push(p); else m.set(k, [p]);
+  }
+  nameGroups = { of: S.photos, groups: [...m.values()].filter((g) => g.length > 1) };
+  return nameGroups.groups;
 }
 
 // After every (re)load: checksums of files that share their size with another file, in the background, so the badge
@@ -91,11 +103,13 @@ function keepOrder(groups, ranks) {
 
 // The copy that stays when auto-selecting (usually the original), in this order:
 // 1. a name that does not look like a copy ("IMG - Copy.jpg", "IMG - Kopia.jpg", "IMG (2).jpg", "IMG copy 2.jpg"…),
-// 2. the shortest folder path (not a backup copy deep in another folder), 3. the shortest file name, 4. alphabetical.
+// 2. the shortest folder path (not a backup copy deep in another folder), 3. the file made first on this disk (p.ct: a copy
+// renamed by hand has a later one; a file without it comes last), 4. the shortest file name, 5. alphabetical.
 const COPY_NAME = /(?:[\s_.-]|^)(?:copy|kopia|kopie|copie|copia|copiar|cópia|kopya)(?:[\s_.-]*\(?\d+\)?)?(?:\.[^.]+)?$|[\s_-]*\(\d+\)(?:\.[^.]+)?$|~\d+(?:\.[^.]+)?$/i;
 const looksLikeCopy = (n) => COPY_NAME.test(n);
 function keeperRank(a, b) {
-  return (looksLikeCopy(a.n) - looksLikeCopy(b.n)) || (a.d.length - b.d.length) || (a.n.length - b.n.length)
+  return (looksLikeCopy(a.n) - looksLikeCopy(b.n)) || (a.d.length - b.d.length)
+    || ((a.ct ?? Infinity) - (b.ct ?? Infinity)) || (a.n.length - b.n.length)
     || (a.d + a.n < b.d + b.n ? -1 : a.d + a.n > b.d + b.n ? 1 : 0);
 }
 function keeperOf(g) {
@@ -360,7 +374,7 @@ function confirmDups(action, items) {
       title: t('Usunąć {0} do Kosza?', kopieAcc(n)),
       body: dupDialogBody(items, [
         ['trash', 'red', plikow(n), from],
-        ['size', '', size, t('wolnego miejsca')],
+        ['size', '', size, t('po opróżnieniu Kosza')],
         ['restore', 'green', t('Do Kosza'), t('można przywrócić')],
       ], `<p class="muted dnote">${esc(t('Na dyskach bez Kosza (np. sieciowych) Windows zapyta, czy usunąć pliki na stałe.'))}</p>`),
       buttons: [{ label: t('Anuluj'), value: false }, { label: t('Usuń do Kosza'), value: true, danger: true }],
@@ -435,7 +449,7 @@ async function autoClean() {
   const opt = (v, on, title, badge, sub) => `<label class="dopt"><input type="radio" name="dupCleanAct" value="${v}"${on ? ' checked' : ''}><div><b>${esc(title)}${badge ? `<span class="drec">${esc(badge)}</span>` : ''}</b><span>${esc(sub)}</span></div></label>`;
   const extra = `<div class="dsec">${esc(t('Co zrobić z kopiami?'))}</div>`
     + opt('move', true, t('Przenieś do folderu „duplicates”'), t('bezpieczne'), t('Nic nie znika. Przejrzysz je i usuniesz folder, kiedy chcesz.'))
-    + opt('trash', false, t('Usuń do Kosza'), '', t('Zwalnia miejsce od razu. Można przywrócić z Kosza Windows.'));
+    + opt('trash', false, t('Usuń do Kosza'), '', t('Miejsce zwolni się po opróżnieniu Kosza. Do tego czasu pliki można przywrócić.'));
   let action = 'move';
   const label = (v) => (v === 'trash' ? t('Usuń {0} do Kosza', kopieAcc(n)) : t('Przenieś {0}', kopieAcc(n)));
   const act = await dialog({

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -12,8 +11,6 @@ namespace Fototeka;
 
 public static class Program
 {
-    const int PreferredPort = 47815;
-
     static string? _dataDir;
     /// <summary>Settings, caches and favorites: "Dane" next to the exe (DataLocation.cs). FOTOTEKA_DATA overrides it
     /// (separate profile, e.g. for testing). Worked out on first use, so tests that never ask don't touch any folder.</summary>
@@ -93,13 +90,7 @@ public static class Program
         library.ScanFinished += () => Task.Run(() => Work.LowPriority(() => CacheCleaner.CleanIfDue(library)));
         library.ScanFinished += () => library.Ai?.OnScanFinished(); // AI search in use: index new photos now (else when idle)
 
-        // From the folder menu: added to the list. Other folders on the command line replace the saved list; otherwise
-        // rescan the last used folders.
-        var argRoots = args.Where(Directory.Exists).ToList();
-        string? addedNotice = null;
-        if (toAdd.Count > 0) addedNotice = AddFromMenu(library, toAdd);
-        else if (argRoots.Count > 0) library.SetRoots(argRoots);
-        else if (library.Roots.Count > 0) library.StartScan();
+        var addedNotice = LoadLibrary(library, toAdd, args.Where(Directory.Exists).ToList());
 
         var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose };
         // a crash leaves its cause in fototeka.log (Windows' own log only says "unhandled .NET exception")
@@ -120,6 +111,8 @@ public static class Program
         updates.Found = v => shown.RunScript($"window.fotoUpdateFound && window.fotoUpdateFound({System.Text.Json.JsonSerializer.Serialize(v)})");
         updates.Restart = () => shown.Dispatcher.BeginInvoke(shown.Close);
         updates.Start();
+        SaveWatch.Changed += p => shown.RunScript($"window.fotoUnsaved && window.fotoUnsaved({System.Text.Json.JsonSerializer.Serialize(p, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))})");
+        SaveWatch.Start(TimeSpan.FromSeconds(15));
         using var menuCts = new CancellationTokenSource();
         SingleInstance.Listen(DataDir, folders =>
         {
@@ -130,8 +123,23 @@ public static class Program
         app.Run(window);
         menuCts.Cancel();
         Jobs.StopAll(TimeSpan.FromSeconds(5));
+        if (SaveWatch.Now != null && SaveWatch.RetryNow() is { } lost) FileOps.Log($"zamknięto z niezapisanymi zmianami: {lost.Reason} {lost.Drive}");
 
         web.StopAsync(new CancellationTokenSource(TimeSpan.FromSeconds(2)).Token).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// The first scan. From the folder menu: added to the list. Other folders on the command line replace the saved list;
+    /// otherwise the last used folders are scanned, also when all the folders to add are on the list already (nothing
+    /// is added then, so nothing else would start the scan and the window would stay empty).
+    /// </summary>
+    internal static string? LoadLibrary(Library library, List<string> toAdd, List<string> argRoots)
+    {
+        long before = library.ScanGen;
+        var notice = toAdd.Count > 0 ? AddFromMenu(library, toAdd) : null;
+        if (toAdd.Count == 0 && argRoots.Count > 0) library.SetRoots(argRoots);
+        else if (library.Roots.Count > 0 && !library.Scanning && library.ScanGen == before) library.StartScan();
+        return notice;
     }
 
     /// <summary>Adds folders from Explorer's menu; returns the page script that tells the user (a toast).</summary>
@@ -149,27 +157,20 @@ public static class Program
         return $"window.fotoFoldersAdded && window.fotoFoldersAdded({json})";
     }
 
-    /// <summary>A fixed port keeps the WebView's localStorage (view settings) between runs; falls back to any free port.</summary>
-    static int PickPort()
-    {
-        try
-        {
-            var l = new TcpListener(IPAddress.Loopback, PreferredPort);
-            l.Start();
-            l.Stop();
-            return PreferredPort;
-        }
-        catch { return 0; }
-    }
-
     public static WebApplication BuildServer(Library library, Func<MainWindow?> window, int? port = null, DeviceManager? devices = null, AppUpdates? updates = null, string? key = null, WhatsNew? whatsNew = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
-        builder.WebHost.UseUrls($"http://127.0.0.1:{port ?? PickPort()}");
+        builder.WebHost.UseUrls($"http://127.0.0.1:{port ?? ListenPort.Preferred}");
+        if (port == null) builder.WebHost.UseSockets(o => o.CreateBoundListenSocket = ListenPort.Bind);
         builder.Logging.ClearProviders();
         var app = builder.Build();
 
-        app.Use((ctx, next) => Guard(ctx, next, key));
+        app.Use((ctx, next) =>
+        {
+            ctx.Response.Headers.ContentSecurityPolicy = PagePolicy(ctx.Connection.LocalPort);
+            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            return Guard(ctx, next, key);
+        });
         RequestWatch.Use(app); // hung requests → fototeka.log
         RequestWatch.Map(app);
         Api.Map(app, library, window);
@@ -200,6 +201,16 @@ public static class Program
         });
         return app;
     }
+
+    /// <summary>
+    /// What the page may load and run: only the program's own script files, pictures and films from this server (also
+    /// under the name localhost, see OwnPicture). A second line behind escaping: a script smuggled in, e.g. in the name
+    /// of a file, would not run, and nothing can be sent to another address. Style attributes set the size of tiles.
+    /// </summary>
+    internal static string PagePolicy(int port) =>
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; "
+        + $"img-src 'self' data: blob: http://localhost:{port}; media-src 'self' blob: http://localhost:{port}; "
+        + "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
     /// <summary>
     /// The server only listens on 127.0.0.1, but any web page open in a browser on this PC could still send it

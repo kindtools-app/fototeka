@@ -123,6 +123,7 @@ function ssStop() {
   SS.leaving = false;
   SS.afterOut = null;
   vlcStop();
+  volHide();
   $('#ssVid').hidden = true;
   if (SS.pre) { SS.pre.onload = SS.pre.onerror = null; SS.pre.removeAttribute('src'); SS.pre = null; }
   ssEl.hidden = true;
@@ -325,7 +326,7 @@ ssEl.addEventListener('mousemove', ssWake);
 window.fotoVlcClick = () => { if (SS.on && SS.video) { ssWake(); ssPause(); } };
 window.fotoVlcMove = () => { if (SS.on) ssWake(); };
 
-// all keys while it runs, before anyone else (capture on window): Space, ← →, Esc; the rest does nothing
+// all keys while it runs, before anyone else (capture on window): Space, ← →, ↑ ↓ (a video's volume), Esc; the rest does nothing
 window.addEventListener('keydown', (e) => {
   if (!SS.on) return;
   e.stopImmediatePropagation();
@@ -333,6 +334,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === ' ') ssPause();
   else if (e.key === 'ArrowRight') ssNext(false);
   else if (e.key === 'ArrowLeft') ssPrev();
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { if (SS.video) volStep(e.key === 'ArrowUp', $('#ssVol')); }
   else if (e.key === 'F4' && e.altKey) return; // closing the window stays possible
   e.preventDefault();
 }, true);

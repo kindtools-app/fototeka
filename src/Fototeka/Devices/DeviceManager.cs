@@ -28,8 +28,6 @@ public sealed class DeviceManager : IDisposable
     int _polling;
     bool _firstPoll = true;
 
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-
     public DeviceManager(string dataDir, IDeviceProvider provider, Library? library)
     {
         _file = Path.Combine(dataDir, "devices.json");
@@ -57,7 +55,7 @@ public sealed class DeviceManager : IDisposable
         try
         {
             List<DeviceInfo> now;
-            try { now = _provider.List(); } catch { return; }
+            try { now = _provider.List(); } catch (Exception ex) { FileOps.LogQuiet("lista urządzeń", ex); return; }
             List<string> appeared, retry = [];
             lock (_lock)
             {
@@ -506,7 +504,11 @@ public sealed class DeviceManager : IDisposable
             if (c != null)
             {
                 var now = DateTime.Now.ToString("s", CultureInfo.InvariantCulture);
-                c.LastOk = prog.Phase == BackupPhase.Done ? now : c.LastBackup ?? ""; // a failed or cancelled run is no backup
+                // A failed or cancelled run is no backup, and one with files that could not be copied (the phone unplugged
+                // on the way) is not a complete one: the reminder goes on counting from the last complete one. Only when
+                // there is none, it counts from this one: a photo that can never be read must not turn the reminder off.
+                bool whole = prog.Phase == BackupPhase.Done && (prog.Failed == 0 || c.LastBackup == null);
+                c.LastOk = whole ? now : c.LastBackup ?? "";
                 c.LastRun = now;
                 c.LastResult = result;
                 SaveConfigs();
@@ -551,7 +553,8 @@ public sealed class DeviceManager : IDisposable
         FileOps.WriteAtomic(file, System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(index)));
     }
 
-    void SaveConfigs()
+    /// <returns>true = on the disk</returns>
+    bool SaveConfigs()
     {
         if (_fileHeld)
         {
@@ -559,7 +562,7 @@ public sealed class DeviceManager : IDisposable
             if (_fileHeld)
             {
                 FileOps.LogQuiet("zapis ustawień urządzeń", new IOException("devices.json nadal nieczytelny — zmiana zostaje w pamięci"));
-                return;
+                return false;
             }
             // readable again: devices this run did not know yet are kept, the ones changed in this run win
             foreach (var c in saved)
@@ -567,9 +570,16 @@ public sealed class DeviceManager : IDisposable
         }
         try
         {
-            FileOps.WriteAtomic(_file, System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(_configs, Json)));
+            FileOps.WriteAtomic(_file, System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(_configs, FileOps.Indented)));
         }
-        catch (Exception logEx) { FileOps.LogQuiet("zapis ustawień urządzeń", logEx); }
+        catch (Exception ex)
+        {
+            FileOps.LogQuiet("zapis ustawień urządzeń", ex);
+            SaveWatch.Failed(_file, ex, () => { lock (_lock) return SaveConfigs(); }); // the user is told, and it is tried again
+            return false;
+        }
+        SaveWatch.Saved(_file);
+        return true;
     }
 
     readonly List<Thread> _threads = [];

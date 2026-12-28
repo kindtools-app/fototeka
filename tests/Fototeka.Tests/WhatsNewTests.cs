@@ -33,7 +33,7 @@ public class WhatsNewTests
     }
 
     [Fact]
-    public void Unknown_previous_version_lists_the_two_newest_and_names_the_rest()
+    public void Unknown_previous_version_lists_the_two_newest()
     {
         var (releases, page) = WhatsNew.Parse("""
             {"releases":"https://github.com/kindtools-app/fototeka/releases","versions":[
@@ -42,54 +42,54 @@ public class WhatsNewTests
             """);
         Assert.Equal("https://github.com/kindtools-app/fototeka/releases", page);
         var w = new WhatsNew(V("1.3.0"), releases, page);
-        // unknown previous version (Store 1.0.0 → 1.3.0): newest two listed, older named
+        // unknown previous version (Store 1.0.0 → 1.3.0): newest two listed
         var n = w.Get(update: true, "pl");
         Assert.Equal("1.3.0", n.Version);
         Assert.Equal(["1.3.0", "1.2.1"], n.Sections.Select(s => s.Version));
-        Assert.Equal(["1.2.0", "1.1.0"], n.More);
         // English text, else English for a language without notes
         Assert.Equal(["A"], w.Get(false, "en").Sections[0].Items);
         Assert.Equal(["A"], w.Get(false, "de").Sections[0].Items);
         // Settings: the whole history, without versions newer than this one
         Assert.Equal(["1.3.0", "1.2.1", "1.2.0", "1.1.0"], w.Get(false, "pl").Sections.Select(s => s.Version));
-        Assert.Empty(w.Get(false, "pl").More);
     }
 
-    /// <summary>22.12.2026: 1.4.1 → 1.5.4 (the Store skipped 1.5.0–1.5.3) listed only 1.5.4 and 1.5.3.</summary>
-    [Fact]
-    public void Update_over_skipped_versions_lists_every_one_of_them()
+    /// <summary>25.12.2026: after an update at most the two newest versions, however many were skipped, and none that was already there.</summary>
+    [Theory]
+    [InlineData("1.4.1", "1.6.1", "1.6.1 1.6.0")]
+    [InlineData("1.5.6", "1.6.1", "1.6.1 1.6.0")]
+    [InlineData("1.5.7", "1.6.1", "1.6.1 1.6.0")]
+    [InlineData("1.6.0", "1.6.1", "1.6.1")]
+    [InlineData("1.4.1", "1.5.6", "1.5.6 1.5.5")]
+    public void Update_lists_at_most_the_two_newest_versions(string from, string to, string listed)
     {
-        using var s = typeof(WhatsNew).Assembly.GetManifestResourceStream("whatsnew.json");
-        Assert.NotNull(s);
         using var dir = new TempDir();
-        WhatsNew.Start(dir.Path, V("1.4.1"), hasData: true);
-        var from = WhatsNew.Start(dir.Path, V("1.5.4"), hasData: true);
-        Assert.Equal(V("1.4.1"), from.From);
+        WhatsNew.Start(dir.Path, V(from), hasData: true);
+        var w = WhatsNew.Start(dir.Path, V(to), hasData: true);
+        Assert.Equal(V(from), w.From);
         foreach (var lang in I18n.Languages)
         {
-            var n = from.Get(update: true, lang);
-            Assert.Equal(["1.5.4", "1.5.3", "1.5.2", "1.5.0"], n.Sections.Select(x => x.Version));
+            var n = w.Get(update: true, lang);
+            Assert.Equal(listed.Split(' '), n.Sections.Select(x => x.Version));
             Assert.All(n.Sections, x => Assert.NotEmpty(x.Items));
-            Assert.Empty(n.More);
         }
     }
 
-    /// <summary>1.5.4 reached the Store with a window that left out 1.5.0 and 1.5.2: 1.5.6 lists all since 1.4.1 (22.12.2026).</summary>
-    [Theory]
-    [InlineData("1.4.1", "1.5.6", "1.5.6 1.5.5 1.5.4 1.5.3 1.5.2 1.5.0")]
-    [InlineData("1.5.4", "1.5.6", "1.5.6 1.5.5 1.5.4 1.5.3 1.5.2 1.5.0")]
-    [InlineData("1.5.5", "1.5.6", "1.5.6 1.5.5 1.5.4 1.5.3 1.5.2 1.5.0")]
-    [InlineData("1.4.0", "1.5.6", "1.5.6 1.5.5 1.5.4 1.5.3 1.5.2 1.5.0 1.4.1")]
-    [InlineData("1.5.6", "1.5.7", "1.5.7")]
-    public void Everything_since_1_4_1_is_listed_once_more_in_1_5_6(string from, string to, string listed)
+    /// <summary>From 1.6.0 on the window groups the items: every one needs its kind, in every language in the same order.</summary>
+    [Fact]
+    public void Every_item_since_1_6_0_has_a_kind()
     {
         using var s = typeof(WhatsNew).Assembly.GetManifestResourceStream("whatsnew.json");
-        Assert.NotNull(s);
-        var releases = WhatsNew.Parse(new StreamReader(s!).ReadToEnd()).Releases.Where(r => r.Version <= V("1.5.6")).ToList();
-        releases.Add(new(V("1.5.7"), new Dictionary<string, string[]> { ["pl"] = ["x"] }));
-        var n = new WhatsNew(V(to), releases, "") { From = V(from) }.Get(update: true, "pl");
-        Assert.Equal(listed.Split(' '), n.Sections.Select(x => x.Version));
-        Assert.Empty(n.More);
+        var releases = WhatsNew.Parse(new StreamReader(s!).ReadToEnd()).Releases;
+        foreach (var r in releases)
+        {
+            Assert.DoesNotContain("kinds", r.Items.Keys); // not a language
+            if (r.Version < V("1.6.0")) { Assert.Null(r.Kinds); continue; }
+            Assert.NotNull(r.Kinds);
+            Assert.All(r.Kinds!, k => Assert.Contains(k, WhatsNew.Kinds));
+            foreach (var lang in I18n.Languages) Assert.Equal(r.Kinds!.Length, r.Items[lang].Length);
+        }
+        var shown = new WhatsNew(V("1.6.1"), releases, "").Get(update: false, "pl").Sections;
+        Assert.Equal(releases.First(r => r.Version == V("1.6.1")).Kinds, shown[0].Kinds); // reaches the page
     }
 
     [Fact]

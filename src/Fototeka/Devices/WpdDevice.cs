@@ -55,7 +55,7 @@ internal sealed class WpdDevice : IDisposable
 
     public void Dispose()
     {
-        try { _dev.Close(); } catch { }
+        try { _dev.Close(); } catch (Exception ex) { FileOps.LogQuiet("telefon: zamknięcie połączenia", ex); }
         foreach (var o in new object[] { _res, _props, _content, _dev }) try { Marshal.ReleaseComObject(o); } catch { }
     }
 
@@ -68,7 +68,7 @@ internal sealed class WpdDevice : IDisposable
         if (parentId != Root && !_noBulk)
         {
             try { Bulk(parentId, found, ct); }
-            catch (COMException) { _noBulk = true; found.Clear(); } // a device that can't list a whole folder at once: one by one
+            catch (COMException ex) { _noBulk = true; found.Clear(); FileOps.LogQuiet("telefon: lista całego folderu naraz nie działa, pliki po kolei", ex); }
         }
         var list = new List<WpdObject>(ids.Count);
         foreach (var id in ids)
@@ -149,7 +149,7 @@ internal sealed class WpdDevice : IDisposable
             bulk.Start(ref context);
             if (WaitHandle.WaitAny([cb.Done, ct.WaitHandle]) == 1)
             {
-                try { bulk.Cancel(ref context); } catch { }
+                try { bulk.Cancel(ref context); } catch (Exception ex) { FileOps.LogQuiet("telefon: przerwanie listy folderu", ex); }
                 cb.Done.WaitOne(TimeSpan.FromSeconds(10));
                 ct.ThrowIfCancellationRequested();
             }
@@ -174,7 +174,7 @@ internal sealed class WpdDevice : IDisposable
             try { info.Add(v); }
             finally { Marshal.ReleaseComObject(v); }
         }
-        catch (COMException) { } // gone meanwhile: no name, left out
+        catch (COMException ex) { FileOps.LogQuiet("telefon: plik bez opisu, pominięty", ex); } // gone meanwhile: no name, left out
         finally { Marshal.ReleaseComObject(keys); }
         return info;
     }
@@ -269,7 +269,7 @@ internal sealed class WpdDevice : IDisposable
                             info.Add(v);
                         }
                     }
-                    catch (COMException) { } // a result without an object id: the object is asked for separately
+                    catch (COMException ex) { FileOps.LogQuiet("telefon: wynik bez numeru pliku", ex); } // a result without an object id: the object is asked for separately
                     finally { Marshal.ReleaseComObject(v); }
                 }
             }

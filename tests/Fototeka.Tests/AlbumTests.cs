@@ -54,6 +54,38 @@ public class AlbumTests
     public void Album_names_are_made_safe(string input, string? expected) =>
         Assert.Equal(expected, Albums.CleanName(input));
 
+    /// <summary>An album chosen as a library folder shows nothing; the page has to be able to say why (#37).</summary>
+    [Fact]
+    public void Album_chosen_as_a_library_folder_is_reported()
+    {
+        using var dir = new TempDir();
+        using var data = new TempDir();
+        var src = dir.Sub("zdjecia");
+        TestFiles.Jpeg(Path.Combine(src, "a.jpg"));
+        var album = Albums.Create([Make(Path.Combine(src, "a.jpg"))], dir.Path, "Ulubione").Path;
+        Assert.True(Browse.List(album).Album);
+        Assert.False(Browse.List(src).Album);
+
+        var lib = new Library(data.Path);
+        lib.SetRoots([album]);
+        for (int i = 0; i < 500 && (lib.Scanning || lib.Gen == 0); i++) Thread.Sleep(20);
+        Assert.Empty(lib.All);
+        Assert.Equal([album], lib.AlbumRoots);
+
+        var before = lib.ScanGen;
+        lib.SetRoots([src]);
+        for (int i = 0; i < 500 && (lib.Scanning || lib.ScanGen == before); i++) Thread.Sleep(20);
+        Assert.Single(lib.All);
+        Assert.Empty(lib.AlbumRoots);
+
+        // also when it lies inside another chosen folder
+        before = lib.ScanGen;
+        lib.SetRoots([dir.Path, album]);
+        for (int i = 0; i < 500 && (lib.Scanning || lib.ScanGen == before); i++) Thread.Sleep(20);
+        Assert.Single(lib.All);
+        Assert.Equal([album], lib.AlbumRoots);
+    }
+
     [Fact]
     public void Album_folder_inside_a_library_folder_is_not_scanned()
     {

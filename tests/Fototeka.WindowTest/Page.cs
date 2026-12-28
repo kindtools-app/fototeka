@@ -83,6 +83,9 @@ sealed class Page : IDisposable
     public Task P() => Key("p", 80, "p");
 
     public Task Wheel(double x, double y, int deltaY) => Call("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = 0, deltaY });
+    /// <summary>Two fingers on a touchpad, as Chromium makes it from the real gesture (mouse = touchpad).</summary>
+    public Task Pinch(double x, double y, double scaleFactor) =>
+        Call("Input.synthesizePinchGesture", new { x, y, scaleFactor, relativeSpeed = 1200, gestureSourceType = "mouse" });
     /// <summary>The browser drops what the page no longer uses, as it does by itself sooner or later.</summary>
     public async Task FreeMemory()
     {
