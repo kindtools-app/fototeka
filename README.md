@@ -15,6 +15,10 @@ Free, no ads, no account, no tracking. Your photos never leave your computer. By
 |---|---|
 | ![Similar photos and series](docs/4-duplicates.png) | ![Photos on a map, by GPS](docs/5-map.png) |
 
+| Folders | Albums |
+|---|---|
+| ![Folder tree with one folder shown](docs/3-folders.png) | ![Albums, one of them takes in new photos by itself](docs/6-albums.png) |
+
 The pictures in these screenshots are from [Pexels](https://www.pexels.com).
 
 ## Features
