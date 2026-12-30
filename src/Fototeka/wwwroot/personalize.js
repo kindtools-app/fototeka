@@ -8,22 +8,22 @@ const PERS = [
   { id: 'search', c: '#2f6fed', label: t('Wyszukiwarka'), sub: t('pole „Szukaj” na pasku') },
   { id: 'ai', c: '#d1a700', label: t('Przycisk ✨ AI'), sub: t('wyszukiwanie po tym, co jest na zdjęciu') },
   { id: 'filters', c: '#65a30d', label: t('Filtry'), sub: t('aparat, lokalizacja, daty') },
-  { id: 'albums', c: '#a0522d', label: t('Albumy'), sub: t('albumy inteligentne (zapisane widoki)') },
+  { id: 'albums', c: '#a0522d', label: t('Albumy'), sub: t('zakładka na górze i przycisk „Stwórz album”') },
   { id: 'favs', c: '#be185d', label: t('Ulubione'), sub: t('przycisk ♥ pokazujący tylko ulubione') },
   { id: 'order', c: '#0d9488', label: t('Kolejność'), sub: t('przyciski Najnowsze, Najstarsze') },
-  { id: 'grouping', c: '#475569', label: t('Grupowanie'), sub: t('przyciski Auto, Lata, Miesiące, Bez grup') },
+  { id: 'grouping', c: '#475569', label: t('Grupowanie'), sub: t('przycisk Grupuj: Auto, Lata, Miesiące, Bez grup') },
   { id: 'zoom', c: '#6366f1', label: t('Suwak wielkości zdjęć'), sub: t('ukryty: powiększaj Ctrl + kółkiem myszy') },
   { id: 'slideshow', c: '#e0479e', label: t('Pokaz slajdów'), sub: t('przycisk ▶ na pasku') },
-  { id: 'sidecal', c: '#1aa37a', label: t('Kalendarz po lewej') },
-  { id: 'tabcal', c: '#f39c12', label: t('Zakładka Kalendarz') },
+  { id: 'sidecal', c: '#1aa37a', label: t('Panel po lewej'), sub: t('kalendarz i foldery') },
+  { id: 'tabcal', c: '#f39c12', label: t('Zakładka Aktywność') },
   { id: 'tabdups', c: '#8e44ad', label: t('Zakładka Duplikaty') },
-  { id: 'tabmap', c: '#e74c3c', label: t('Zakładka Mapa ciepła') },
-  { id: 'devices', c: '#16a2c4', label: t('Urządzenia'), sub: t('przycisk na górze; automatyczny backup działa też, gdy jest ukryty') },
+  { id: 'tabmap', c: '#e74c3c', label: t('Zakładka Mapa') },
+  { id: 'devices', c: '#16a2c4', label: t('Urządzenia'), sub: t('przycisk na górze; automatyczna kopia działa też, gdy jest ukryty') },
 ];
 // "Prosty" (user 2026-12-20): photos, search and the left calendar; no AI, filters, favourites, albums, order,
 // grouping, the tile size slider, slideshow, duplicates, heat map, calendar tab or devices
 const PERS_SIMPLE = ['ai', 'filters', 'favs', 'albums', 'order', 'grouping', 'zoom', 'slideshow', 'tabcal', 'tabdups', 'tabmap', 'devices'];
-const PERS_TAB = { cal: 'tabcal', dups: 'tabdups', map: 'tabmap' };
+const PERS_TAB = { albums: 'albums', cal: 'tabcal', dups: 'tabdups', map: 'tabmap' };
 
 function persHidden() {
   const v = pref('hidden', []);
@@ -33,7 +33,8 @@ function persHidden() {
 function persTabHidden(view) { return !!PERS_TAB[view] && persHidden().has(PERS_TAB[view]); }
 
 function persApply() {
-  const h = persHidden();
+  const h = persHidden(), open = S.album, tab = open && albumTab();
+  if (open) setView(tab); // what is hidden is switched off in "Zdjęcia"; then the album is shown again
   for (const p of PERS) document.body.classList.toggle('hide-' + p.id, h.has(p.id));
   // nothing hidden may keep working on the photos: a search typed before, a period picked in the calendar
   if (h.has('search') && $('#q').value) {
@@ -46,13 +47,15 @@ function persApply() {
     if (S.view === 'photos') renderPhotos(); else S.dirty.photos = true;
   }
   if (h.has('filters')) $('#filtersPop').hidden = true;
-  if (h.has('albums')) $('#smartPop').hidden = true;
+  if (h.has('albums')) albumsHidden();
   if (h.has('favs') && S.favOnly) $('#favBtn').click(); // hidden = all photos, not only favourites
   if (h.has('order') && S.order !== 'desc') $('#orderSeg [data-order="desc"]').click(); // hidden = newest first
-  if (h.has('grouping') && S.group !== 'auto') $('#groupSeg [data-group="auto"]').click(); // hidden = the usual Auto
+  if (h.has('grouping') && S.group !== 'auto') setGroup('auto'); // hidden = the usual Auto
   if (h.has('sidecal') && S.period) calClear();
+  if (h.has('sidecal') && S.fold) foldClear();
   if (h.has('slideshow')) $('#ssPop').hidden = true;
   if (persTabHidden(S.view)) setView('photos');
+  if (open && !persTabHidden(tab)) { if (open.area) openArea(open.area); else openAlbum(open.id); }
 }
 
 function persSet(hidden) {
@@ -62,23 +65,24 @@ function persSet(hidden) {
 
 // the picture of the window: [left, top, width, height] in % of the picture; no id = always shown (grey)
 const PERS_PIC = [
-  { box: [1, 3, 11, 9], text: 'Fototeka' },
-  { box: [13, 3, 12, 9], text: () => t('⟳ Odśwież') },
-  { id: 'devices', box: [26, 3, 15, 9], text: () => t('Urządzenia') },
-  { box: [50, 3, 10, 9], text: () => t('Zdjęcia') },
-  { id: 'tabdups', box: [61, 3, 12, 9], text: () => t('Duplikaty') },
-  { id: 'tabmap', box: [74, 3, 13, 9], text: () => t('Mapa ciepła') },
-  { id: 'tabcal', box: [88, 3, 11, 9], text: () => t('Kalendarz') },
-  { id: 'sidecal', box: [1, 16, 20, 81], text: () => t('Kalendarz po lewej') },
-  { id: 'search', box: [23, 16, 22, 10], text: () => t('Wyszukiwarka') },
-  { id: 'ai', box: [46, 16, 8, 10], text: '✨ AI' },
-  { id: 'filters', box: [55, 16, 10, 10], text: () => t('Filtry') },
-  { id: 'albums', box: [66, 16, 11, 10], text: () => t('Albumy') },
-  { id: 'slideshow', box: [78, 16, 21, 10], text: () => '▶ ' + t('Pokaz slajdów') },
-  { id: 'grouping', box: [23, 29, 30, 9], text: () => t('Grupowanie') },
-  { id: 'order', box: [54, 29, 16, 9], text: () => t('Kolejność') },
-  { id: 'favs', box: [71, 29, 15, 9], text: () => '♥ ' + t('Ulubione') },
-  { id: 'zoom', box: [87, 29, 12, 9], text: '▫ ━●━ ◻' },
+  { box: [1, 3, 10, 9], text: 'Fototeka' },
+  { box: [12, 3, 16, 9], text: () => t('⟳ Odśwież') },
+  { id: 'devices', box: [29, 3, 12.5, 9], text: () => t('Urządzenia') },
+  { box: [42.5, 3, 8, 9], text: () => t('Zdjęcia') },
+  { id: 'albums', box: [51.5, 3, 10, 9], text: () => t('Albumy') },
+  { id: 'tabdups', box: [62.5, 3, 12, 9], text: () => t('Duplikaty') },
+  { id: 'tabmap', box: [75.5, 3, 9.5, 9], text: () => t('Mapa') },
+  { id: 'tabcal', box: [86, 3, 13, 9], text: () => t('Aktywność') },
+  { id: 'sidecal', box: [1, 16, 20, 81], text: () => t('Panel po lewej') },
+  { id: 'search', box: [23, 16, 20, 10], text: () => t('Wyszukiwarka') },
+  { id: 'ai', box: [44, 16, 8, 10], text: '✨ AI' },
+  { id: 'filters', box: [53, 16, 11, 10], text: () => t('Filtry') },
+  { id: 'favs', box: [65, 16, 14, 10], text: () => '♥ ' + t('Ulubione') },
+  { id: 'albums', box: [80, 16, 19, 10], text: () => t('Stwórz album') },
+  { id: 'grouping', box: [23, 29, 20, 9], text: () => t('Grupowanie') },
+  { id: 'order', box: [44, 29, 20, 9], text: () => t('Kolejność') },
+  { id: 'zoom', box: [65, 29, 14, 9], text: '▫ ━●━ ◻' },
+  { id: 'slideshow', box: [80, 29, 19, 9], text: () => '▶ ' + t('Pokaz slajdów') },
   { box: [23, 41, 76, 56], text: () => t('zdjęcia (zawsze widoczne)') },
 ];
 
@@ -97,7 +101,7 @@ function persBody() {
     + `<button type="button" data-preset="all">${esc(t('Wszystko'))}</button>`
     + `<button type="button" data-preset="simple">${esc(t('Prosty'))}</button>`
     + `<span class="pers-custom">${esc(t('Własny'))}</span>`
-    + `<span class="muted pers-note">${esc(t('Ukrycie niczego nie kasuje. Backup z urządzeń działa dalej. Ustawień ⚙ nie da się ukryć.'))}</span></div>`
+    + `<span class="muted pers-note">${esc(t('Ukrycie niczego nie kasuje. Kopia z urządzeń działa dalej. Ustawień ⚙ nie da się ukryć.'))}</span></div>`
     + `<div class="pers-cols"><div class="pers-list"><div class="pers-h">${esc(t('Lista'))}</div>${rows}</div>`
     + `<div class="pers-picwrap"><div class="pers-h">${esc(t('Obrazek: kliknij element, żeby go ukryć lub pokazać'))}</div>`
     + `<div class="pers-pic">${boxes}</div>`

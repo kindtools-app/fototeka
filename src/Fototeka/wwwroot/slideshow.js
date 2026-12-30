@@ -17,14 +17,15 @@ const ssEl = $('#ss'), ssA = $('#ssA'), ssB = $('#ssB');
 // the grid's list in its order; only the selected photos when there are some
 function ssSource() {
   const all = VG.list.length ? VG.list : S.list;
-  const sel = S.sel.size ? all.filter((p) => S.sel.has(p.id)) : all;
-  const playVideos = SS.vid === 'play' && S.vlcEmbed;
-  return { list: sel.filter((p) => playVideos || !p.v), selected: S.sel.size > 0 };
+  const sel = S.sel.size ? sortList(selectedItems()) : all; // also those selected in another month
+  return { list: ssPlayable(sel), selected: S.sel.size > 0 };
 }
+/** Without the videos when they are skipped. */
+const ssPlayable = (list) => (SS.vid === 'play' && S.vlcEmbed ? list : list.filter((p) => !p.v));
 
 function ssTitle(selected) {
   if (selected) return t('Zaznaczone zdjęcia');
-  if (S.smartOpen && S.smartOpen.key === JSON.stringify(currentView())) return S.smartOpen.name;
+  if (S.album) return S.album.name;
   if (S.favOnly) return t('Ulubione');
   return t('Pokaz slajdów');
 }
@@ -80,21 +81,23 @@ function ssShuffle(n) {
 }
 const ssItem = (k = SS.i) => SS.list[SS.order[k]];
 
-function ssStart() {
-  const { list, selected } = ssSource();
+/** album: { list, name } – from the menu of a cover (picked.js); it is not opened, so the end shows the covers again. */
+function ssStart(album = null) {
+  const { list, selected } = album || ssSource();
   if (!list.length) return;
   SS.list = list;
   SS.order = SS.ord === 'rnd' ? ssShuffle(list.length) : list.map((_, i) => i);
   SS.i = 0;
   SS.on = true;
-  SS.paused = false;
+  SS.paused = SS.atEnd = SS.video = false; // a show before this one may have been left paused or at its end
+  $('#ssPlay').textContent = '⏸';
   SS.front = null;
   ssA.className = ssB.className = 'ss-img';
   ssA.style.zIndex = ssB.style.zIndex = '';
   ssA.removeAttribute('src'); ssB.removeAttribute('src');
   $('#ssDate').textContent = '';
   $('#ssSec').textContent = t('{0} s', SS.sec);
-  $('#ssT1').textContent = ssTitle(selected);
+  $('#ssT1').textContent = album ? album.name : ssTitle(selected);
   $('#ssT2').textContent = [ssRange(list), countText(list)].filter(Boolean).join(' · ');
   $('#ssTitle').classList.add('on');
   ssEl.hidden = false;
@@ -153,6 +156,7 @@ function ssShow() {
   if (!SS.on) return;
   const token = ++SS.token;
   SS.atEnd = false;
+  $('#ssTitle').classList.remove('on'); // → pressed while the title card stands
   clearTimeout(SS.timer);
   cancelAnimationFrame(SS.raf);
   $('#ssProg').style.width = '0';

@@ -5,15 +5,16 @@ function renderCal() {
   const wrap = $('#calYears');
   const hours = $('#hourGrid');
   $('.cal-wrap').classList.toggle('none', !S.photos.length); // no photos at all: only the way to add them
+  const all = gridItems(), items = calItems(all); // the same photos as in the grid a click opens
+  calBarSync(foldEmpty(all)); // the filters they went through, each with ✕ (where.js)
   if (!S.photos.length) {
     wrap.innerHTML = `<div class="empty">${noPhotosHtml()}</div>`;
     hours.innerHTML = '';
     $('#calLegend').innerHTML = '';
     return;
   }
-  const items = calItems(); // the same photos as in the grid a click opens
   if (!items.length) {
-    wrap.innerHTML = `<div class="empty">${esc(t('Brak zdjęć dla tego wyboru.'))} ${esc(kindNote())}</div>`;
+    wrap.innerHTML = `<div class="empty">${esc(t('Brak zdjęć dla tego wyboru.'))}</div>`;
     hours.innerHTML = '';
     $('#calLegend').innerHTML = '';
     return;
@@ -26,7 +27,7 @@ function renderCal() {
   }
   const max = Math.max(...days.values());
 
-  $('#calLegend').innerHTML = (kindNote() ? `<span class="muted">${esc(kindNote())}</span> · ` : '') + `<span>${et('mniej')}</span>` + [0, 1, 2, 3, 4].map((l) => `<div class="cell l${l}"></div>`).join('') + `<span>${et('więcej')}</span>`;
+  $('#calLegend').innerHTML = `<span>${et('mniej')}</span>` + [0, 1, 2, 3, 4].map((l) => `<div class="cell l${l}"></div>`).join('') + `<span>${et('więcej')}</span>`;
 
   // weekday x hour matrix (EXIF only — file dates are not meaningful for this)
   const mat = Array.from({ length: 7 }, () => new Array(24).fill(0));

@@ -32,13 +32,18 @@ const holds = (a, b) => !samePeriod(a, b) && a.y === b.y && (a.m == null || (a.m
 const periodKey = (P) => P.y * 10000 + (P.m || 0) * 100 + (P.d || 0);
 
 function setPeriod(P, level) {
+  if (P) foldForPeriod();
   if (typeof zoForPeriod === 'function') zoForPeriod(P); // month / year cards shown: follow the calendar (zoomout.js)
+  const at = !P && S.period && S.view === 'photos' && !ZO.level ? vgridTopPhoto() : null;
+  vgridUnpin();
   S.period = P;
   if (P && !P.list) { S.cal.y = P.y; if (P.m) S.cal.m = P.m; }
   S.cal.level = level;
   S.dirty.photos = true;
   if (S.view !== 'photos') setView('photos'); else renderPhotos();
   $('#photoScroll').scrollTop = 0;
+  if (at) vgridJump(S.list.indexOf(at)); // all years again: more photos around the ones you were looking at
+  whereSync();
 }
 
 // moving around the calendar (title, right click, arrows) while a Ctrl choice exists keeps the choice
@@ -90,6 +95,7 @@ function calPick(cellP, range) {
   } else add(cellP);
   calAnchor = { level: c.level, y: c.y, m: c.m, v };
   list.sort((p, q) => periodKey(q) - periodKey(p));
+  if (list.length) foldForPeriod();
   S.period = list.length ? { list } : null;
   if (!list.length) calAnchor = null;
   S.dirty.photos = true;
@@ -110,10 +116,12 @@ function calCounts() {
   return m;
 }
 
-function renderCalNav(base) {
+/** noFold: the chosen folders show nothing, so base holds the photos of all folders (photos.js: calItems) */
+function renderCalNav(base, noFold) {
   const nav = $('#calBody');
   const c = S.cal, P = S.period;
   calBase = base;
+  hereCell = null; // drawn anew: where.js puts the line back
   $('#sideNav').classList.toggle('nophotos', !S.photos.length);
   if (!S.photos.length) { nav.innerHTML = ''; return; }
   const multi = P && P.list ? P.list : null;
@@ -133,7 +141,13 @@ function renderCalNav(base) {
     if (ys.length) {
       cell.max = Math.max(...counts.values());
       const lo = Math.min(...ys), hi = Math.max(...ys);
+      const sorted = ys.sort((a, b) => a - b);
       for (let y = hi; y >= lo; y--) {
+        // a few empty years stay (the shape of the calendar), a long empty stretch goes: one scan from 1955 made 50 empty fields
+        if (!counts.get(y)) {
+          const i = sorted.findIndex((x) => x > y);
+          if (sorted[i] - sorted[i - 1] > 10) { y = sorted[i - 1] + 1; continue; }
+        }
         const sel = multi ? mark({ y }) : P && P.y === y ? ' sel' : '';
         cells.push(cell(counts.get(y) || 0, String(y), `data-y="${y}"`, sel, t('Rok {0}', y)));
       }
@@ -159,7 +173,7 @@ function renderCalNav(base) {
 
   const inP = P ? base.filter((p) => inPeriod(p, P)) : base;
   // what limits the view ("Filtr: zdjęcia, filmy, ulubione") and how many there are in the period without it
-  const lim = limitParts();
+  const lim = limitParts(noFold);
   const filterLine = lim.length ? `<span class="cn-filter">${esc(t('Filtr: {0}', lim.join(', ')))}</span><br>` : '';
   const all = P ? S.photos.reduce((a, p) => a + (inPeriod(p, P) ? 1 : 0), 0) : S.photos.length;
   // "(ukrytych przez filtr: 10)": what the filter hides in the period (or the picked days)
@@ -177,7 +191,7 @@ function renderCalNav(base) {
       + `<div class="cn-sum">${filterLine}${esc(t('Razem {0}', countText(inP)))}${hiddenLine}</div></div>`;
   } else {
     sum = `<div class="cn-sum"><b>${esc(P ? periodText(P) : t('Wszystkie lata'))}</b><br>${filterLine}${countText(inP)}${hiddenLine}</div>`
-      + (P ? `<button class="cn-all">${esc(t('Pokaż wszystkie'))}</button>` : '');
+      + (P ? `<button class="cn-all">${esc(t('Pokaż wszystkie lata'))}</button>` : '');
   }
   nav.innerHTML = `
     <div class="calnav">
@@ -197,7 +211,7 @@ function setCalHidden(hidden) {
   $('#sideNav').classList.toggle('folded', hidden);
   const b = $('#calToggle');
   b.querySelector('.st-arr').textContent = hidden ? '»' : '«';
-  b.title = hidden ? t('Pokaż kalendarz') : t('Ukryj kalendarz');
+  b.title = hidden ? t('Pokaż panel') : t('Ukryj panel');
   b.setAttribute('aria-expanded', String(!hidden));
   setPref('calHidden', hidden);
 }
@@ -210,6 +224,7 @@ $('#sideNav').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.id === 'calToggle') { setCalHidden(true); return; }
+  if (!b.closest('#calBody')) return; // the switch and the folder tree: tree.js
   if (b.classList.contains('cn-title')) { calUp(); return; }
   if (b.classList.contains('cn-all') || b.classList.contains('cn-clear')) { calClear(); return; }
   if (b.dataset.rm) {
@@ -247,8 +262,8 @@ $('#sideNav').addEventListener('click', (e) => {
 });
 // Shift+click must not select the page's text
 $('#sideNav').addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); });
-// folded: right click / mouse back must not change the period of a calendar you can't see
-const calOpen = () => !$('#sideNav').classList.contains('folded');
+// folded, or the folder tree in its place: right click / mouse back must not change the period of a calendar you can't see
+const calOpen = () => !$('#sideNav').classList.contains('folded') && S.side !== 'tree';
 $('#sideNav').addEventListener('contextmenu', (e) => { e.preventDefault(); if (calOpen()) calUp(); });
 // mouse "back" button over the calendar also goes up
 $('#sideNav').addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); if (calOpen()) calUp(); } });

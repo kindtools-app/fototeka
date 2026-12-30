@@ -34,7 +34,7 @@ You can turn it off in the Devices window.
 
 ## Internet connections: the map, the AI model and the update check
 
-The **Heat map** view shows a map. Its background tiles are downloaded from OpenStreetMap
+The **Map** view shows a map. Its background tiles are downloaded from OpenStreetMap
 (`tile.openstreetmap.org`) when you open the map. Like any web request, OpenStreetMap sees your IP address and which
 map tiles are requested, which shows the area you are looking at, often the places where your photos were taken.
 Your photos and their exact positions are not sent. Tiles already loaded are reused from your computer. OpenStreetMap's

@@ -298,6 +298,13 @@ public class ReminderLanguageTests
             Assert.Equal(": última copia hace 60 días (5 de octubre de 2026).", In("es"));
             Assert.Equal(" : dernière sauvegarde il y a 60 jours (5 octobre 2026).", In("fr"));
             Assert.Equal(": ultimo backup 60 giorni fa (5 ottobre 2026).", In("it"));
+            due = due with { Days = 1 };
+            Assert.Equal(": ostatnia kopia 1 dzień temu (5 października 2026).", In("pl"));
+            Assert.Equal(": last backup 1 day ago (5 October 2026).", In("en"));
+            Assert.Equal(": letzte Sicherung vor 1 Tag (5. Oktober 2026).", In("de"));
+            Assert.Equal(": última copia hace 1 día (5 de octubre de 2026).", In("es"));
+            Assert.Equal(" : dernière sauvegarde il y a 1 jour (5 octobre 2026).", In("fr"));
+            Assert.Equal(": ultimo backup 1 giorno fa (5 ottobre 2026).", In("it"));
         }
         finally { I18n.Set("pl"); }
     }

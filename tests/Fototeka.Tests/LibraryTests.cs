@@ -131,6 +131,90 @@ public class LibraryTests
         foreach (var id in ids.Where(i => i != first.Id)) Assert.Equal(id, l.Get(id)!.Id);
     }
 
+    static string? TakenOf(string path) => Library.ReadMeta(path, 1, 1).Taken;
+
+    // a scan of an old print keeps the date written in it; only 1 January 1970 (an empty clock) is no date, and then the next one
+    // in the file counts: taken → digitized → changed
+    [Theory]
+    [InlineData("1955:07:14 00:00:00", null, null, "1955-07-14T00:00:00")]
+    [InlineData("1899:12:31 10:00:00", null, null, "1899-12-31T10:00:00")]
+    [InlineData("1970:01:02 00:00:00", null, null, "1970-01-02T00:00:00")]
+    [InlineData("1970:01:01 00:00:00", null, null, null)]
+    [InlineData("1970:01:01 01:00:00", "2015:06:01 12:00:00", "2020:01:01 08:00:00", "2015-06-01T12:00:00")]
+    [InlineData("1970:01:01 00:00:00", "1970:01:01 00:00:00", "2020:02:03 08:00:00", "2020-02-03T08:00:00")]
+    [InlineData("0001:01:01 00:00:00", "2015:06:01 12:00:00", null, "2015-06-01T12:00:00")]
+    [InlineData("0000:00:00 00:00:00", "2015:06:01 12:00:00", null, "2015-06-01T12:00:00")]
+    [InlineData("1955:07:14 00:00:00", "2019:03:03 09:00:00", "2020:01:01 08:00:00", "1955-07-14T00:00:00")]
+    [InlineData("2099:01:01 00:00:00", "2015:06:01 12:00:00", null, "2015-06-01T12:00:00")]
+    public void The_date_taken_is_the_first_one_that_makes_sense(string? original, string? digitized, string? changed, string? expected)
+    {
+        using var dir = new TempDir();
+        var ex = new ImageMagick.ExifProfile();
+        if (original != null) ex.SetValue(ImageMagick.ExifTag.DateTimeOriginal, original);
+        if (digitized != null) ex.SetValue(ImageMagick.ExifTag.DateTimeDigitized, digitized);
+        if (changed != null) ex.SetValue(ImageMagick.ExifTag.DateTime, changed);
+        using var img = new ImageMagick.MagickImage(ImageMagick.MagickColors.Gray, 32, 32);
+        img.SetProfile(ex);
+        var f = Path.Combine(dir.Path, "a.jpg");
+        File.WriteAllBytes(f, img.ToByteArray(ImageMagick.MagickFormat.Jpeg));
+        Assert.Equal(expected, TakenOf(f));
+    }
+
+    // the clock in a film's header: zero (1904, in some time zone 1903) is no date
+    [Theory]
+    [InlineData(0u, false)]
+    [InlineData(2082844800u, false)] // 1 January 1970
+    [InlineData(3700000000u, true)]  // 2021
+    public void An_empty_clock_in_a_film_is_no_date(uint seconds, bool dated)
+    {
+        using var dir = new TempDir();
+        var mvhd = new byte[100];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(mvhd.AsSpan(4), seconds);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(mvhd.AsSpan(12), 1000);
+        var f = Path.Combine(dir.Path, "a.mp4");
+        File.WriteAllBytes(f, [.. TestFiles.Box("ftyp", System.Text.Encoding.ASCII.GetBytes("mp42\0\0\0\0mp42isom")), .. TestFiles.Box("moov", TestFiles.Box("mvhd", mvhd))]);
+        Assert.Equal(dated, Library.ReadVideoMeta(f, 1, 1).Taken != null);
+    }
+
+    // two identical photos: one turned is no copy any more; turned back (the same bytes again) it is one, without a new scan
+    [Fact]
+    public void Copy_turned_and_turned_back_is_a_copy_again()
+    {
+        using var lib = new TempDir();
+        using var data = new TempDir();
+        var a = TestFiles.WithOrientationTag(TestFiles.Jpeg(Path.Combine(lib.Path, "a.jpg"), 64, 32));
+        var b = Path.Combine(lib.Path, "b.jpg");
+        File.Copy(a, b);
+        var l = Scan(data.Path, lib.Path);
+        System.Text.Json.JsonElement Hashed()
+        {
+            l.StartHashing();
+            var until = DateTime.UtcNow.AddSeconds(60);
+            while (true)
+            {
+                var st = System.Text.Json.JsonSerializer.SerializeToElement(l.HashState());
+                if (st.GetProperty("ready").GetBoolean()) return st.GetProperty("groups");
+                Assert.True(DateTime.UtcNow < until, "hashing did not finish");
+                Thread.Sleep(20);
+            }
+        }
+        void Turn(string f, bool right)
+        {
+            var p = l.All.Single(x => x.Path == f);
+            Rotate.Apply(f, p.M.Or, right, false);
+            l.Refresh(p.Id);
+        }
+        Assert.Equal(1, Hashed().GetArrayLength());
+        Turn(b, true);
+        Assert.Equal(0, Hashed().GetArrayLength());
+        Turn(b, false);
+        Assert.Equal(File.ReadAllBytes(a), File.ReadAllBytes(b));
+        Assert.Equal(1, Hashed().GetArrayLength());
+        Turn(a, true);
+        Turn(b, true); // both turned the same way
+        Assert.Equal(1, Hashed().GetArrayLength());
+    }
+
     [Fact]
     public void Favorites_persist_and_follow_moves()
     {

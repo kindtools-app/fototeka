@@ -14,11 +14,10 @@ public static class Api
 
     /// <param name="Known">the list the page showed when the user changed it (see Library.SetRoots)</param>
     public sealed record RootsRequest(List<string?>? Roots, List<string?>? Known = null);
-    public sealed record DupRequest(List<int>? Ids, string? Action, string? Mode);
     public sealed record UndoRequest(string? Token);
 
     /// <summary>"Cofnij" after moving duplicates to "duplicates".</summary>
-    static readonly MoveUndo DupUndo = new();
+    internal static readonly MoveUndo DupUndo = new();
 
     public sealed record IdsRequest(List<int>? Ids, bool? On);
     public sealed record FolderRequest(string? Path);
@@ -33,11 +32,11 @@ public static class Api
         MapMedia(app, library, shown);
         MapFiles(app, library, window);
         Tiles.Map(app, library.TileDir);
-        Albums.Map(app, library);
         Transfer.Map(app, library);
+        Cleanup.Map(app, library);
         Jobs.Map(app);
         MapCache(app, library);
-        SmartAlbums.Map(app, library.DataDir);
+        library.PhotoAlbums.Map(app);
     }
 
     // ------------------------------------------------------------ Settings → Pamięć podręczna (CacheCleaner.cs)
@@ -330,6 +329,8 @@ public static class Api
           {
             var p = library.Get(id);
             if (p == null || p.Video) return Results.NotFound();
+            using var gate = FileJobs.TryShare(brief: true); // not while the file may be moved or deleted
+            if (gate == null) return Error(FileJobs.BusyText, 409);
             // changed since the scan (e.g. rotated in another program): read it again, so the new orientation is
             // composed from the one the file has now, not the remembered one
             if (!StillThere(p))
@@ -459,17 +460,6 @@ public static class Api
             return Results.Json(new { items = items.Select(p => new { id = p.Id, ss = library.IsScreenshot(p), sm = req.On != null && req.On != Screenshots.Auto(p) }) });
         });
 
-        app.MapPost("/api/trash", (IdsRequest req) =>
-        {
-            using var gate = FileJobs.TryEnter();
-            if (gate == null) return Error(FileJobs.BusyText, 409);
-            var failed = new List<FileOps.Failure>();
-            var removed = Trash(Items(library, req.Ids), failed, out var missing);
-            library.Remove(removed);
-            if (missing) library.StartScan();
-            return Results.Json(new { done = removed.Count, removed, failed, gen = library.GenText, rescan = missing });
-        });
-
         // Copy full paths to the Windows clipboard (works even when the page has no focus, unlike navigator.clipboard).
         app.MapPost("/api/copypaths", async (IdsRequest req) =>
         {
@@ -497,95 +487,10 @@ public static class Api
             var w = window();
             if (w == null) return Results.Json(new { path = (string?)null });
             var path = await w.Dispatcher.InvokeAsync(() => w.PickFolders(null, false).FirstOrDefault());
-            return Results.Json(new { path });
-        });
-
-        // Move selected duplicates to <root>\duplicates or send them to the Recycle Bin.
-        // Safety: refuses any file whose group keeps no other copy: not selected and still on disk unchanged
-        // (a copy deleted outside the app since the scan does not count).
-        app.MapPost("/api/dups/apply", (DupRequest req) =>
-        {
-            if (library.Scanning) return Error(T("Poczekaj na koniec skanowania."), 409);
-            if (req.Action is not ("move" or "trash")) return Error(T("Nieznana operacja."));
-            using var gate = FileJobs.TryEnter();
-            if (gate == null) return Error(FileJobs.BusyText, 409);
-            var items = Items(library, req.Ids);
-            var selected = items.Select(p => p.Id).ToHashSet();
-            var failed = new List<FileOps.Failure>();
-            var ok = new List<Photo>();
-            var groupOf = library.GroupLookup(req.Mode); // once per request: fast on large libraries
-            var there = new Dictionary<int, bool>();     // each kept copy is checked on disk only once
-            bool KeptCopy(Photo o) => there.TryGetValue(o.Id, out var b) ? b : there[o.Id] = StillThere(o);
-            // One file seen under two paths (a junction, a "subst" drive, a mapped share of this computer) is no copy: it
-            // goes together with the selected one. So a kept copy may not be the same file as any selected item.
-            var identity = new Dictionary<int, FileIdentity.Info?>();
-            FileIdentity.Info? Identity(Photo o) => identity.TryGetValue(o.Id, out var i) ? i : identity[o.Id] = FileIdentity.Of(o.Path);
-            bool SelectedToo(Photo kept, IEnumerable<Photo> group) => Identity(kept) is { } k &&
-                group.Any(o => selected.Contains(o.Id) && Identity(o) is { } s && FileIdentity.Same(k, s));
-            var stays = new Dictionary<int, Photo>();    // copy → the same picture that is left
-            foreach (var p in items)
-            {
-                var group = groupOf(p);
-                var others = group.Where(o => o.Id != p.Id && !selected.Contains(o.Id) && KeptCopy(o)).ToList();
-                if (others.Count == 0) { failed.Add(new(p.Name, T("zaznaczono wszystkie kopie — jedna musi zostać"))); continue; }
-                // not only "all of them": beside such a path there may be another photo of the same name and size, and the path
-                // would then be taken for the copy that stays
-                others.RemoveAll(o => SelectedToo(o, group));
-                if (others.Count == 0)
-                { failed.Add(new(p.Name, T("to ten sam plik widoczny w dwóch folderach, a nie kopia — nie ma drugiego egzemplarza"))); continue; }
-                if (!StillThere(p)) { failed.Add(new(p.Name, T("plik zmienił się lub zniknął od skanowania"))); continue; }
-                // the same name and size are not yet the same picture (cameras count from IMG_0001 again): the bytes decide.
-                // Series ("similar") are different shots by nature and the user picks them by eye.
-                if (req.Mode != "similar")
-                {
-                    Photo? same;
-                    try { same = others.FirstOrDefault(o => library.SamePicture(p, o)); }
-                    catch (Exception ex) { failed.Add(new(p.Name, ex.Message)); continue; }
-                    if (same == null) { failed.Add(new(p.Name, T("to inne zdjęcie o takiej samej nazwie i rozmiarze, a nie kopia"))); continue; }
-                    stays[p.Id] = same;
-                }
-                ok.Add(p);
-            }
-
-            var folders = new List<string>();
-            var removed = new List<int>();
-            var moves = new List<(string From, string To)>();
-            var marked = new List<Photo>(); // kept photos that took over a mark of their copy
-            void Carry(Photo p) { if (stays.TryGetValue(p.Id, out var kept) && library.CarryMarks(p, kept)) marked.Add(kept); }
-            if (req.Action == "move")
-            {
-                foreach (var p in ok)
-                {
-                    try
-                    {
-                        var root = library.RootOf(p.Path) ?? Path.GetDirectoryName(p.Path)!;
-                        var to = FileOps.MoveToDuplicates(p.Path, root);
-                        Carry(p);
-                        library.MovedFile(p.Path, to);
-                        moves.Add((p.Path, to));
-                        folders.Add(Library.DupFolderFor(root));
-                        removed.Add(p.Id);
-                    }
-                    catch (Exception ex) { failed.Add(new(p.Name, ex.Message)); }
-                }
-            }
-            else
-            {
-                removed.AddRange(Trash(ok, failed, out _)); // StillThere above: all of them were there
-                foreach (var p in ok) if (removed.Contains(p.Id)) Carry(p);
-            }
-
-            library.Remove(removed);
-            return Results.Json(new
-            {
-                done = removed.Count,
-                removed,
-                failed,
-                folders = folders.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                undo = DupUndo.Remember(moves),
-                marked = marked.DistinctBy(p => p.Id).Select(library.ClientItem),
-                gen = library.GenText,
-            });
+            if (path == null) return Results.Json(new { path });
+            long? free = null;
+            try { free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!).AvailableFreeSpace; } catch (Exception logEx) { FileOps.LogQuiet("wolne miejsce na dysku", logEx); }
+            return Results.Json(new { path, shown = library.Shows(path), free });
         });
 
         // "Cofnij" after moving duplicates: every file goes back where it was. Nothing is overwritten: a file whose old
@@ -609,7 +514,7 @@ public static class Api
     static string Ext(Photo p) => "(" + Path.GetExtension(p.Path).ToLowerInvariant() + ")";
 
     /// <summary>The file is still on disk with the size and modification time it had when scanned.</summary>
-    static bool StillThere(Photo p)
+    internal static bool StillThere(Photo p)
     {
         try
         {
@@ -630,20 +535,4 @@ public static class Api
 
     internal static List<Photo> Items(Library library, List<int>? ids) =>
         (ids ?? []).Distinct().Select(library.Get).Where(p => p != null).Cast<Photo>().ToList();
-
-    /// <summary>Recycle Bin; returns ids of files that are really gone. A file that was not where the library had it
-    /// (moved or deleted outside, or sorted into rok\miesiąc meanwhile) is not counted as deleted: it is reported, and
-    /// <paramref name="missing"/> says a rescan should show where it is now.</summary>
-    static List<int> Trash(List<Photo> items, List<FileOps.Failure> failed, out bool missing)
-    {
-        var existing = items.Where(p => File.Exists(p.Path)).ToList();
-        missing = existing.Count < items.Count;
-        var why = FileOps.RecycleEach(existing.Select(p => p.Path).ToList());
-        var gone = new List<int>();
-        foreach (var p in items)
-            if (!existing.Contains(p)) failed.Add(new(p.Name, T("pliku nie ma już w tym miejscu — lista zostanie odświeżona")));
-            else if (File.Exists(p.Path)) failed.Add(new(p.Name, why.GetValueOrDefault(p.Path) ?? T("nie został usunięty")));
-            else gone.Add(p.Id);
-        return gone;
-    }
 }

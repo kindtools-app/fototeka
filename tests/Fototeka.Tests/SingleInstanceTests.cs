@@ -30,6 +30,30 @@ public class SingleInstanceTests
         Assert.True(AcquireOnAnotherThread(data.Path)); // released when the first one ends
     }
 
+    /// <summary>The mutex is seen in one Windows session only; the file in the data folder also by other accounts and computers (#84).</summary>
+    [Fact]
+    public void The_data_folder_is_locked_for_other_accounts_too()
+    {
+        using var data = new TempDir();
+        using (var first = DataLock.TryAcquire(data.Path, TimeSpan.Zero))
+        {
+            Assert.NotNull(first);
+            Assert.Null(DataLock.TryAcquire(data.Path, TimeSpan.FromMilliseconds(250)));
+        }
+        Assert.False(File.Exists(Path.Combine(data.Path, DataLock.FileName))); // nothing is left behind
+        File.WriteAllText(Path.Combine(data.Path, DataLock.FileName), ""); // left after a power cut: does not block the next start
+        using var again = DataLock.TryAcquire(data.Path, TimeSpan.Zero);
+        Assert.NotNull(again);
+    }
+
+    [Fact]
+    public void A_folder_that_cannot_hold_the_lock_file_does_not_stop_the_start()
+    {
+        using var data = new TempDir();
+        using var l = DataLock.TryAcquire(Path.Combine(data.Path, "nie-ma"), TimeSpan.Zero);
+        Assert.NotNull(l);
+    }
+
     [Fact]
     public async Task A_show_request_reaches_the_running_Fototeka_without_folders()
     {

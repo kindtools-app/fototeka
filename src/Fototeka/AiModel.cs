@@ -12,7 +12,7 @@ namespace Fototeka;
 /// - clip-text-ml-q8.onnx (+ vocab.txt, clip-text-dense.bin): multilingual text encoder trained to match it
 ///   (sentence-transformers/clip-ViT-B-32-multilingual-v1, Apache-2.0).
 /// </summary>
-public sealed class AiModel
+public sealed class AiModel : IDisposable
 {
     public sealed record ModelFile(string Name, long Size, string Sha256);
 
@@ -99,6 +99,9 @@ public sealed class AiModel
     }
 
     public void Cancel() { lock (_lock) _cts?.Cancel(); }
+
+    /// <summary>Stops a download that still runs; it cleans up after itself.</summary>
+    public void Dispose() => Cancel();
 
     static bool IsDiskFull(IOException ex) => (ex.HResult & 0xFFFF) is 112 or 39; // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL
 

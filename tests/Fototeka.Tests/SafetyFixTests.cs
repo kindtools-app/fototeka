@@ -413,23 +413,50 @@ public class SafetyFixTests
         Assert.Equal(["20240101_120000.jpg"], Directory.GetFiles(dir.Path).Select(Path.GetFileName)); // no temp file left
     }
 
-    // ------------------------------------------------------------ smaller fixes
+    // ------------------------------------------------------------ turning by the EXIF tag: a new file, then swapped
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool CreateHardLink(string link, string existing, IntPtr security);
 
     [Fact]
-    public void Album_does_not_copy_a_numbered_identical_copy_again()
+    public void Turning_by_the_tag_never_writes_into_the_original_file()
     {
         using var dir = new TempDir();
-        var src = dir.Sub("src");
-        File.WriteAllText(Path.Combine(src, "b.jpg"), "BBB");
-        Photo Make() => new(0, Path.Combine(src, "b.jpg"), "b.jpg", src, false, new Meta(new FileInfo(Path.Combine(src, "b.jpg")).Length, 0, null, null, null, null, 1, 0, 0));
-        Albums.Create([Make()], dir.Path, "A");
-        File.WriteAllText(Path.Combine(src, "b.jpg"), "NEW");
-        Assert.Equal(1, Albums.Create([Make()], dir.Path, "A").Done);   // b (2).jpg
-        var r = Albums.Create([Make()], dir.Path, "A");                 // the same again: already there as b (2).jpg
-        Assert.Equal(0, r.Done);
-        Assert.Equal(1, r.Skipped);
-        Assert.Equal(["b (2).jpg", "b.jpg"], Directory.GetFiles(Path.Combine(dir.Path, "A"), "*.jpg").Select(Path.GetFileName).Order());
+        var photo = TestFiles.Jpeg(Path.Combine(dir.Path, "a.jpg"));
+        Rotate.Apply(photo, 1, clockwise: true, allowReencode: false); // the tag is there now
+        File.SetAttributes(photo, File.GetAttributes(photo) | FileAttributes.Hidden);
+        var before = File.ReadAllBytes(photo);
+        var created = File.GetCreationTimeUtc(photo);
+        var old = Path.Combine(dir.Path, "old.bin");
+        Assert.True(CreateHardLink(old, photo, 0)); // a second name of the same file: shows what was written into it
+
+        Assert.Equal(Rotate.Result.Done, Rotate.Apply(photo, 6, clockwise: true, allowReencode: false));
+        Assert.Equal(before, File.ReadAllBytes(old));
+        var after = File.ReadAllBytes(photo);
+        Assert.Equal(before.Length, after.Length);
+        Assert.InRange(before.Zip(after).Count(x => x.First != x.Second), 1, 12); // only the tag
+        Assert.Equal(created, File.GetCreationTimeUtc(photo));
+        Assert.True(File.GetAttributes(photo).HasFlag(FileAttributes.Hidden));
+        Assert.Equal(["a.jpg", "old.bin"], Directory.GetFiles(dir.Path).Select(Path.GetFileName).Order());
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_photo_that_cannot_be_saved_is_an_error_and_stays_as_it_was(bool hasTag)
+    {
+        using var dir = new TempDir();
+        var photo = TestFiles.Jpeg(Path.Combine(dir.Path, "a.jpg"));
+        if (hasTag) Rotate.Apply(photo, 1, clockwise: true, allowReencode: false);
+        var before = File.ReadAllBytes(photo);
+        using (new FileStream(photo, FileMode.Open, FileAccess.Read, FileShare.Read)) // held by another program
+            Assert.ThrowsAny<Exception>(() => Rotate.Apply(photo, hasTag ? 6 : 1, clockwise: true, allowReencode: false)); // not "compress it again?"
+        Assert.Equal(before, File.ReadAllBytes(photo));
+        Assert.Equal(["a.jpg"], Directory.GetFiles(dir.Path).Select(Path.GetFileName));
+    }
+
+    // ------------------------------------------------------------ smaller fixes
 
     [Fact]
     public void Only_real_pictures_count_as_map_tiles()

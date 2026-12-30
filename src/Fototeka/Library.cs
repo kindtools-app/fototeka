@@ -87,16 +87,18 @@ public sealed partial class Library
     public Library(string dataDir)
     {
         _dataDir = dataDir;
-        _cacheFile = System.IO.Path.Combine(dataDir, "meta-cache-v2.json"); // v2: + motion photo flag
+        _cacheFile = System.IO.Path.Combine(dataDir, "meta-cache-v3.json"); // v2: + motion photo flag, v3: dates before 1971 (all files are read once more)
         _settingsFile = System.IO.Path.Combine(dataDir, "settings.json");
         _favFile = System.IO.Path.Combine(dataDir, "favorites.json");
         _hashFile = System.IO.Path.Combine(dataDir, "hash-cache.json");
         System.IO.Directory.CreateDirectory(ThumbDir);
-        try { File.Delete(System.IO.Path.Combine(dataDir, "meta-cache.json")); } catch { }
+        foreach (var old in new[] { "meta-cache.json", "meta-cache-v2.json" })
+            try { File.Delete(System.IO.Path.Combine(dataDir, old)); } catch { }
         _favs = JsonStore.PathSet(_favFile);
         _shots = OpenShots();
         _others = JsonStore.PathSet(OthersFile);
         _aside = JsonStore.PathSet(System.IO.Path.Combine(_dataDir, "set-aside.json"));
+        PhotoAlbums = new PhotoAlbums(this, _dataDir);
         _settings = new JsonStore<List<string>>(_settingsFile, () => [],
             json =>
             {
@@ -107,7 +109,7 @@ public sealed partial class Library
             roots => JsonSerializer.SerializeToUtf8Bytes(new Settings(null, roots), Json));
         Roots = _settings.Read(r => r.ToList());
         WatchHeld();
-        _hashJob = new LibraryJob(this, "duplikaty (zawartość)", HashAll);
+        _hashJob = new LibraryJob(this, "duplikaty (zawartość)", HashAll, () => ItemsGen); // a turned photo has other bytes
         _similar = new Lazy<SimilarIndex>(() => new SimilarIndex(this, _dataDir));
     }
 
@@ -130,7 +132,7 @@ public sealed partial class Library
     {
         (string Name, Func<bool> Unreadable, Func<bool> Held, Func<bool> Reload)[] all =
         [
-            Of(_settings), Of(_favs), Of(_others), Of(_shots),
+            Of(_settings), Of(_favs), Of(_others), Of(_shots), Of(PhotoAlbums.Store), Of(PhotoAlbums.Views),
         ];
         var waiting = all.Where(s => s.Unreadable()).ToList();
         Unread = waiting.Select(s => s.Name).ToList();
@@ -164,6 +166,9 @@ public sealed partial class Library
         static (string, Func<bool>, Func<bool>, Func<bool>) Of<T>(JsonStore<T> s) where T : class =>
             (System.IO.Path.GetFileName(s.FilePath), () => s.Unreadable, () => s.Held, s.TryReload);
     }
+
+    /// <summary>The albums (PhotoAlbums.cs).</summary>
+    public PhotoAlbums PhotoAlbums { get; }
 
     public string DataDir => _dataDir;
     public string ThumbDir => System.IO.Path.Combine(_dataDir, "thumbs");
@@ -263,6 +268,7 @@ public sealed partial class Library
     /// <summary>Drops items that were deleted or moved out of the library.</summary>
     public void Remove(IEnumerable<int> ids)
     {
+        var paths = new List<string>();
         lock (_lock)
         {
             var arr = _photos;
@@ -272,9 +278,11 @@ public sealed partial class Library
                     // a running scan may have listed the file before it was deleted: it must not come back with the result
                     if (Scanning) _goneDuringScan.Add(p.Path);
                     arr[id] = null;
+                    paths.Add(p.Path);
                 }
             Gen = DateTime.UtcNow.Ticks;
         }
+        PhotoAlbums.Gone(paths);
     }
 
     /// <summary>Re-reads one file after it was edited (e.g. rotated).</summary>
@@ -296,6 +304,7 @@ public sealed partial class Library
             Interlocked.Increment(ref _itemsGen);
             changed = np;
         }
+        PhotoAlbums.Edited(changed);
         try { ItemsChanged?.Invoke(); } catch (Exception ex) { FileOps.Log($"po zmianie pliku: {ex}"); }
         return changed;
     }
@@ -323,6 +332,7 @@ public sealed partial class Library
             if (!d.TryGetValue(copy.Path, out var v) || !d.TryAdd(kept.Path, v)) return false;
             return any = true;
         });
+        PhotoAlbums.Replaced(copy, kept);
         return any;
     }
 
@@ -342,6 +352,7 @@ public sealed partial class Library
         _favs.Update(s => Moved(s, from, to));
         MovedShot(from, to);
         MovedOther(from, to);
+        PhotoAlbums.Moved(from, to);
     }
 
     /// <summary>
@@ -360,6 +371,7 @@ public sealed partial class Library
             foreach (var (f, t) in moves) if (d.Remove(f, out var v)) { d[t] = v; ch = true; }
             return ch;
         });
+        PhotoAlbums.Moved(moves);
 
         var keys = new Dictionary<string, string>(StringComparer.Ordinal); // old CacheKey → new
         lock (_lock)
@@ -419,13 +431,26 @@ public sealed partial class Library
         return true;
     }
 
+    /// <summary>Do photos in this folder show in the library? It is inside a chosen folder, and the scan does not leave it out
+    /// (duplicates set aside, a folder with copies made by an older version, or anything inside them).</summary>
+    public bool Shows(string dir)
+    {
+        dir = System.IO.Path.GetFullPath(dir);
+        var roots = Roots;
+        bool In(string d, string top) => d.Equals(top, StringComparison.OrdinalIgnoreCase) || IsUnder(d, top);
+        var root = roots.Where(r => In(dir, r)).MinBy(r => r.Length); // the outermost one is scanned
+        if (root == null || DupFolders(roots).Any(d => In(dir, d))) return false;
+        for (var d = dir; d != null && In(d, root); d = System.IO.Path.GetDirectoryName(d)) if (Albums.IsAlbum(d)) return false;
+        return true;
+    }
+
     public bool IsInLibrary(string path) => Roots.Any(r => IsUnder(path, r) || path.Equals(r, StringComparison.OrdinalIgnoreCase));
 
     // ---------- duplicates by identical content ----------
 
     public object HashState()
     {
-        _hashJob.Resume(); // a scan finished since it was asked for: hash the new item set
+        _hashJob.Resume(); // a scan finished or a photo was turned since it was asked for: hash what is new
         bool ready = _hashJob.Ready;
         var groups = ready ? ContentGroups().Select(g => g.Select(p => p.Id).ToList()).ToList() : null;
         return new { running = _hashJob.Running, done = _hashJob.Done, total = _hashJob.Total, ready, groups, gen = GenText };
@@ -605,6 +630,11 @@ public sealed partial class Library
         return added;
     });
 
+    /// <summary>The folders of set aside duplicates that the scan leaves out: of the chosen folders and those remembered, unless
+    /// the user chose such a folder itself (or one inside it) to look at.</summary>
+    List<string> DupFolders(IReadOnlyList<string> roots) => [.. roots.Select(DupFolderFor),
+        .. _aside.Read(s => s.ToList()).Where(d => !roots.Any(r => r.Equals(d, StringComparison.OrdinalIgnoreCase) || IsUnder(r, d)))];
+
     public static string DupFolderFor(string root) => System.IO.Path.Combine(root, DupFolderName);
 
     string[] _missing = [];
@@ -665,19 +695,11 @@ public sealed partial class Library
             var missing = CheckMissingRoots();
             complete = !roots.Any(r => missing.Contains(r, StringComparer.OrdinalIgnoreCase));
 
-            var opts = new EnumerationOptions
-            {
-                RecurseSubdirectories = true,
-                IgnoreInaccessible = true,
-                AttributesToSkip = FileAttributes.System | FileAttributes.Hidden,
-            };
             // A folder inside another selected folder would only produce the same files twice.
             var effective = roots.Where(r => !roots.Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase) && IsUnder(r, o))).ToList();
             // Files moved aside as duplicates must not show up again.
-            var dupDirs = roots.Select(DupFolderFor).ToList();
             RememberAside(roots);
-            // ... unless the user chose such a folder itself (or one inside it) to look at
-            dupDirs.AddRange(_aside.Read(s => s.ToList()).Where(d => !roots.Any(r => r.Equals(d, StringComparison.OrdinalIgnoreCase) || IsUnder(r, d))));
+            var dupDirs = DupFolders(roots);
             var files = new List<string>();
             var albumRoots = roots.Where(Albums.IsAlbum).ToList(); // also one inside another chosen folder
             foreach (var root in effective)
@@ -692,7 +714,7 @@ public sealed partial class Library
                     if (albums.TryGetValue(dir, out var known)) return known;
                     return albums[dir] = Albums.IsAlbum(dir) || dir.Length > top && System.IO.Path.GetDirectoryName(dir) is { } up && InAlbum(up);
                 }
-                files.AddRange(System.IO.Directory.EnumerateFiles(root, "*", opts)
+                files.AddRange(FolderWalk.Files(root)
                     .Where(IsMedia)
                     .Where(f => !dupDirs.Any(d => IsUnder(f, d)) && !InAlbum(System.IO.Path.GetDirectoryName(f)!)));
             }
@@ -758,6 +780,7 @@ public sealed partial class Library
                 Interlocked.Increment(ref _itemsGen);
                 Gen = DateTime.UtcNow.Ticks;
             }
+            PhotoAlbums.AfterScan(); // before the page is told that the scan is over
             FileOps.Log($"skanowanie {ScanGen} zakończone: {files.Count} plików w {roots.Count} folderach");
             SaveCache();
         }

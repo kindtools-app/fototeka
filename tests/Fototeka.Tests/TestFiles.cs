@@ -37,6 +37,15 @@ public sealed class TempDir : IDisposable
 
 public static class TestFiles
 {
+    /// <summary>A folder with copies as Fototeka up to 1.6.1 made it, with its marker file.</summary>
+    public static string OldCopies(string parent, string name, params string[] photos)
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(parent, name)).FullName;
+        File.WriteAllText(Path.Combine(dir, Albums.Marker), "Kopie zdjęć zrobione w Fototece.");
+        foreach (var p in photos) File.Copy(p, Path.Combine(dir, Path.GetFileName(p)));
+        return dir;
+    }
+
     /// <summary>A JPEG (w × h, solid colour) with EXIF date / camera / optional GPS written by WIC.</summary>
     public static string Jpeg(string path, int w = 64, int h = 32, DateTime? taken = null, (double Lat, double Lon)? gps = null, byte shade = 120)
     {

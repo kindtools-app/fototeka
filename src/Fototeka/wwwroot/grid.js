@@ -6,7 +6,7 @@
 // Layout: group header rows (year / month) and tile rows, each absolutely positioned at a computed height.
 // Tiles keep their data-i / data-id, so clicks, the context menu, selection and eachTile() work as before.
 
-const VG = { list: [], groups: [], rows: [], flat: false, cols: 1, size: 0, w: 0, tile: 0, height: 0, from: -1, to: -1, layer: null, stick: null, nodes: new Map() };
+const VG = { list: [], groups: [], rows: [], flat: false, cols: 1, size: 0, w: 0, tile: 0, height: 0, from: -1, to: -1, layer: null, stick: null, nodes: new Map(), pin: null };
 const VG_GAP = 4;      // same as the .vrow gap
 const VG_HEAD = 46;    // group header height
 const VG_BUF = 900;    // px drawn above / below the visible area
@@ -38,6 +38,10 @@ function vgridSet(list, keyOf, titleOf, flat) {
   }
   VG.list = list;
   VG.flat = !!flat;
+  if (VG.pin) { // the same grid drawn again (a new mark, new files)
+    const i = list.findIndex((p) => p.id === VG.pin.id);
+    if (i < 0) VG.pin = null; else VG.pin.i = i;
+  }
   delete VG.stick.dataset.g;
   VG.groups = [];
   let cur = null;
@@ -50,8 +54,15 @@ function vgridSet(list, keyOf, titleOf, flat) {
   vgridLayout(true, false);
 }
 
+/** Pictures still on their way in what is about to leave the page: given up. The browser goes on fetching an image
+ * taken off the page, so the ones in view would wait in line behind them (a thumbnail given up is not made at all). */
+function dropPending(root) {
+  for (const img of root.querySelectorAll('img[src]')) if (!img.complete) img.removeAttribute('src');
+}
+
 function vgridClear() {
-  VG.list = []; VG.groups = []; VG.rows = []; VG.nodes.clear();
+  if (VG.layer) dropPending(VG.layer);
+  VG.list = []; VG.groups = []; VG.rows = []; VG.nodes.clear(); VG.pin = null;
   $('#photoGrid').innerHTML = '';
   $('#photoGrid').style.height = '0';
   VG.layer = VG.stick = null;
@@ -85,11 +96,17 @@ function justify(ratios, start, end, width, target, gap) {
   return rows;
 }
 
+/** Where the grid starts in its scroll. From the layout, not from what is drawn: the zoom animation (zoomout.js) scales
+ * the picture, and far down a big library that would move the start by whole screens. */
+function vgridOff() {
+  const sc = $('#photoScroll'), grid = $('#photoGrid');
+  return grid.offsetParent === sc ? grid.offsetTop : grid.offsetTop - sc.offsetTop;
+}
+
 /** The item at the top of the window and how far into its row the window starts (to keep it there after a relayout). */
 function vgridAnchor() {
-  const sc = $('#photoScroll'), grid = $('#photoGrid');
-  const off = grid.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
-  const view = sc.scrollTop - off;
+  const off = vgridOff(), view = $('#photoScroll').scrollTop - off;
+  if (VG.pin) return { i: VG.pin.i, into: 0, frac: 0, off: off - (VG.flat ? 0 : VG_HEAD) }; // under the title of its group
   if (view <= 0 || !VG.rows.length) return null;
   let lo = 0, hi = VG.rows.length - 1;
   while (lo < hi) { const mid = (lo + hi) >> 1; const r = VG.rows[mid]; if (r.top + r.ht <= view) lo = mid + 1; else hi = mid; }
@@ -106,6 +123,30 @@ function vgridRestore(a) {
   const r = VG.rows[lo];
   if (r) $('#photoScroll').scrollTop = a.off + r.top + Math.min(r.ht, a.frac * r.ht);
 }
+
+/** The photo under the title at the top of the window; null = nothing drawn. */
+function vgridTopPhoto() {
+  if (VG.pin) return VG.list[VG.pin.i] || null;
+  const view = $('#photoScroll').scrollTop - vgridOff() + (VG.flat ? 0 : VG_HEAD);
+  let lo = 0, hi = VG.rows.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; const r = VG.rows[mid]; if (r.top + r.ht <= view) lo = mid + 1; else hi = mid; }
+  const r = VG.rows[lo];
+  return r ? VG.list[r.h ? r.g.start : r.start] : null;
+}
+
+// A month the grid was zoomed into (zoomout.js): its first photo stays at the top, whatever the size of the tiles, until
+// the first scroll. One row can hold photos of several months, so the place alone would not say which month it is
+// (where.js shows the month of that photo).
+/** Puts photo i at the top and keeps it there until the first scroll. */
+function vgridGoTo(i) {
+  const p = VG.list[i];
+  if (!p) return;
+  VG.pin = { i, id: p.id, top: 0 };
+  vgridLayout(true);
+}
+/** The same, but nothing stays tied to it. */
+function vgridJump(i) { vgridGoTo(i); VG.pin = null; }
+function vgridUnpin() { VG.pin = null; }
 
 // keep: the photo at the top of the window stays there (slider, shape switch, window resize); a new list starts afresh
 /** Squares per row for a slider size (the squares grow from it to fill the width). */
@@ -145,6 +186,7 @@ function vgridLayout(force, keep = true) {
   grid.classList.toggle('justified', ratio);
   vgridResetRows(); // row numbers / positions changed
   vgridRestore(anchor);
+  if (VG.pin) VG.pin.top = $('#photoScroll').scrollTop; // any other place = scrolled by the person
   vgridDraw();
 }
 
@@ -175,9 +217,8 @@ function vgridRows(ratios, w, tile) {
 
 function vgridDraw() {
   if (!VG.rows.length || !VG.layer) return;
-  const sc = $('#photoScroll'), grid = $('#photoGrid');
-  const off = grid.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
-  const view = sc.scrollTop - off;
+  const sc = $('#photoScroll');
+  const view = sc.scrollTop - vgridOff();
   const top = view - VG_BUF, bottom = view + sc.clientHeight + VG_BUF;
   const rowEnd = (r) => r.top + r.ht;
   // first row reaching into the drawn area (binary search: rows are sorted by top)
@@ -210,7 +251,7 @@ function vgridDraw() {
   VG.to = to;
   // Rows already on the page stay untouched: re-creating them made every loaded thumbnail blank for a moment
   // whenever a new row came into range while scrolling. Only rows leaving the range are removed, new ones added.
-  for (const [k, el] of VG.nodes) if (k < lo || k > to) { el.remove(); VG.nodes.delete(k); }
+  for (const [k, el] of VG.nodes) if (k < lo || k > to) { dropPending(el); el.remove(); VG.nodes.delete(k); }
   const html = [], added = [];
   for (let k = lo; k <= to; k++) {
     if (VG.nodes.has(k)) continue;
@@ -236,6 +277,7 @@ function vgridDraw() {
   if (!added.length) return;
   const tpl = document.createElement('template');
   tpl.innerHTML = html.join('');
+  if (sc.classList.contains('zo-hide')) vgridPause(tpl.content); // before they are on the page: not asked for at all
   const els = [...tpl.content.children];
   added.forEach((k, j) => VG.nodes.set(k, els[j]));
   if (VG.sharp?.size) {
@@ -250,6 +292,23 @@ function vgridDraw() {
   for (const el of els) for (const img of el.querySelectorAll('img')) if (img.complete && img.naturalWidth) img.classList.add('ok', 'instant');
   vgridSyncChecks(VG.layer);
   if (els.some((el) => el.querySelector('[data-big]'))) vgridSharpenSoon();
+}
+
+/** The years / months cards are shown instead of the grid (zoomout.js): its thumbnails that are not there yet are not
+ * asked for, so the covers don't wait behind pictures nobody sees. A request given up is not made on the server either. */
+function vgridPause(root = VG.layer) {
+  for (const img of root?.querySelectorAll('img:not(.big)[src]') || []) {
+    if (img.complete && img.naturalWidth) continue;
+    img.dataset.src = img.getAttribute('src');
+    img.removeAttribute('src');
+  }
+}
+/** The grid is back: the thumbnails given up are asked for again. */
+function vgridResume() {
+  for (const img of VG.layer?.querySelectorAll('img[data-src]') || []) {
+    if (!img.hasAttribute('src')) img.src = img.dataset.src; // a photo turned meanwhile already has its new one
+    delete img.dataset.src;
+  }
 }
 
 /** A photo (not a video) whose tile's shorter side, in screen pixels, is more than the thumbnail holds. */
@@ -344,11 +403,13 @@ function vgridResetRows() {
   VG.sharp = new Map();
   if (!VG.layer) return;
   for (const b of VG.layer.querySelectorAll('img.big')) VG.sharp.set(b.getAttribute('src'), b);
+  dropPending(VG.layer);
   VG.layer.innerHTML = '';
 }
 
 let vgFrame = 0;
 $('#photoScroll').addEventListener('scroll', () => {
+  if (VG.pin && !ZO.level && Math.abs($('#photoScroll').scrollTop - VG.pin.top) > 2) vgridUnpin();
   if (!vgFrame) vgFrame = requestAnimationFrame(() => { vgFrame = 0; vgridDraw(); });
   if (VG.layer?.querySelector('[data-big]:not([data-sharp])')) vgridSharpenSoon();
 }, { passive: true });

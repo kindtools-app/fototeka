@@ -455,6 +455,7 @@ public sealed class AiIndex : IDisposable
     {
         library.ItemsChanged -= OnItemsChanged;
         _idleTimer.Dispose();
+        Model.Dispose();
         _runCts?.Cancel();
         lock (_textLock) { _text?.Dispose(); _text = null; _textTimer?.Dispose(); }
     }

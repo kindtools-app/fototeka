@@ -109,22 +109,28 @@ body.framed .folder { min-width: 160px; flex-basis: 200px; }
 .folder button { white-space: nowrap; }
 /* Narrow window: the header never wraps a tab in two lines and nothing slides over its neighbour: if it does not fit
    (main.js), body.tight1 leaves only the icon of Odśwież and body.tight2 also of Urządzenia (their tooltips say what
-   they are); body.tight3 also hides the version and narrows the gaps. */
+   they are); body.tight3 also hides the version and narrows the gaps; body.tight4 drops the name and narrows the tabs. */
 .tabs button { white-space: nowrap; }
 body.framed .top > * { flex-shrink: 0; }
 body.framed .top > .folder { flex: 1 0 auto; min-width: 0; }
-body.tight1 #scanBtn .lbl, body.tight2 #devBtn .lbl, body.tight3 .brand .ver { display: none; }
+body.tight1 #scanBtn .lbl, body.tight2 #devBtn .lbl, body.tight2 #devBadge .w, #devBtn.busy .lbl, body.tight3 .brand .ver { display: none; }
+body.tight3 #devBtn.busy { padding-left: 5px; padding-right: 5px; }
+body.tight3 #devBtn.busy .ico { display: none; } /* room for the percentage */
 body.tight3.framed .top { gap: 6px; } /* 853 px (720p at 150 %): the window's ✕ used to end up outside */
+body.tight4 .brand { display: none; }
+body.tight4 .tabs button { padding-left: 9px; padding-right: 9px; }
 /* The two photo toolbars in a narrow window (main.js): one stage for both, chosen only from the width, so the same width
    always looks the same and narrowing only ever takes words away.
-   0: everything; 1 (st1): no Ctrl/Shift hint, search 220 px; 2 (st2): Filtry, Ulubione, Albumy, Pokaz slajdów only
+   0: everything; 1 (st1): no Ctrl/Shift hint, search 170–220 px; 2 (st2): Filtry, Ulubione, Albumy, Pokaz slajdów only
    icons, short tile slider; 3 (st3): still too narrow – the rows wrap (the kinds go to the next line), icons stay.
    Nothing in them shrinks or wraps its text, so their widths can be measured. */
 #photoBar > *, #photoBar2 > :not(.spacer) { flex-shrink: 0; }
 #photoBar button, #photoBar2 button, #photoBar2 .hint, #photoBar2 .aibar { white-space: nowrap; }
+#kindSeg { margin-left: auto; } /* at the right end, apart from the buttons beside the search */
 body.st1 #photoBar2 .hint { display: none; }
 body.st1 #q { width: 220px; }
-body.st2 #filtersBtn .lbl, body.st2 #favBtn .lbl, body.st2 #smartBtn .lbl, body.st2 #ssBtn .lbl { display: none; }
+body.st1 #photoBar #q { flex-shrink: 1; min-width: 170px; } /* first the search box gives room, then the words go */
+body.st2 #filtersBtn .lbl, body.st2 #favBtn .lbl, body.st2 #makeBtn .lbl, body.st2 #ssBtn .lbl { display: none; }
 body.st2 #tileSize { width: 80px; }
 /* Row 1 may wrap only at stage 3 (the kinds go to the next line); before that it is one line by rule, so no rounding
    can drop a button to the next line for a few pixels. Row 2 gets tighter still at stage 3 and wraps only if even that
@@ -133,7 +139,7 @@ body.st2 #tileSize { width: 80px; }
 body.st3 #photoBar { flex-wrap: wrap; }
 body.st3 #tileSize { width: 60px; }
 body.st3 #photoBar2 { gap: 8px; flex-wrap: wrap; } /* Spanish and French at 853 px: the last button goes down, not outside */
-body.st3 #photoBar2 .seg button { padding: 5px 8px; }
+body.st3 #photoBar2 .seg button, body.st3 #groupBtn { padding: 5px 8px; }
 .pop-anchor { position: relative; min-width: 0; }
 .pop {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 1500; width: min(560px, calc(100vw - 32px));
@@ -145,10 +151,11 @@ body.st3 #photoBar2 .seg button { padding: 5px 8px; }
 .root { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: var(--bg); margin-bottom: 4px; }
 .root span { flex: 1; min-width: 0; word-break: break-all; font-size: 13px; user-select: text; }
 .root small { display: block; color: var(--muted); font-size: 12px; }
-.root button { padding: 1px 8px; }
+.root button { flex: none; padding: 3px 10px; font-size: 13px; }
 .root-empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
 .pop-acts { margin: 10px 0 8px; }
 .pop-path { display: flex; gap: 6px; }
+#folderForm { padding: 0 16px 10px; }
 .pop-path input { flex: 1; min-width: 0; user-select: text; }
 .tabs { display: flex; gap: 2px; background: var(--bg); border-radius: 8px; padding: 3px; }
 .tabs button { border: 0; background: transparent; border-radius: 6px; padding: 5px 14px; color: var(--muted); }
@@ -234,9 +241,35 @@ main { flex: 1; min-height: 0; display: flex; }
 .side-toggle .st-arr { color: var(--text); font-weight: 700; }
 .side.folded { flex-basis: 40px; padding: 8px 4px; overflow: hidden; scrollbar-gutter: auto; cursor: pointer; }
 .side.folded:hover { background: var(--panel2); }
-.side.folded #calBody { display: none; }
+.side.folded #calBody, .side.folded #sideSeg, .side.folded #treeBody { display: none; }
+.side.tree-on #calBody, .side.nophotos #sideSeg { display: none; }
+#sideSeg { margin: 6px 0 10px; }
+#sideSeg button { flex: 1 1 auto; min-width: 0; padding: 5px 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side.folded .side-toggle { flex-direction: column; gap: 2px; margin: 0 auto; padding: 6px 4px; }
 .side.nophotos .side-toggle { display: none; }
+
+/* ---------- folder tree (sidebar, tree.js) ---------- */
+.tree { user-select: none; }
+.tree { --tl: color-mix(in srgb, var(--muted) 60%, transparent); }
+.tr-row { display: flex; align-items: center; min-height: 26px; border-radius: 4px; }
+/* the lines: one cell for every level above the row; .on = the line goes on below, .tee = the branch to this row */
+.tr-line { flex: 0 0 var(--tw); align-self: stretch; position: relative; }
+.tr-line.on::before, .tr-line.tee::before { content: ''; position: absolute; left: 8px; top: 0; bottom: 50%; border-left: 1px solid var(--tl); }
+.tr-line.on::before { bottom: 0; }
+.tr-line.tee::after { content: ''; position: absolute; left: 8px; right: 0; top: 50%; border-top: 1px solid var(--tl); }
+.tr-row:hover { background: var(--panel2); }
+.tr-row.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tr-row input { flex: none; margin: 0 5px 0 0; }
+.tr-arr { flex: 0 0 18px; align-self: stretch; position: relative; padding: 0; border: 0; background: transparent; }
+.tr-arr b { position: absolute; left: 2px; top: 50%; width: 13px; height: 13px; margin-top: -7px; box-sizing: border-box; border: 1px solid var(--muted); border-radius: 2px; background: var(--panel); color: var(--text); font: 700 11px/11px sans-serif; text-align: center; }
+.tr-arr:hover b { border-color: var(--accent); }
+.tr-row.open > .tr-arr::after { content: ''; position: absolute; left: 8px; top: calc(50% + 6px); bottom: 0; border-left: 1px solid var(--tl); }
+.tr-arr.end::before { content: ''; position: absolute; left: 0; right: 4px; top: 50%; border-top: 1px solid var(--tl); }
+.tr-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; align-self: stretch; padding: 0 6px 0 0; border: 0; background: transparent; color: inherit; text-align: left; }
+.tr-name span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-name small { color: var(--muted); font-size: 11px; }
+.tr-row.own .tr-name span { font-style: italic; }
+.tr-row.zero .tr-name { color: var(--muted); }
 
 /* ---------- calendar navigator (sidebar) ---------- */
 .calnav { user-select: none; }
@@ -304,10 +337,19 @@ main { flex: 1; min-height: 0; display: flex; }
 .tile.broken:not(.video)::after { top: calc(50% + 2px); align-items: flex-start; padding-top: 2px; }
 .dup-r .tile.broken:not(.video)::before { top: calc(50% - 14px); } /* a small tile: the name stands beside it */
 .dup-r .tile.broken:not(.video)::after { content: none; }
+/* a video: ▶ in the middle (there before its picture loads) and how long it is in the corner */
+.tile.video { container-type: size; }
+.tile.video:not(.broken)::before, .mapside-grid .mt.video::before, .fb-grid .ft.video::before {
+  content: ""; position: absolute; z-index: 1; left: 50%; top: 50%; width: clamp(26px, 30%, 46px); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.9); pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M0 0L10 6L0 12Z' fill='white'/%3E%3C/svg%3E") 56% 50% / 36% 42% no-repeat, rgba(0,0,0,.6);
+}
+/* in the grid: by the height of the row, so that wide and upright videos beside each other have the same one */
+.tile.video:not(.broken)::before { width: clamp(26px, 30cqh, 46px); }
 .tile .vb {
-  position: absolute; left: 5px; bottom: 5px; z-index: 1;
-  background: rgba(0,0,0,.65); color: #fff; border-radius: 4px; padding: 1px 6px;
-  font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none;
+  position: absolute; left: 6px; bottom: 6px; z-index: 1;
+  background: rgba(0,0,0,.8); color: #fff; border-radius: 7px; padding: 3px 9px; box-shadow: 0 0 0 1px rgba(255,255,255,.45);
+  font-size: 14px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; pointer-events: none;
 }
 .tile.video.broken::before { content: "▶"; position: absolute; top: 18%; left: 0; right: 0; text-align: center; font-size: 28px; color: var(--muted); }
 .tile:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -377,7 +419,6 @@ button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .fb-grid { flex: 1; overflow-y: auto; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; align-content: start; }
 .fb-grid .ft { position: relative; height: 0; padding-bottom: 100%; border-radius: 6px; overflow: hidden; background: var(--tile-bg); }
 .fb-grid .ft img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.fb-grid .ft .vb { position: absolute; left: 4px; bottom: 4px; font-size: 10px; padding: 1px 4px; border-radius: 4px; background: rgba(0,0,0,.65); color: #fff; }
 .fb-grid .note { grid-column: 1 / -1; color: var(--muted); font-size: 13px; padding: 30px 10px; text-align: center; }
 .fb-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); }
 .fb-sel { flex: 1; font-size: 13px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -390,6 +431,7 @@ button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .dev-intro { padding: 0 16px 12px; font-size: 13px; color: var(--muted); line-height: 1.5; border-bottom: 1px solid var(--line); }
 .dev-remind { padding: 10px 16px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .dev-remind input[type=number] { width: 64px; margin: 0 4px; }
+.dev-grid .check.off { color: var(--muted); opacity: .75; cursor: default; }
 .dev-remind-sub { margin-top: 4px; font-size: 12px; color: var(--muted); }
 .dev-list { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
 .dev-empty { color: var(--muted); font-size: 13px; line-height: 1.6; padding: 14px 10px 18px; text-align: center; }
@@ -412,6 +454,12 @@ button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .dev-grid .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
 .dev-grid .path { font-family: Consolas, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .dev-grid .warn { color: var(--danger); font-size: 12px; }
+.dev-says { display: flex; align-items: center; gap: 12px; margin-top: 6px; font-size: 13px; }
+.dev-says > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dev-says b { font-weight: 500; }
+.dev-says .warn { color: var(--danger); }
+.dev-says button { flex: none; }
+.dev-says + .dev-grid { margin-top: 12px; }
 .dev-acts { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
 .dev-last { font-size: 12px; color: var(--muted); flex: 1; min-width: 200px; }
 .dev-prog { margin-top: 10px; font-size: 12px; color: var(--muted); }
@@ -431,7 +479,7 @@ button[aria-disabled="true"] { opacity: .45; cursor: default; }
 #aiBtn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .aibar { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
 .aibar b { color: var(--text); font-weight: 600; }
-/* a fixed width (220 px in a narrow window, app.css: body.st1), so it never jumps when the buttons beside it change */
+/* a fixed width (170–220 px in a narrow window, app.css: body.st1), so it never jumps when the buttons beside it change */
 .search { flex: none; width: 320px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; user-select: text; }
 .search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .pop.filters { width: 300px; display: flex; flex-direction: column; gap: 10px; }
@@ -464,31 +512,47 @@ button.toggle.on { background: var(--danger); border-color: var(--danger); color
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px;
   background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(0,0,0,.15);
 }
+/* a narrow window: the bar should not take another row from the photos (selBarFit, photos.js). sb1: tighter buttons;
+   sb2: also no size of the files and only ✕ for "Odznacz"; when even that is too wide, two rows of sb1 */
+.selbar.one { flex-wrap: nowrap; }
+.selbar.one > * { flex-shrink: 0; white-space: nowrap; }
+.selbar.sb1 { gap: 6px; padding: 6px 10px; } .selbar.sb1 button { padding: 4px 8px; font-size: 13px; }
+.selbar:not(.sb2) #selInfoS, .selbar.sb2 #selInfo, .selbar.sb2 #selClear .lbl { display: none; }
 /* a text that changes while selecting takes the room of its longest form (data-w, photos.js keepText) */
 .keepw { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
-b.keepw { justify-items: start; }
-.keepw::after { content: attr(data-w); height: 0; overflow: hidden; visibility: hidden; }
+b.keepw, #groupLbl { justify-items: start; }
+#selAway { padding: 1px 8px; border-radius: 6px; background: var(--here); color: #000; font-size: 13px; white-space: nowrap; }
+.keepw::after { content: attr(data-w); white-space: pre; height: 0; overflow: hidden; visibility: hidden; } /* pre: several forms, one in a line */
 
 .ctx {
-  position: fixed; z-index: 3200; min-width: 240px; padding: 5px; /* above a toast: it covered the last items */
+  position: fixed; z-index: 3200; min-width: 240px; max-height: calc(100vh - 8px); overflow-y: auto; padding: 5px; /* above a toast: it covered the last items */
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.35);
 }
+#addAt { position: fixed; z-index: 3150; } /* the list of albums opened from a menu */
+#addAt .pop { top: 0; }
 .ctx button {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
   background: transparent; border: 0; border-radius: 5px; padding: 7px 10px;
 }
 .ctx button:hover, .ctx button:focus-visible { background: var(--panel2); outline: none; }
 .ctx button .ic { width: 18px; text-align: center; }
+.ctx button small { display: block; color: var(--muted); font-size: 13px; }
 .ctx button .k { margin-left: auto; color: var(--muted); font-size: 12px; }
 .ctx button.danger { background: transparent; color: var(--danger); }
 .ctx button.danger:hover { background: color-mix(in srgb, var(--danger) 15%, transparent); }
 .ctx hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 .ctx .ctx-h { padding: 4px 10px 6px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
 
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 3100; background: #000d; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; }
+/* solid, with an edge: it lies over the photos, whatever is on them; its button ("Cofnij") looks like a button */
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 3100; width: max-content; max-width: calc(100vw - 32px); background: #16181b; color: #fff; padding: 10px 16px; border: 1px solid #ffffffb0; border-radius: 10px; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+#toastText { white-space: pre-line; overflow-wrap: anywhere; }
 .toast:not([hidden]) { display: flex; align-items: center; gap: 14px; }
-.toast button { background: transparent; border: 0; color: #60cdff; font-weight: 600; padding: 2px 4px; white-space: nowrap; }
-.toast button:hover { color: #fff; text-decoration: underline; }
+/* work whose window was closed with Esc (core.js jobProgress): it stays there for minutes, so under every window, and not over a photo or a slideshow */
+.runs { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 990; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: calc(100vw - 32px); }
+.runs .toast { position: static; transform: none; max-width: 100%; }
+body.running .scroll { padding-bottom: 90px; }
+.toast button { background: #60cdff; border: 0; color: #000; border-radius: 6px; font-weight: 600; padding: 6px 16px; white-space: nowrap; }
+.toast button:hover { background: #9be1ff; }
 
 .lb-info .acts button.on { color: #ff5d73; }
 .lb-info .acts button.danger { background: #c94a4a; }
@@ -499,6 +563,7 @@ b.keepw { justify-items: start; }
 .mapbody { flex: 1; display: flex; min-height: 0; }
 .mapwrap { flex: 1; position: relative; }
 .mapside { flex: 0 0 300px; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--panel); min-height: 0; }
+.mapside.lost > * { visibility: hidden; }
 .mapside-h { padding: 10px 12px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
 .mapside-h b { color: var(--text); }
 .mapside-grid { flex: 1; overflow-y: auto; padding: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; align-content: start; }
@@ -506,8 +571,11 @@ b.keepw { justify-items: start; }
 .mapside-grid .mt { position: relative; height: 0; padding-bottom: 100%; border-radius: 6px; overflow: hidden; background: var(--tile-bg); cursor: pointer; }
 .mapside-grid .mt img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .mapside-grid .mt:hover { outline: 2px solid var(--accent); }
-.mapside-grid .mt .vb { position: absolute; left: 4px; bottom: 4px; font-size: 10px; padding: 1px 4px; border-radius: 4px; background: rgba(0,0,0,.65); color: #fff; }
 .mapside-grid .more { grid-column: 1 / -1; color: var(--muted); font-size: 12px; text-align: center; padding: 8px; }
+/* "Mapa ciepła" on the map itself (Leaflet's own buttons are light in both themes too) */
+#mapHeat { position: absolute; top: 10px; right: 10px; z-index: 1000; background: #fff; border: 1px solid #0003; color: #222; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
+#mapHeat:hover { background: #f0f0f0; }
+#mapHeat.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 /* photo clusters on the map */
 .mc { background: none; border: none; }
 .mc .mc-in { position: absolute; inset: 0; border-radius: 8px; border: 2px solid #fff; overflow: hidden; background: #333; box-shadow: 0 2px 8px rgba(0,0,0,.45); transition: transform .12s; }
@@ -525,7 +593,7 @@ b.keepw { justify-items: start; }
 .mc-tip .mc-tiph b { color: var(--text); }
 /* light like the map itself: a tile that has not arrived yet is not a black hole */
 #map { position: absolute; inset: 0; background: #e8e4dc; }
-.empty.overlay { position: absolute; inset: 0; z-index: 500; background: var(--bg); }
+.empty.overlay { position: absolute; inset: 0; z-index: 1001; background: var(--bg); }
 .leaflet-container { font: inherit; }
 
 /* ---------- calendar ---------- */
@@ -610,17 +678,26 @@ b.keepw { justify-items: start; }
 /* album dialog */
 .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 6px; font-size: 13px; color: var(--muted); }
 .field input { font-size: 14px; padding: 7px 9px; }
-.al-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; font-size: 12px; }
 .chip-btn { padding: 3px 10px; border-radius: 999px; font-size: 12px; }
-.al-loc { margin: 12px 0 4px; word-break: break-all; }
-.al-loc button { margin-left: 6px; }
+/* copying and moving (transfer.js) */
+.mv-dest { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 9px 12px; overflow-wrap: anywhere; }
+.mv-note { background: color-mix(in srgb, var(--here) 18%, var(--panel)); border: 1px solid var(--here); border-radius: 6px; padding: 7px 10px; font-size: 13px; }
 
 /* screenshots / internet pictures: small mark on the tile */
 .tile.isshot:not(.broken)::after { content: '▭'; position: absolute; left: 6px; bottom: 5px; font-size: 13px; line-height: 1; padding: 2px 4px; border-radius: 4px; background: rgba(0,0,0,.55); color: #fff; pointer-events: none; }
 /* the user's own category "Inne" (wins over the screenshot mark) */
 .tile.isother:not(.broken)::after { content: '🗂'; position: absolute; left: 6px; bottom: 5px; font-size: 12px; line-height: 1; padding: 2px 4px; border-radius: 4px; background: rgba(0,0,0,.55); pointer-events: none; }
 /* screen recordings: the mark goes above the duration badge (same corner) */
-.tile.video.isshot:not(.broken)::after, .tile.video.isother:not(.broken)::after { bottom: 27px; }
+.tile.video.isshot:has(.vb):not(.broken)::after, .tile.video.isother:has(.vb):not(.broken)::after { bottom: 35px; } /* above the length */
+/* no room for the length ("12:34"; .h = an hour or more, "1:02:03"): only ▶ */
+@container (max-height: 109px) or (max-width: 69px) {
+  .tile .vb { display: none; }
+  .tile.video.isshot:has(.vb):not(.broken)::after, .tile.video.isother:has(.vb):not(.broken)::after { bottom: 5px; }
+}
+@container (max-width: 83px) {
+  .tile .vb.h { display: none; }
+  .tile.video.isshot:has(.vb.h):not(.broken)::after, .tile.video.isother:has(.vb.h):not(.broken)::after { bottom: 5px; }
+}
 /* virtual grid (grid.js): rows are placed absolutely; only those near the visible area exist */
 #photoGrid { position: relative; }
 #photoGrid .vlayer { position: absolute; inset: 0; }
@@ -648,16 +725,63 @@ b.keepw { justify-items: start; }
 /* on the second line, so the paths of a group start in the same place */
 .dup-r .best { color: #f0b429; font-weight: 600; }
 /* smart albums popover */
+/* ---- albums (picked.js): the list under "Dodaj do albumu (8)…" */
 .pop.smart { width: 380px; max-height: 70vh; overflow: auto; }
 .sm-h { font-weight: 600; margin-bottom: 8px; }
 .sm-h small { font-weight: 400; color: var(--muted); }
-.sm-r { display: flex; gap: 4px; margin-bottom: 4px; }
-.sm-open { flex: 1; display: grid; grid-template-columns: 1fr auto; text-align: left; gap: 2px 8px; padding: 6px 8px; }
-.sm-open span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.sm-open small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sm-del { width: 30px; padding: 0; }
-.sm-cur { font-size: 11px; margin: 10px 0 8px; }
-#smartSave { width: 100%; }#alFree.warn { color: #ff6b6b; }
+.al-open { display: grid; width: 100%; min-height: 50px; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 0 9px; margin-bottom: 4px; padding: 5px 8px 5px 5px; text-align: left; }
+.al-open b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-open span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.al-open small { grid-column: 2 / -1; color: var(--muted); font-size: 12px; }
+.al-open:not(:has(small)) > * { grid-row: 1 / span 2; }
+.al-cv { grid-row: span 2; width: 38px; height: 38px; border-radius: 5px; overflow: hidden; display: grid; place-items: center; background: var(--panel2); font-size: 17px; }
+.al-cv img { width: 100%; height: 100%; object-fit: cover; }
+.al-new { width: 100%; margin-top: 4px; white-space: normal; }
+.al-same:empty { display: none; }
+/* "Stwórz album" is "Dodaj do albumu (8)…" while photos are selected; at stages 2 and 3 of the toolbars (narrow window)
+   "Do albumu (8)…". The search box gives the room for it, so the toolbar keeps its rows and its stage (main.js). */
+#makeBtn .keepw, body.selecting #makeBtn .lbl { display: none; }
+body.selecting #makeBtn { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+body.selecting:not(.st2) #makeAdd, body.selecting.st2 #makeAddS { display: inline-grid; justify-items: start; margin-left: .3em; }
+body.selecting #photoBar #q { flex-shrink: 1; min-width: 70px; }
+body.selecting.st3 #q { width: 170px; }
+.al-grow { align-items: flex-start; margin-top: 12px; }
+.al-grow small { display: block; color: var(--muted); font-size: 12px; }
+#addPop .al-new { margin-bottom: 8px; }
+.pop-anchor.up .pop { top: auto; bottom: calc(100% + 10px); }
+/* the "Albumy" tab: covers */
+#albCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 22px 16px; align-items: start; padding-top: 16px; }
+#albCards > .err { grid-column: 1 / -1; }
+.alb-card { position: relative; min-width: 0; }
+.alb-open { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+.alb-open:hover { background: none; }
+.alb-open b { display: block; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.alb-open small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.alb-cv { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: 7px; border-radius: 10px; overflow: hidden; background: var(--panel2); color: var(--muted); font-size: 40px; transition: box-shadow .15s; content-visibility: auto; }
+.alb-cv.four { grid-template: 1fr 1fr / 1fr 1fr; gap: 2px; }
+/* out of the flow: a tall photo must not push its row taller */
+.alb-cv img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.alb-cv.four img { width: calc(50% - 1px); height: calc(50% - 1px); }
+.alb-cv.four > :nth-child(2n) { left: auto; right: 0; }
+.alb-cv.four > :nth-child(n + 3) { top: auto; bottom: 0; }
+.alb-cv img.none { visibility: hidden; }
+.alb-cv.plus { border: 2px dashed var(--line); background: none; }
+.alb-open:hover .alb-cv, .alb-open:focus-visible .alb-cv { box-shadow: 0 0 0 3px var(--accent); }
+.alb-open:focus-visible { outline: none; }
+.alb-more { width: 34px; height: 32px; padding: 0; font-size: 17px; line-height: 1; }
+.alb-card .alb-more { position: absolute; top: 7px; right: 7px; background: var(--panel); }
+.alb-card .alb-more:hover { background: var(--panel2); }
+/* an open album: the photos, no left panel and no toolbars (only what the AI search has to say) */
+body.in-album #sideNav, body.in-album #photoBar, body.in-album #photoBar2 > :not(#aiBar), body.in-album #photoBar2:has(> #aiBar[hidden]) { display: none; }
+#albumBar { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#albumBar[hidden] { display: none; }
+#albumBar button { flex-shrink: 0; }
+#albHead { min-width: 0; }
+#albName { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.25; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#albRange { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#areaMake { flex-shrink: 0; }
+body.in-album .wherebar { flex-wrap: nowrap; padding: 7px 14px; }
+body.in-album #whereCount { flex-shrink: 0; color: var(--text); font-weight: 600; }
 .tile img.instant { transition: none; }
 .tile img.big { position: absolute; inset: 0; } /* the sharp version of a big tile, over its thumbnail (grid.js) */
 
@@ -775,6 +899,10 @@ body:has(#ss:not([hidden])) .rz { display: none; } /* full screen: no window edg
 .dkeep { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
 .dkeep svg { color: #3fa34d; flex: 0 0 16px; }
 .modal-body .dnote { margin: 6px 0; }
+.dplace { margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; user-select: text; }
+.dplace ul { margin: 4px 0; padding-left: 20px; max-height: 96px; overflow: auto; }
+.dopt .dplace { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+.dopt .dplace b { display: inline; color: var(--text); }
 .dlist summary { color: var(--accent); font-size: 13px; cursor: pointer; margin-top: 4px; }
 .dlist ul { margin-top: 6px; }
 .dsec { font-size: 13px; color: var(--muted); font-weight: 600; margin: 12px 0 6px; }
@@ -793,7 +921,9 @@ body:has(#ss:not([hidden])) .rz { display: none; } /* full screen: no window edg
 /* the "Zaznaczono N plików (…)" text keeps its place even when empty: ticking a copy must not make the bar wrap */
 #dupSelInfo { min-width: 15em; white-space: nowrap; }
 
-/* backup running: the ⟳ next to "Urządzenia" turns (a long video copy must not look stuck) */
+#devBadge { box-sizing: border-box; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#devBadge.done { background: #1a7f37; color: #fff; }
+/* backup running: the ⟳ on the "Urządzenia" button turns (a long video copy must not look stuck) */
 .badge .spin { display: inline-block; animation: devspin 1.2s linear infinite; }
 @keyframes devspin { to { transform: rotate(360deg); } }
 /* copying: a slowly shimmering colour instead of plain blue; the digits keep their width so the badge doesn't wobble */
@@ -802,10 +932,10 @@ body:has(#ss:not([hidden])) .rz { display: none; } /* full screen: no window edg
 @media (prefers-reduced-motion: reduce) { .badge .spin, .badge.copying, .dev-prog .bar.live > div { animation: none; } }
 
 /* ---- Personalizacja (personalize.js): hidden parts, the button with sliders, its window */
-body.hide-search #q, body.hide-ai #aiBtn, body.hide-ai #aiBar, body.hide-filters .pop-anchor:has(#filtersBtn), body.hide-albums #smartAnchor, body.hide-grouping #groupSeg, body.hide-order #orderSeg, body.hide-favs #favBtn, body.hide-zoom .slider:has(#tileSize),
+body.hide-search #q, body.hide-ai #aiBtn, body.hide-ai #aiBar, body.hide-filters .pop-anchor:has(#filtersBtn), body.hide-albums #tabs [data-view="albums"], body.hide-albums #makeAnchor, body.hide-albums #areaMake, body.hide-albums #addAnchor, body.hide-grouping #groupBtn, body.hide-order #orderSeg, body.hide-favs #favBtn, body.hide-zoom .slider:has(#tileSize),
 body.hide-slideshow #ssAnchor, body.hide-sidecal #sideNav, body.hide-devices #devBtn,
 body.hide-tabcal #tabs [data-view="cal"], body.hide-tabdups #tabs [data-view="dups"],
-body.hide-tabmap #tabs [data-view="map"], body.hide-tabmap button[data-act="map"] { display: none !important; }
+body.hide-tabmap #tabs [data-view="map"] { display: none !important; }
 .persbtn { display: inline-flex; align-items: center; padding: 6px 8px; }
 .persbtn svg { display: block; }
 .persbtn + .setbtn { margin-left: 0; }
@@ -849,6 +979,17 @@ body.hide-tabmap #tabs [data-view="map"], body.hide-tabmap button[data-act="map"
   transition: transform .15s, box-shadow .15s; }
 /* four equal quarters whatever the photos' shapes (a grid let tall photos push their row taller) */
 .zo-cover img, .zo-cover span { position: absolute; width: calc(50% - 1px); height: calc(50% - 1px); object-fit: cover; display: block; background: var(--panel2); }
+/* Pictures still on their way: a softly pulsing tint in the four quarters (one layer per card, only opacity changes, and
+   nothing is drawn for cards out of view), so a card never looks empty while its thumbnails are being made. */
+.zo-cover { content-visibility: auto; }
+.zo-cover img { opacity: 0; transition: opacity .15s; }
+.zo-cover img.ok { opacity: 1; }
+.zo-cover img.instant { transition: none; }
+.zo-cover:has(img:not(.ok, .none))::before { content: ''; position: absolute; inset: 0; animation: zoWait 1s ease-in-out infinite alternate;
+  --q: linear-gradient(var(--zo-wait), var(--zo-wait)); --zo-wait: color-mix(in srgb, var(--text) 20%, var(--panel2));
+  background: var(--q) 0 0, var(--q) 100% 0, var(--q) 0 100%, var(--q) 100% 100%; background-size: calc(50% - 1px) calc(50% - 1px); background-repeat: no-repeat; }
+@keyframes zoWait { to { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .zo-cover:has(img)::before { animation: none; opacity: .7; } }
 .zo-cover > :nth-child(1) { left: 0; top: 0; } .zo-cover > :nth-child(2) { right: 0; top: 0; }
 .zo-cover > :nth-child(3) { left: 0; bottom: 0; } .zo-cover > :nth-child(4) { right: 0; bottom: 0; }
 .zo-cover .zo-none { inset: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; text-align: center; font-size: 13px; line-height: 1.35; color: var(--muted); }
@@ -863,8 +1004,20 @@ body.hide-tabmap #tabs [data-view="map"], body.hide-tabmap button[data-act="map"
 .zo-anim-in { animation: zoIn .32s cubic-bezier(.2,.8,.2,1); }
 @keyframes zoOut { from { transform: scale(1.35); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes zoIn { from { transform: scale(.75); opacity: 0; } to { transform: none; opacity: 1; } }
-.tile.zo-flash { animation: zoFlash 1.2s ease-out; }
-@keyframes zoFlash { 0%, 40% { box-shadow: 0 0 0 4px var(--accent); } 100% { box-shadow: 0 0 0 4px transparent; } }
+/* ---- the bar above the photos: where you are, what narrows the view, how many are shown (where.js) */
+:root { --here: #e8710a; }
+.wherebar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 34px; padding: 4px 14px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; }
+.wherebar[hidden] { display: none; }
+.wherebar b { color: var(--text); font-weight: 600; }
+.wherebar .chip { min-width: 0; max-width: min(100%, 300px); }
+.wherebar .chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#whereHere, #whereCount, #whereAll { white-space: nowrap; }
+#whereFilters, #calFilters { display: contents; }
+#whereAll, #calAll { padding: 2px 12px; white-space: nowrap; }
+/* the same place in the calendar on the left, and a dot on the tab where something is chosen */
+.cn-cell.here::before { content: ""; position: absolute; left: 18%; right: 18%; bottom: 1px; height: 3px; border-radius: 2px; background: var(--here); }
+#sideSeg button.dot { position: relative; }
+#sideSeg button.dot::after { content: ""; position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--here); box-shadow: 0 0 0 1.5px var(--panel); } /* in the corner: three tabs, no room beside the text */
 
 /* A low window (the smallest is 853 x 520): messages use all of its height, the clean-up of duplicates is tighter, and the
    buttons stay in sight at the bottom while a long text scrolls. */

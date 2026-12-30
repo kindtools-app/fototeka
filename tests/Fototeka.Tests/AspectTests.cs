@@ -53,7 +53,7 @@ public class AspectTests
         var fi = new FileInfo(f);
         // what an older version cached: right size and date, so it would be reused, but without the rotation
         var old = new Dictionary<string, Meta> { [f] = new(fi.Length, fi.LastWriteTimeUtc.Ticks, null, null, null, null, 1, 1920, 1080) };
-        File.WriteAllText(Path.Combine(data.Path, "meta-cache-v2.json"),
+        File.WriteAllText(Path.Combine(data.Path, "meta-cache-v3.json"),
             JsonSerializer.Serialize(old, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
 
         var l = new Library(data.Path);

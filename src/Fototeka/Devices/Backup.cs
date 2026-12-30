@@ -262,7 +262,7 @@ public static partial class Backup
     static bool IsDiskFull(Exception ex) => ex is NoSpaceException || (ex.HResult & 0xFFFF) is 0x70 or 0x27;
 
     static NoSpaceException RanOut(string dest) =>
-        new(T("Zabrakło miejsca na dysku {0} (wolne {1}). Backup zatrzymany: zwolnij miejsce i uruchom go ponownie. Skopiowane pliki zostają.",
+        new(T("Zabrakło miejsca na dysku {0} (wolne {1}). Kopia zatrzymana: zwolnij miejsce i uruchom ją ponownie. Skopiowane pliki zostają.",
             DriveName(dest), SizeText(Math.Max(0, FreeSpace(dest)))));
     const int MaxFailuresInRow = 20;
     static readonly TimeSpan StaleTemp = TimeSpan.FromHours(1);
@@ -280,6 +280,31 @@ public static partial class Backup
     {
         int slash = key.IndexOf('\\'), bar = key.IndexOf('|');
         return slash >= 0 && (bar < 0 || slash < bar) ? key[(slash + 1)..] : key;
+    }
+
+    /// <summary>
+    /// The entry of a file already backed up, or null. Memory cards (FAT32) keep local time without the time zone, so
+    /// after the switch between summer and winter time Windows shows every file of the card exactly one hour older or
+    /// newer: such a file is known too (same path, same size). Phones are not affected. fototeka#83.
+    /// </summary>
+    static string? Find(SourceFile f, bool card, Dictionary<string, string> index, Dictionary<string, string>? inStorage)
+    {
+        var key = Key(f);
+        if (index.TryGetValue(key, out var done) || inStorage != null && inStorage.TryGetValue(KeyInStorage(key), out done)) return done;
+        if (!card || f.Modified < DateTime.MinValue.AddYears(1)) return null;
+        return index.TryGetValue(Key(f with { Modified = f.Modified.AddHours(1) }), out done)
+            || index.TryGetValue(Key(f with { Modified = f.Modified.AddHours(-1) }), out done) ? done : null;
+    }
+
+    /// <summary>The copy of <paramref name="tmp"/> that is already in the folder under its own name or as "name (2)", "name (3)"…, or null.</summary>
+    static string? SameThere(string tmp, string target)
+    {
+        var dir = Path.GetDirectoryName(target)!;
+        string stem = Path.GetFileNameWithoutExtension(target), ext = Path.GetExtension(target);
+        var p = target;
+        for (int i = 2; File.Exists(p); p = Path.Combine(dir, $"{stem} ({i++}){ext}"))
+            if (FileOps.SameContent(tmp, p)) return p;
+        return null;
     }
 
     /// <summary>The index by <see cref="KeyInStorage"/>.</summary>
@@ -327,7 +352,7 @@ public static partial class Backup
         if (index.Count > 0 && !Directory.Exists(cfg.Dest))
         {
             if (!Directory.Exists(Path.GetPathRoot(Path.GetFullPath(cfg.Dest))))
-                throw new IOException(T("Dysk {0} z folderem kopii nie jest dostępny. Podłącz go i uruchom backup ponownie.", DriveName(cfg.Dest)));
+                throw new IOException(T("Dysk {0} z folderem kopii nie jest dostępny. Podłącz go i uruchom kopię ponownie.", DriveName(cfg.Dest)));
             FileOps.Log($"folderu kopii {cfg.Dest} nie ma, choć spis zna {index.Count} skopiowanych plików — kopiuję od nowa");
             index.Clear();
         }
@@ -352,14 +377,14 @@ public static partial class Backup
         // a phone (no drive letter) is also looked up without its storage's name, which can change; a card's paths have none
         var inStorage = src.LocalRoot == null ? InStorage(index, cfg.Dest) : null;
 
-        bool Known(SourceFile f) { var k = Key(f); return index.ContainsKey(k) || inStorage != null && inStorage.ContainsKey(KeyInStorage(k)); }
+        bool Known(SourceFile f) => Find(f, src.LocalRoot != null, index, inStorage) != null;
         var space = new SpaceCheck(DriveName(cfg.Dest), files.Where(f => !Known(f)).Sum(f => Math.Max(0, f.Size)), FreeSpace(cfg.Dest));
         prog.Space = space;
         prog.TotalBytes = space.Needed; // progress by bytes: one big video moves the bar too
         switch (Judge(space.Needed, space.Free))
         {
             case SpaceVerdict.TooLittle:
-                throw new NoSpaceException(T("Za mało miejsca na dysku {0}: nowe zdjęcia i filmy do skopiowania zajmą {1}, a wolne jest {2}. Zwolnij miejsce na dysku przed backupem.",
+                throw new NoSpaceException(T("Za mało miejsca na dysku {0}: nowe zdjęcia i filmy do skopiowania zajmą {1}, a wolne jest {2}. Zwolnij najpierw miejsce na dysku.",
                     space.Drive, SizeText(space.Needed), SizeText(space.Free)));
             case SpaceVerdict.Ask when confirmLowSpace != null:
                 if (!confirmLowSpace(space))
@@ -459,7 +484,7 @@ public static partial class Backup
         Dictionary<string, string>? inStorage, Func<bool> mayDelete, BackupProgress prog, CancellationToken ct)
     {
         var key = Key(f);
-        if (index.TryGetValue(key, out var done) || inStorage != null && inStorage.TryGetValue(KeyInStorage(key), out done))
+        if (Find(f, src.LocalRoot != null, index, inStorage) is { } done)
         {
             // already backed up earlier; in move mode remove it from the device now — only if our copy is still there
             // and has exactly the same bytes as the file on the device (read again: the index alone proves nothing)
@@ -492,8 +517,9 @@ public static partial class Backup
             bool made = false;
             // Only a byte-for-byte identical file counts as "already there" — in move mode the original is deleted
             // next, so a different photo that merely has the same name and size must not match.
-            if (File.Exists(target) && FileOps.SameContent(tmp, target))
+            if (SameThere(tmp, target) is { } there)
             {
+                target = there;
                 File.Delete(tmp);
                 prog.Skipped++;
             }

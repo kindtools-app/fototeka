@@ -8,13 +8,20 @@ namespace Fototeka;
 // Reading the metadata of one file: date taken, GPS, camera, orientation, size, video length, motion photo flag.
 public sealed partial class Library
 {
-    static bool Sane(DateTime d) => d.Year >= 1971 && d <= DateTime.Now.AddYears(1);
+    /// <summary>A date a camera, a scanner or a person can have written. A scan of an old print keeps its real date (1955…), so only
+    /// the empty value is left out: 1 January 1970, zero in many clocks. No photo is older than photography (1826).</summary>
+    internal static bool Sane(DateTime d) => d.Year >= 1826 && d.Date != new DateTime(1970, 1, 1) && d <= DateTime.Now.AddYears(1);
+
+    /// <summary>The clock value in the header of a film: nobody types it, and zero is 1904 (MP4) or 1970, in some time zone.</summary>
+    static bool SaneClock(DateTime d) => d.Year >= 1971 && Sane(d);
+
+    static string? Taken(MetadataExtractor.Directory d, int tag) => d.TryGetDateTime(tag, out var t) && Sane(t) ? Fmt(t) : null;
 
     static string Fmt(DateTime d) => d.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
 
     internal static Meta ReadMeta(string path, long size, long mtime)
     {
-        string? taken = null, fallbackTaken = null, make = null, model = null;
+        string? taken = null, digitized = null, changed = null, make = null, model = null; // the first date that makes sense counts
         double? lat = null, lon = null;
         int or = 1, w = 0, h = 0;
         try
@@ -24,10 +31,8 @@ public sealed partial class Library
                 switch (d)
                 {
                     case ExifSubIfdDirectory sub:
-                        if (taken == null &&
-                            (sub.TryGetDateTime(ExifDirectoryBase.TagDateTimeOriginal, out var dt) ||
-                             sub.TryGetDateTime(ExifDirectoryBase.TagDateTimeDigitized, out dt)) && Sane(dt))
-                            taken = Fmt(dt);
+                        taken ??= Taken(sub, ExifDirectoryBase.TagDateTimeOriginal);
+                        digitized ??= Taken(sub, ExifDirectoryBase.TagDateTimeDigitized);
                         if (w == 0 && sub.TryGetInt32(ExifDirectoryBase.TagExifImageWidth, out var ww) &&
                             sub.TryGetInt32(ExifDirectoryBase.TagExifImageHeight, out var hh))
                         { w = ww; h = hh; }
@@ -40,8 +45,7 @@ public sealed partial class Library
                         if (w == 0 && IsTiff(path) && ifd0.TryGetInt32(ExifDirectoryBase.TagImageWidth, out var iw) &&
                             ifd0.TryGetInt32(ExifDirectoryBase.TagImageHeight, out var ih) && iw > 0 && ih > 0)
                         { w = iw; h = ih; }
-                        if (fallbackTaken == null && ifd0.TryGetDateTime(ExifDirectoryBase.TagDateTime, out var dt0) && Sane(dt0))
-                            fallbackTaken = Fmt(dt0);
+                        changed ??= Taken(ifd0, ExifDirectoryBase.TagDateTime);
                         break;
                     case GpsDirectory gps:
                         if (gps.GetGeoLocation() is { } g && !g.IsZero && !double.IsNaN(g.Latitude) && !double.IsNaN(g.Longitude)
@@ -69,7 +73,7 @@ public sealed partial class Library
 
         var ext = System.IO.Path.GetExtension(path);
         bool mp = Rotate.IsJpeg(ext) && Motion.LooksLikeMotionPhoto(path);
-        return new Meta(size, mtime, taken ?? fallbackTaken, lat, lon, Camera(make, model), or, w, h, null, mp);
+        return new Meta(size, mtime, taken ?? digitized ?? changed, lat, lon, Camera(make, model), or, w, h, null, mp);
     }
 
     static bool IsTiff(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".tif" or ".tiff";
@@ -152,7 +156,7 @@ public sealed partial class Library
                             break;
                         case "Created":
                             // MP4 movie header: UTC
-                            if (taken == null && d.TryGetDateTime(tag.Type, out var dt) && Sane(dt))
+                            if (taken == null && d.TryGetDateTime(tag.Type, out var dt) && SaneClock(dt))
                                 taken = Fmt(DateTime.SpecifyKind(dt, DateTimeKind.Utc).ToLocalTime());
                             break;
                         case "Duration" or "Duration in Seconds":

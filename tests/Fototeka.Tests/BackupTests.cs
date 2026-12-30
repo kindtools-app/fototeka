@@ -397,6 +397,54 @@ public class BackupTests
         Assert.Equal((0, 0), (prog.Copied, prog.Moved));
     }
 
+    /// <summary>A memory card keeps local time without the zone: after the clocks change Windows shows all its files an hour off (#83).</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void A_card_is_not_copied_again_after_the_clocks_change(int hours)
+    {
+        var (card, a, b) = Card();
+        using var _ = card;
+        using var dest = new TempDir();
+        var cfg = new BackupConfig { Dest = dest.Path, Layout = "flat" };
+        var index = new Dictionary<string, string>();
+        Assert.Equal(2, Run(card.Path, cfg, index).Copied);
+        foreach (var f in new[] { a, b }) File.SetLastWriteTimeUtc(f, File.GetLastWriteTimeUtc(f).AddHours(hours));
+        var again = Run(card.Path, cfg, index);
+        Assert.Equal((0, 2, 0L), (again.Copied, again.Skipped, again.ReadBytes));
+        Assert.Equal(2, Directory.EnumerateFiles(dest.Path).Count());
+    }
+
+    [Fact]
+    public void A_file_changed_by_more_than_the_clock_is_read_again()
+    {
+        var (card, a, _) = Card();
+        using var c = card;
+        using var dest = new TempDir();
+        var cfg = new BackupConfig { Dest = dest.Path, Layout = "flat" };
+        var index = new Dictionary<string, string>();
+        Run(card.Path, cfg, index);
+        File.SetLastWriteTimeUtc(a, File.GetLastWriteTimeUtc(a).AddHours(2));
+        var again = Run(card.Path, cfg, index);
+        Assert.True(again.ReadBytes > 0);
+        Assert.Equal((0, 2), (again.Copied, again.Skipped)); // read, and the same bytes are there already
+    }
+
+    [Fact]
+    public void A_copy_kept_as_name_2_is_found_when_the_list_of_copied_files_is_gone()
+    {
+        using var card = new TempDir();
+        TestFiles.Jpeg(Path.Combine(card.Sub("DCIM", "100"), "IMG_1.jpg"), shade: 10);
+        TestFiles.Jpeg(Path.Combine(card.Sub("DCIM", "101"), "IMG_1.jpg"), shade: 90);
+        using var dest = new TempDir();
+        var cfg = new BackupConfig { Dest = dest.Path, Layout = "flat" };
+        Assert.Equal(2, Run(card.Path, cfg, new()).Copied);
+        var before = Directory.EnumerateFiles(dest.Path).Select(Path.GetFileName).Order().ToList();
+        Assert.Equal(["IMG_1 (2).jpg", "IMG_1.jpg"], before);
+        Assert.Equal(0, Run(card.Path, cfg, new()).Copied);
+        Assert.Equal(before, Directory.EnumerateFiles(dest.Path).Select(Path.GetFileName).Order());
+    }
+
     [Fact]
     public void Leftovers_of_a_killed_backup_are_cleaned_but_nothing_else()
     {

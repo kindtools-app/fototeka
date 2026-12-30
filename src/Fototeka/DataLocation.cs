@@ -95,7 +95,8 @@ public static class DataLocation
         if (!Directory.Exists(legacy)) return;
         var (files, failed) = (0, 0);
         foreach (var f in Directory.EnumerateFiles(legacy))
-            if (!Path.GetFileName(f).Equals(Pending, StringComparison.OrdinalIgnoreCase))
+            if (!Path.GetFileName(f).Equals(Pending, StringComparison.OrdinalIgnoreCase)
+                && !Path.GetFileName(f).Equals(DataLock.FileName, StringComparison.OrdinalIgnoreCase))
                 Copy(f, Path.Combine(target, Path.GetFileName(f)), ref files, ref failed);
         foreach (var d in Directory.EnumerateDirectories(legacy))
         {

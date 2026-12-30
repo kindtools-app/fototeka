@@ -16,7 +16,7 @@ public sealed class MtpSource(string devicePath) : IMediaSource, IDisposable
     internal static readonly HashSet<string> SkipFolders = new(StringComparer.OrdinalIgnoreCase) { "Android", "LOST.DIR", "System Volume Information" };
 
     /// <summary>A locked phone shows no storage over MTP (an automatic backup on plugging in would find nothing, silently).</summary>
-    internal static string Locked => T("Telefon nie udostępnia swojej pamięci — odblokuj go (i wybierz „Przesyłanie plików”), potem uruchom backup jeszcze raz.");
+    internal static string Locked => T("Telefon nie udostępnia swojej pamięci — odblokuj go (i wybierz „Przesyłanie plików”), potem uruchom kopię jeszcze raz.");
 
     static dynamic NewShell() => Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
 

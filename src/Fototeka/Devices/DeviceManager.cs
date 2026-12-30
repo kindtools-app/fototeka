@@ -398,7 +398,7 @@ public sealed class DeviceManager : IDisposable
         lock (_lock)
         {
             if (!_connected.TryGetValue(id, out dev)) return T("Urządzenie nie jest podłączone.");
-            if (IsActive(id)) return T("Backup tego urządzenia już trwa.");
+            if (IsActive(id)) return T("Kopiowanie z tego urządzenia już trwa.");
             var c = _configs.FirstOrDefault(x => x.Id == id);
             if (c == null)
             {
@@ -443,7 +443,7 @@ public sealed class DeviceManager : IDisposable
     {
         lock (_lock)
         {
-            if (!_spaceAnswers.TryGetValue(id, out var answer)) return T("Backup tego urządzenia nie czeka na odpowiedź.");
+            if (!_spaceAnswers.TryGetValue(id, out var answer)) return T("Kopiowanie z tego urządzenia nie czeka na odpowiedź.");
             answer.TrySetResult(go);
             return null;
         }

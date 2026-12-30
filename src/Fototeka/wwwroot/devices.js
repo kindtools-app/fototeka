@@ -2,21 +2,50 @@
 
 // ---------------------------------------------------------------- devices: automatic backup
 // Phones (MTP), memory cards, USB sticks and cameras. Per device: auto backup on/off, copy or move, destination.
-const DEV = { list: [], jobs: new Map(), timer: 0, fast: false };
+const DEV = { list: [], jobs: new Map(), timer: 0, fast: false, open: new Map() }; // open: device id → its settings are unfolded
 const DEV_ICON = { phone: '📱', drive: '💾' };
 
-// The badge next to "Urządzenia" while a backup runs: a turning ⟳ and the percentage, which counts up smoothly to each
-// new value (the server is asked every 1.5 s) instead of jumping; built once so the turning does not restart.
-const DEVB = { shown: 0, target: null, from: 0, at: 0, raf: 0 };
-function devBadge(on, pct) {
-  const b = $('#devBadge');
-  if (!on) { b.textContent = ''; b.classList.remove('copying'); DEVB.target = null; return; }
-  if (!b.querySelector('.spin')) b.innerHTML = '<span class="spin">⟳</span><span class="pct"></span>';
-  b.classList.toggle('copying', pct != null);
-  if (pct == null) { b.querySelector('.pct').textContent = ''; DEVB.target = null; return; }
+// (fototeka#92) What the "Urządzenia" button says while something runs, in its coloured badge instead of its name: "⟳ Szukam zdjęć…",
+// "⟳ Kopia 45%", for a moment "✓ Skopiowano 32", then "Urządzenia" again. The percentage counts up smoothly to each new
+// value (the server is asked every 1.5 s) instead of jumping; the badge is built once per state, so the turning does not
+// restart. Narrow window (body.tight2): only ⟳ / ✓ and the percentage; the tooltip says the rest.
+const DEVB = { shown: 0, target: null, from: 0, at: 0, raf: 0, text: null, sum: 0, bad: false, timer: 0 };
+const devBadgeHtml = (st, pct) => `<span${st.spin ? ' class="spin"' : ''}>${st.sym}</span><span class="w"> ${esc(st.text)}</span><span class="pct">${pct || ''}</span>`;
+const DEV_ST = {
+  scan: () => ({ sym: '⟳', spin: true, text: t('Szukam zdjęć…') }),
+  copy: () => ({ sym: '⟳', spin: true, text: t('Kopia') }),
+  sort: () => ({ sym: '⟳', spin: true, text: t('Porządkuję…') }),
+  ask: () => ({ sym: '⏸', text: t('Kopia czeka') }),
+  done: (n) => ({ sym: '✓', text: t('Skopiowano {0}', nf.format(n)) }),
+};
+let headerFit = () => {}; // main.js: how much of the header fits
+function devBadge(state, pct = null, n = 0) {
+  const b = $('#devBadge'), st = state && DEV_ST[state](n), text = st ? st.sym + st.text : '';
+  if (DEVB.text !== text) {
+    DEVB.text = text;
+    b.innerHTML = st ? devBadgeHtml(st) : '';
+    $('#devBtn').classList.toggle('busy', !!st);
+    b.classList.toggle('done', state === 'done');
+    DEVB.target = null;
+    devMinWidth();
+    headerFit();
+  }
+  b.classList.toggle('copying', state === 'copy');
+  if (pct == null) { if (st) b.querySelector('.pct').textContent = ''; DEVB.target = null; return; }
   if (DEVB.target == null) DEVB.shown = pct; // first value: no count-up from 0
   DEVB.from = DEVB.shown; DEVB.target = pct; DEVB.at = performance.now();
   if (!DEVB.raf) DEVB.raf = requestAnimationFrame(devBadgeStep);
+}
+// one width from the search to the end of the copy, so the tabs next to it do not move with every change
+function devMinWidth() {
+  const b = $('#devBadge');
+  b.style.minWidth = '';
+  if (!DEVB.text) return;
+  const now = b.innerHTML;
+  let w = 0;
+  for (const [st, pct] of [[DEV_ST.scan()], [DEV_ST.copy(), ' 100%'], [DEV_ST.done(999)]]) { b.innerHTML = devBadgeHtml(st, pct); w = Math.max(w, b.offsetWidth); }
+  b.innerHTML = now;
+  if (w) b.style.minWidth = w + 'px';
 }
 function devBadgeStep(now) {
   DEVB.raf = 0;
@@ -47,7 +76,7 @@ async function devAskSpace(d) {
   const s = d.job.space;
   const go = await dialog({
     title: t('Mało miejsca na dysku'),
-    body: `<p>${esc(t('Backup {0}: nowe zdjęcia i filmy zajmą {1}. Na dysku {2} jest wolne {3}, więc po kopii zostanie tylko {4}.', d.name, fmtSize(s.needed), s.drive, fmtSize(s.free), fmtSize(s.free - s.needed)))}</p>`
+    body: `<p>${esc(t('Kopia z {0}: nowe zdjęcia i filmy zajmą {1}. Na dysku {2} jest wolne {3}, więc po kopii zostanie tylko {4}.', d.name, fmtSize(s.needed), s.drive, fmtSize(s.free), fmtSize(s.free - s.needed)))}</p>`
       + `<p>${esc(t('Kopiować mimo to?'))}</p>`,
     buttons: [{ label: t('Nie kopiuj'), value: false }, { label: t('Kopiuj'), value: true, primary: true }],
   });
@@ -72,10 +101,11 @@ function devUpdate(list, reminder) {
   const copying = running.filter((d) => d.job.phase === 'copy' && d.job.totalBytes > 0);
   const all = copying.reduce((a, d) => a + d.job.totalBytes, 0);
   const got = copying.reduce((a, d) => a + devBytesDone(d.job), 0);
-  devBadge(running.length > 0, all ? Math.min(99, 100 * got / all) : null);
-  $('#devBtn').title = running.length
-    ? t('Trwa backup: {0}', running.map((d) => d.name).join(', '))
-    : t('Telefony, karty pamięci, aparaty — automatyczny backup zdjęć');
+  const backups = running.filter((d) => d.job.kind !== 'sort'), names = (l) => l.map((d) => d.name).join(', ');
+  $('#devBtn').title = backups.length ? t('Trwa kopiowanie: {0}', names(backups))
+    : running.length ? t('Trwa porządkowanie folderów: {0}', names(running))
+      : t('Telefony, karty pamięci, aparaty — automatyczna kopia zdjęć');
+  if (running.length && DEVB.timer) { clearTimeout(DEVB.timer); DEVB.timer = 0; }
   for (const d of list) {
     if (d.job && d.job.phase === 'ask' && d.job.space && DEV.asked !== d.id + d.job.started) {
       DEV.asked = d.id + d.job.started; // once per backup
@@ -86,7 +116,7 @@ function devUpdate(list, reminder) {
     // a locked phone is tried again every few seconds: quiet, unless a try gets somewhere
     const quiet = d.job && d.job.retry && (devRunning(d) || d.job.waiting);
     if (d.job && prev !== undefined && prev !== key && !quiet) {
-      if (devRunning(d) && d.job.auto && !(prev && prev.startsWith(d.job.started))) toast(t('Automatyczny backup: {0}…', d.name));
+      if (devRunning(d) && d.job.auto && !(prev && prev.startsWith(d.job.started))) toast(t('Automatyczna kopia: {0}…', d.name));
       else if (!devRunning(d) && d.job.kind === 'sort') {
         const j = d.job;
         toast(j.phase === 'error' ? t('Porządkowanie {0}: zatrzymane — {1}', d.name, j.message)
@@ -97,9 +127,10 @@ function devUpdate(list, reminder) {
       }
       else if (!devRunning(d)) {
         const j = d.job;
-        toast(j.phase === 'error' ? t('Backup {0}: błąd — {1}', d.name, j.message)
-          : (j.phase === 'cancelled' ? (j.message ? t('Backup {0}: {1}', d.name, j.message) : t('Backup {0} przerwany: skopiowano {1}, pominięto {2}', d.name, nf.format(j.copied), nf.format(j.skipped)))
-            : t('Backup {0}: skopiowano {1}, pominięto {2}', d.name, nf.format(j.copied), nf.format(j.skipped)))
+        if (j.phase === 'done' && !j.failed) DEVB.sum += j.copied; else DEVB.bad = true;
+        toast(j.phase === 'error' ? t('Kopia z {0}: błąd — {1}', d.name, j.message)
+          : (j.phase === 'cancelled' ? (j.message ? t('Kopia z {0}: {1}', d.name, j.message) : t('Kopia z {0} przerwana: skopiowano {1}, pominięto {2}', d.name, nf.format(j.copied), nf.format(j.skipped)))
+            : t('Kopia z {0}: skopiowano {1}, pominięto {2}', d.name, nf.format(j.copied), nf.format(j.skipped)))
             + (j.moved ? ', ' + t('usunięto z urządzenia {0}', nf.format(j.moved)) : '') + (j.failed ? ', ' + t('błędy: {0}', j.failed) : ''));
         // the backup folder may have been added to the library (also when nothing was new: all skipped); the server
         // adds it a moment after it reports the job done, so ask once more a little later
@@ -107,6 +138,19 @@ function devUpdate(list, reminder) {
       }
     }
     DEV.jobs.set(d.id, key);
+  }
+  if (running.length) {
+    const is = (phase) => backups.some((d) => d.job.phase === phase);
+    // files are copied already while a big phone is still being listed: that is a copy too, without a percentage yet
+    devBadge(is('copy') || backups.some((d) => d.job.phase === 'scan' && d.job.copied > 0) ? 'copy' : is('scan') ? 'scan' : is('ask') ? 'ask' : 'sort',
+      all ? Math.min(99, 100 * got / all) : null);
+  } else if (!DEVB.timer) {
+    // ✓ only when everything went well and something new was copied; the message (toast) tells the other endings
+    if (DEVB.sum && !DEVB.bad) {
+      devBadge('done', null, DEVB.sum);
+      DEVB.timer = setTimeout(() => { DEVB.timer = 0; devBadge(null); }, 10000);
+    } else devBadge(null);
+    DEVB.sum = 0; DEVB.bad = false;
   }
   if (!$('#dev').hidden) { devRender(); devRemindRender(); }
   // a backup started or ended: ask more or less often (only once the regular checks run, see main.js)
@@ -122,7 +166,7 @@ function devStartPolling() {
 }
 
 async function openDevices() {
-  if ($('#dev').hidden) focusKeep('#dev');
+  if ($('#dev').hidden) { focusKeep('#dev'); DEV.open.clear(); }
   $('#dev').hidden = false;
   $('#devList').innerHTML = `<div class="dev-empty">${et('Szukam urządzeń…')}</div>`;
   $('#devList').dataset.ids = ''; // the cards were replaced: the next render must build them again (it stayed on "Szukam…" on reopening)
@@ -132,7 +176,9 @@ async function openDevices() {
 }
 function closeDevices() { $('#dev').hidden = true; focusBack('#dev'); devStartPolling(); }
 
-const devCfgKey = (d) => [d.connected, d.auto, d.mode, d.dest, d.scope, d.layout, d.addToLibrary, d.remind, d.saved, devRunning(d), d.flat].join('|');
+// the reminder is off for all devices (at the top): the switch of each device keeps its setting, but does nothing
+const devNoRemind = () => !!DEV.reminder && !DEV.reminder.enabled;
+const devCfgKey = (d) => [d.connected, d.auto, d.mode, d.dest, d.scope, d.layout, d.addToLibrary, d.remind, d.saved, devRunning(d), d.flat, devNoRemind()].join('|');
 
 function devRender() {
   const box = $('#devList');
@@ -156,7 +202,18 @@ function devRender() {
   }
 }
 
+/** The settings of a device in one sentence; its choices are under "Zmień ustawienia". */
+function devSaysHtml(d) {
+  const all = d.scope === 'all', to = `<b>${esc(d.dest)}</b>`;
+  return d.mode === 'move'
+    ? `${all ? t('Przenosi wszystkie zdjęcia i filmy do: {0}', to) : t('Przenosi zdjęcia z aparatu do: {0}', to)} <span class="warn">${et('Po skopiowaniu znikną z urządzenia.')}</span>`
+    : all ? t('Kopiuje wszystkie zdjęcia i filmy do: {0}', to) : t('Kopiuje zdjęcia z aparatu do: {0}', to);
+}
+const devSetText = (open) => (open ? t('Zwiń ustawienia') + ' ▴' : t('Zmień ustawienia') + ' ▾');
+
 function devCardHtml(d) {
+  if (!DEV.open.has(d.id)) DEV.open.set(d.id, !d.saved); // a new device: unfolded, and it stays so after the first change
+  const open = DEV.open.get(d.id);
   const id = esc(d.id);
   const sel = (name, value, opts) => `<select data-k="${name}">${opts.map(([v, l]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const running = devRunning(d);
@@ -164,28 +221,29 @@ function devCardHtml(d) {
     <div class="dev-top">
       <span class="dev-ic">${DEV_ICON[d.kind] || '💾'}</span>
       <div><div class="dev-name">${esc(d.name)}</div>
-        <div class="dev-sub">${d.kind === 'phone' ? et('Telefon / aparat (MTP)') : et('Karta pamięci / dysk USB')}${d.letter ? ' · ' + esc(d.letter) : ''}</div></div>
+        <div class="dev-sub">${d.kind === 'phone' ? et('Telefon / aparat') : et('Karta pamięci / dysk USB')}${d.letter ? ' · ' + esc(d.letter) : ''}</div></div>
       <span class="spacer"></span>
       <span class="dev-st${d.connected ? ' on' : ''}">${d.connected ? et('podłączone') : et('niepodłączone')}</span>
     </div>
-    <label class="switch"><input type="checkbox" data-k="auto" ${d.auto ? 'checked' : ''}> ${et('Automatyczny backup po podłączeniu')}</label>
-    <div class="dev-grid">
+    <label class="switch"><input type="checkbox" data-k="auto" ${d.auto ? 'checked' : ''}> ${et('Automatyczna kopia po podłączeniu')}</label>
+    <div class="dev-says"><span>${devSaysHtml(d)}</span><button type="button" class="keepw" data-act="set" data-w="${esc(devSetText(true) + '\n' + devSetText(false))}" aria-expanded="${open}">${esc(devSetText(open))}</button></div>
+    <div class="dev-grid"${open ? '' : ' hidden'}>
       <span>${et('Co zrobić')}</span><div class="row">${sel('mode', d.mode, [['copy', et('Kopiuj (zdjęcia zostają na urządzeniu)')], ['move', et('Przenieś (usuń z urządzenia po skopiowaniu)')]])}
         ${d.mode === 'move' ? `<span class="warn">${et('pliki są usuwane z urządzenia')}</span>` : ''}</div>
-      <span>${et('Skąd')}</span><div class="row">${sel('scope', d.scope, [['dcim', et('Zdjęcia z aparatu (folder DCIM)')], ['all', et('Wszystkie zdjęcia i filmy na urządzeniu')]])}</div>
+      <span>${et('Skąd')}</span><div class="row">${sel('scope', d.scope, [['dcim', et('Zdjęcia zrobione aparatem')], ['all', et('Wszystkie zdjęcia i filmy na urządzeniu')]])}</div>
       <span>${et('Dokąd')}</span><div class="row"><span class="path" title="${esc(d.dest)}">${esc(d.dest)}</span>
         <button type="button" data-act="dest">${et('Zmień…')}</button><button type="button" data-act="open" title="${et('Otwórz folder w Eksploratorze')}">📂</button></div>
       <span>${et('Foldery')}</span><div class="row">${sel('layout', d.layout, [['month', et('Rok \\ miesiąc (np. 2024\\2024-07)')], ['device', et('Tak jak na urządzeniu')], ['flat', et('Wszystko w jednym folderze (wolne przy tysiącach zdjęć)')]])}</div>
       ${d.flat > 0 && !running ? `<span></span><div class="row dev-flat"><span>${et('Bezpośrednio w folderze kopii leży {0} {1}.', nf.format(d.flat), plural(d.flat, 'zdjęcie', 'zdjęcia', 'zdjęć'))}</span>
         <button type="button" data-act="sort">${et('Uporządkuj w foldery rok \\ miesiąc…')}</button></div>` : ''}
       <span></span><label class="check"><input type="checkbox" data-k="addToLibrary" ${d.addToLibrary ? 'checked' : ''}> ${et('Pokazuj skopiowane zdjęcia w Fototece')}</label>
-      <span></span><label class="check" title="${et('Okienko przypomnienia, gdy ostatnia kopia z tego urządzenia jest starsza niż ustawiona u góry liczba dni')}"><input type="checkbox" data-k="remind" ${d.remind ? 'checked' : ''}> ${et('Przypominaj o kopii z tego urządzenia')}</label>
+      <span></span><label class="check${devNoRemind() ? ' off' : ''}" title="${et('Okienko przypomnienia, gdy ostatnia kopia z tego urządzenia jest starsza niż ustawiona u góry liczba dni')}"><input type="checkbox" data-k="remind" ${d.remind ? 'checked' : ''}${devNoRemind() ? ' disabled' : ''}> ${devNoRemind() ? et('Przypominaj o kopii z tego urządzenia (przypomnienia są wyłączone u góry)') : et('Przypominaj o kopii z tego urządzenia')}</label>
     </div>
     <div class="dev-acts">
       <div class="dev-last"></div>
       ${d.saved && !d.connected ? `<button type="button" data-act="forget">${et('Zapomnij urządzenie')}</button>` : ''}
       ${running ? `<button type="button" data-act="cancel">${et('Przerwij')}</button>`
-        : `<button type="button" class="primary" data-act="run" ${d.connected ? '' : 'disabled'}>${et('Uruchom backup teraz')}</button>`}
+        : `<button type="button" class="primary" data-act="run" ${d.connected ? '' : 'disabled'}>${d.mode === 'move' ? et('Skopiuj i usuń z urządzenia') : et('Uruchom kopię teraz')}</button>`}
     </div>
     <div class="dev-prog" hidden></div>
   </div>`;
@@ -200,7 +258,7 @@ function devLive(card, d) {
     ? t('Ostatnio: {0} — {1}', fmtDate(d.lastRun), d.lastResult || '') +
       // the last run failed or was cancelled: when the device was last backed up in full (what the reminder counts from)
       (d.lastOk && d.lastOk !== d.lastRun ? ' ' + t('(ostatnia pełna kopia: {0})', fmtDate(d.lastOk)) : '')
-    : (d.saved ? t('Backup jeszcze nie był uruchamiany.') : t('Ustawienia zapiszą się po pierwszej zmianie.'));
+    : (d.saved ? t('Kopii jeszcze nie było.') : t('Ustawienia zapiszą się po pierwszej zmianie.'));
   const pr = card.querySelector('.dev-prog');
   const j = d.job;
   if (!j || (!devRunning(d) && j.phase === 'done' && !j.failed)) { pr.hidden = true; return; }
@@ -275,6 +333,14 @@ $('#devList').addEventListener('click', async (e) => {
   const card = e.target.closest('.dev-card');
   if (!b || !card) return;
   const id = card.dataset.id;
+  if (b.dataset.act === 'set') {
+    const open = !DEV.open.get(id);
+    DEV.open.set(id, open);
+    card.querySelector('.dev-grid').hidden = !open;
+    b.textContent = devSetText(open);
+    b.setAttribute('aria-expanded', open);
+    return;
+  }
   try {
     if (b.dataset.act === 'run') { devUpdate((await post('/api/devices/run', { id })).devices); devStartPolling(); }
     else if (b.dataset.act === 'cancel') await post('/api/devices/cancel', { id });
@@ -286,7 +352,7 @@ $('#devList').addEventListener('click', async (e) => {
         title: t('Uporządkować kopię w foldery rok \\ miesiąc?'),
         body: `<p>${t('{0} {1} z folderu {2} trafi do podfolderów według daty zrobienia, np. {3}.', nf.format(d.flat), plural(d.flat, 'zdjęcie', 'zdjęcia', 'zdjęć'), `<b>${esc(d.dest)}</b>`, '<code>2026\\2026-11</code>')}</p>
           <ul><li>${t('Pliki są tylko {0} — nic nie jest usuwane ani nadpisywane (ta sama nazwa w miesiącu dostaje dopisek „(2)”).', `<b>${et('przenoszone w obrębie tego folderu')}</b>`)}</li>
-          <li>${et('Telefon nie jest używany, a lista skopiowanych plików zostaje zaktualizowana, więc następny backup nie skopiuje ich drugi raz.')}</li>
+          <li>${et('Telefon nie jest używany, a lista skopiowanych plików zostaje zaktualizowana, więc następna kopia nie pobierze ich drugi raz.')}</li>
           <li>${t('Każde przeniesienie jest zapisane w dzienniku w folderze danych Fototeki ({0}).', '<code>Dane\\porzadkowanie</code>')}</li>
           <li>${et('Nowe kopie z tego urządzenia też będą trafiać do folderów rok \\ miesiąc.')}</li></ul>`,
         buttons: [{ label: t('Anuluj'), value: false }, { label: t('Uporządkuj'), value: true }],
@@ -306,6 +372,7 @@ window.addEventListener('keydown', (e) => {
 }, true);
 
 // ---- backup reminder (Reminder.cs): a small window, also while Fototeka is closed (Windows Task Scheduler)
+const remUnit = (n) => plural(n, 'dzień', 'dni', 'dni');
 function devRemindRender() {
   const r = DEV.reminder;
   const box = $('#devRemind');
@@ -315,19 +382,20 @@ function devRemindRender() {
   if (box.dataset.key === key || box.contains(document.activeElement)) return; // don't disturb typing
   box.dataset.key = key;
   box.innerHTML = `<label class="check"><input type="checkbox" id="remOn" ${r.enabled ? 'checked' : ''}> ⏰ ${et('Przypominaj, gdy ostatnia kopia jest starsza niż')}</label>
-    <input type="number" id="remDays" aria-label="${et('Przypominaj, gdy ostatnia kopia jest starsza niż')} (${et('dni')})" min="1" max="3650" value="${r.days}" ${r.enabled ? '' : 'disabled'}> ${et('dni')}
-    <div class="dev-remind-sub">${et('Okienko pojawia się w rogu ekranu także przy zamkniętej Fototece (sprawdzane raz dziennie przez Harmonogram zadań Windows).')}${
+    <input type="number" id="remDays" aria-label="${et('Przypominaj, gdy ostatnia kopia jest starsza niż')} (${et('dni')})" min="1" max="3650" value="${r.days}" ${r.enabled ? '' : 'disabled'}> <span id="remUnit">${esc(remUnit(r.days))}</span>
+    <div class="dev-remind-sub">${et('Okienko pojawia się w rogu ekranu także przy zamkniętej Fototece (raz dziennie).')}${
       r.enabled && r.snoozeUntil && new Date(r.snoozeUntil) > new Date() ? ' ' + et('Odłożone do {0}.', fmtDate(r.snoozeUntil, false)) : ''}</div>`;
 }
 async function devReminder(patch) {
   try { const r = await post('/api/devices/reminder', patch); $('#devRemind').dataset.key = ''; devUpdate(r.devices, r.reminder); }
   catch (err) { showError(err); $('#devRemind').dataset.key = ''; devRemindRender(); }
 }
+$('#devRemind').addEventListener('input', (e) => { if (e.target.id === 'remDays') $('#remUnit').textContent = remUnit(+e.target.value); });
 $('#devRemind').addEventListener('change', (e) => {
   if (e.target.id === 'remOn') devReminder({ enabled: e.target.checked });
   else if (e.target.id === 'remDays') {
     const n = Math.round(+e.target.value);
-    if (n >= 1 && n <= 3650) devReminder({ days: n }); else { e.target.value = DEV.reminder.days; }
+    if (n >= 1 && n <= 3650) devReminder({ days: n }); else { e.target.value = DEV.reminder.days; $('#remUnit').textContent = remUnit(DEV.reminder.days); }
   }
 });
 

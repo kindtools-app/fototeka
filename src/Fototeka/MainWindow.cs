@@ -14,7 +14,7 @@ namespace Fototeka;
 /// The page asks the host (chrome.webview.postMessage) to drag, resize, minimize, maximize or close the window;
 /// the host sends the window state back so the page can switch the maximize/restore icon.
 /// </summary>
-public sealed class MainWindow : Window
+public sealed class MainWindow : Window, IDisposable
 {
     WebView2 _web = NewWebView(); // replaced by a new one when the WebView2 browser process dies
     readonly Grid _layers = new();
@@ -50,7 +50,7 @@ public sealed class MainWindow : Window
         _layers.Children.Add(_web);
         _layers.Children.Add(_player.View); // native video window above the page, at the rectangle the page reports
         _root.Child = _layers;
-        Closed += (_, _) => { _fitTimer?.Stop(); _player.Dispose(); };
+        Closed += (_, _) => Dispose();
         Content = _root;
 
         // Client area covers the whole window (no caption). The standard window style stays, so Aero Snap,
@@ -672,6 +672,13 @@ public sealed class MainWindow : Window
 
     [StructLayout(LayoutKind.Sequential)]
     struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+
+    /// <summary>Runs when the window is closed.</summary>
+    public void Dispose()
+    {
+        _fitTimer?.Stop();
+        _player.Dispose();
+    }
 
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, IntPtr lParam);

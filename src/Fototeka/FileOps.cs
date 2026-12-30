@@ -302,6 +302,113 @@ public static class FileOps
         return failed;
     }
 
+    const int FirstPart = 20, SmallestPart = 5, BiggestPart = 200;
+
+    /// <summary>
+    /// Sends many files to the Recycle Bin in parts of about half a second, so the page can show how far it is and stop
+    /// between them. Files on a drive without a Recycle Bin go at the end as one list: Windows asks there whether to
+    /// delete them for good, and it must ask once, not for every part.
+    /// </summary>
+    /// <param name="gone">how many files of the part being deleted are gone so far (from another thread)</param>
+    /// <param name="partDone">a part and the reasons for its files that could not go (see <see cref="RecycleEach"/>)</param>
+    public static void RecycleInParts(IReadOnlyList<string> paths, Action<int> gone, Action<IReadOnlyList<string>, Dictionary<string, string>> partDone,
+        CancellationToken ct, Action<IReadOnlyList<string>>? recycle = null, Func<string, bool>? hasBin = null)
+    {
+        recycle ??= Recycle;
+        hasBin ??= HasRecycleBin;
+        var bins = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        bool Bin(string path)
+        {
+            var root = Path.GetPathRoot(path) ?? "";
+            return bins.TryGetValue(root, out var has) ? has : bins[root] = hasBin(root);
+        }
+        string? refused = null; // the user's "no": the rest is not asked about again
+        void Send(IReadOnlyList<string> part)
+        {
+            try { recycle(part); }
+            catch (RecycleAbortedException ex) { refused = ex.Message; throw; }
+        }
+        void Part(IReadOnlyList<string> part)
+        {
+            Dictionary<string, string> why;
+            using (new GoneWatch(part, gone)) why = RecycleEach(part, Send);
+            partDone(part, why);
+        }
+
+        var inParts = paths.Where(Bin).ToList();
+        var atOnce = paths.Where(p => !Bin(p)).ToList();
+        for (int at = 0, size = FirstPart; at < inParts.Count && refused == null; )
+        {
+            if (ct.IsCancellationRequested) return;
+            var part = inParts.GetRange(at, Math.Min(size, inParts.Count - at));
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Part(part);
+            at += part.Count;
+            if (clock.ElapsedMilliseconds < 250) size = Math.Min(size * 2, BiggestPart);
+            else if (clock.ElapsedMilliseconds > 800) size = Math.Max(size / 2, SmallestPart);
+            if (refused != null) atOnce.InsertRange(0, inParts.Skip(at));
+        }
+        if (atOnce.Count == 0 || ct.IsCancellationRequested) return;
+        if (refused != null) partDone(atOnce, atOnce.ToDictionary(p => p, _ => refused, StringComparer.OrdinalIgnoreCase));
+        else Part(atOnce);
+    }
+
+    /// <summary>Counts how many files of a list being deleted are gone already (Windows takes them in order).</summary>
+    sealed class GoneWatch : IDisposable
+    {
+        readonly Timer _timer;
+        readonly object _lock = new();
+        bool _over;
+        int _n;
+
+        public GoneWatch(IReadOnlyList<string> files, Action<int> gone) => _timer = new Timer(_ =>
+        {
+            if (!Monitor.TryEnter(_lock)) return; // the last look still runs
+            try
+            {
+                if (_over) return;
+                while (_n < files.Count && !File.Exists(files[_n])) _n++;
+                gone(_n);
+            }
+            finally { Monitor.Exit(_lock); }
+        }, null, 300, 300);
+
+        public void Dispose()
+        {
+            _timer.Dispose();
+            lock (_lock) _over = true;
+        }
+    }
+
+    /// <summary>Does this drive keep deleted files in the Recycle Bin? False when it is not sure (network, USB stick, card,
+    /// "Don't move files to the Recycle Bin" set for the drive or by a policy).</summary>
+    static bool HasRecycleBin(string root)
+    {
+        try
+        {
+            if (new DriveInfo(root).DriveType != DriveType.Fixed) return false;
+            const string explorer = @"Software\Microsoft\Windows\CurrentVersion\";
+            static bool On(Microsoft.Win32.RegistryKey hive, string key, string value)
+            {
+                using var k = hive.OpenSubKey(key);
+                return k?.GetValue(value) is int and not 0;
+            }
+            const string policy = explorer + @"Policies\Explorer";
+            if (On(Microsoft.Win32.Registry.CurrentUser, policy, "NoRecycleFiles") || On(Microsoft.Win32.Registry.LocalMachine, policy, "NoRecycleFiles")) return false;
+            var name = new System.Text.StringBuilder(64); // \?\Volume{…}\
+            if (!GetVolumeNameForVolumeMountPoint(root, name, name.Capacity)) return false;
+            var volume = name.ToString();
+            int from = volume.IndexOf('{'), to = volume.IndexOf('}');
+            return from > 0 && to > from
+                && !On(Microsoft.Win32.Registry.CurrentUser, explorer + @"Explorer\BitBucket\Volume\" + volume[from..(to + 1)], "NukeOnDelete");
+        }
+        catch (Exception ex) { LogQuiet("czy dysk ma Kosz", ex); return false; }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool GetVolumeNameForVolumeMountPoint(string mountPoint, System.Text.StringBuilder name, int length);
+
     /// <summary>The user answered "no" to a question of Windows.</summary>
     public sealed class RecycleAbortedException(string message) : IOException(message);
 

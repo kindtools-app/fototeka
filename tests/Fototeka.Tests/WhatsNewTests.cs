@@ -59,6 +59,7 @@ public class WhatsNewTests
     [InlineData("1.5.6", "1.6.1", "1.6.1 1.6.0")]
     [InlineData("1.5.7", "1.6.1", "1.6.1 1.6.0")]
     [InlineData("1.6.0", "1.6.1", "1.6.1")]
+    [InlineData("1.6.0", "1.7.0", "1.7.0 1.6.1")]
     [InlineData("1.4.1", "1.5.6", "1.5.6 1.5.5")]
     public void Update_lists_at_most_the_two_newest_versions(string from, string to, string listed)
     {

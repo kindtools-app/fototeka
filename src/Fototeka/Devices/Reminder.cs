@@ -62,7 +62,8 @@ public static class Reminder
     {
         var lang = I18n.Lang;
         var format = lang switch { "de" => "d. MMMM yyyy", "es" => "d 'de' MMMM 'de' yyyy", _ => "d MMMM yyyy" };
-        return T(": ostatnia kopia {0} dni temu ({1}).", d.Days, d.LastRun.ToString(format, CultureInfo.GetCultureInfo(lang)));
+        var date = d.LastRun.ToString(format, CultureInfo.GetCultureInfo(lang));
+        return d.Days == 1 ? T(": ostatnia kopia 1 dzień temu ({0}).", date) : T(": ostatnia kopia {0} dni temu ({1}).", d.Days, date);
     }
 
     /// <summary>Devices whose last complete backup is older than the set number of days (never backed up ones are not counted).</summary>

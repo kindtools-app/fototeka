@@ -125,26 +125,19 @@ public static class Browse
     {
         var until = DateTime.UtcNow + (budget ?? TimeSpan.FromSeconds(4));
         int photos = 0, videos = 0, folders = 0;
-        var stack = new Stack<string>();
-        stack.Push(path);
-        while (stack.Count > 0)
+        // same rules as the scanner: <root>\duplicates and album folders are skipped (a "duplicates" deeper down is the user's own)
+        bool Skip(string dir) => dir.Equals(Library.DupFolderFor(path), StringComparison.OrdinalIgnoreCase) || Albums.IsAlbum(dir);
+        if (Skip(path)) return new Count(0, 0, 0, false);
+        foreach (var folder in FolderWalk.Folders(path, Skip, skipErrors: true))
         {
             if (ct.IsCancellationRequested || DateTime.UtcNow > until) return new Count(photos, videos, folders, true);
-            var dir = stack.Pop();
-            // same rules as the scanner: <root>\duplicates and album folders are skipped (a "duplicates" deeper down is the user's own)
-            if (dir.Equals(Library.DupFolderFor(path), StringComparison.OrdinalIgnoreCase) || Albums.IsAlbum(dir)) continue;
             folders++;
-            try
+            foreach (var f in folder.Files)
             {
-                foreach (var f in Directory.EnumerateFiles(dir, "*", Shallow))
-                {
-                    var ext = System.IO.Path.GetExtension(f);
-                    if (Library.ImageExtensions.Contains(ext)) photos++;
-                    else if (Library.VideoExtensions.Contains(ext)) videos++;
-                }
-                foreach (var d in Directory.EnumerateDirectories(dir, "*", Shallow)) stack.Push(d);
+                var ext = System.IO.Path.GetExtension(f);
+                if (Library.ImageExtensions.Contains(ext)) photos++;
+                else if (Library.VideoExtensions.Contains(ext)) videos++;
             }
-            catch { /* access denied */ }
         }
         return new Count(photos, videos, folders, false);
     }

@@ -1,7 +1,24 @@
 'use strict';
 
 // ---------------------------------------------------------------- map heatmap
+let mapHeatOn = pref('mapHeat', true) !== false;
 let map = null, heatLayer = null, clusterLayer = null, mapFitted = false;
+
+// The world repeats sideways on the map, and a photo is drawn once: in the copy of the world nearest to the middle of the
+// view. So with the 180° line in view (Fiji, Samoa) the photos of both its sides are there.
+const lngNear = (lo, mid) => lo + 360 * Math.round((mid - lo) / 360);
+const mapLL = (p) => [p.la, lngNear(p.lo, map.getCenter().lng)];
+/** The smallest area with all these photos: across the 180° line when that is the shorter way round.
+ * mid: in the copy of the world nearest to this longitude. */
+function mapBox(photos, mid = 0) {
+  const lo = photos.map((p) => p.lo).sort((a, b) => a - b);
+  let from = lo[0], gap = from + 360 - lo[lo.length - 1]; // the widest empty strip; the area begins behind it
+  for (let i = 1; i < lo.length; i++) if (lo[i] - lo[i - 1] > gap) { gap = lo[i] - lo[i - 1]; from = lo[i]; }
+  const width = 360 - gap, west = lngNear(from + width / 2, mid) - width / 2;
+  let s = 90, n = -90;
+  for (const p of photos) { s = Math.min(s, p.la); n = Math.max(n, p.la); }
+  return L.latLngBounds([s, west], [n, west + width]);
+}
 
 // leaflet.heat redraws on every move / resize of the map and throws (getImageData, width 0) when the map has no size:
 // tab hidden, window minimized or being resized. Skip that redraw; the next one with a real size draws the heatmap.
@@ -85,10 +102,11 @@ function renderMap() {
     });
   }
   map.invalidateSize();
+  mapLostDraw();
 
   if (!gps.length) {
     empty.hidden = false;
-    if (S.photos.length) empty.textContent = t('Żadne zdjęcie nie ma współrzędnych GPS w EXIF.');
+    if (S.photos.length) empty.innerHTML = `<div class="empty-f"><b>${et('Tych plików nie da się pokazać na mapie')}</b><span>${esc(noPlaceWhy())}</span></div>`;
     else empty.innerHTML = noPhotosHtml();
     $('#mapCount').textContent = '';
     mapPts = []; mapSideKey = '';
@@ -113,15 +131,15 @@ function drawMapLayers() {
   if (!map) return;
   const pts = mapPhotos();
   const withGps = S.photos.filter((p) => p.la != null).length;
-  $('#mapCount').textContent = t('{0} na mapie', countText(pts)) + ' · ' + t('GPS ma {0} z {1}', nf.format(withGps), nf.format(S.photos.length));
+  $('#mapCount').innerHTML = wholeLibrary() + ' · ' + esc(t('{0} na mapie', countText(pts)) + ' · ' + t('GPS ma {0} z {1}', nf.format(withGps), nf.format(S.photos.length)));
 
   if (heatLayer) { map.removeLayer(heatLayer); heatLayer = null; }
 
   mapPts = sortList(pts);
   // leaflet.heat throws when the map has no size yet (window being resized); thumbnails must still render
-  if ($('#mapHeat').checked && L.heatLayer && map.getSize().x > 0) {
+  if (mapHeatOn && L.heatLayer && map.getSize().x > 0) {
     try {
-      heatLayer = L.heatLayer(pts.map((p) => [p.la, p.lo, 1]), {
+      heatLayer = L.heatLayer(heatPts(), {
         radius: 20, blur: 16, maxZoom: 8, max: 3, minOpacity: 0.4,
         gradient: { 0.2: '#2c7bb6', 0.4: '#00a6ca', 0.6: '#90eb9d', 0.8: '#f9d057', 1: '#d7191c' },
       }).addTo(map);
@@ -129,8 +147,10 @@ function drawMapLayers() {
   }
   mapSideKey = '';
   if (!mapFitted && pts.length) {
-    const b = L.latLngBounds(pts.map((p) => [p.la, p.lo]));
-    map.fitBounds(b.pad(0.1), { maxZoom: 13 });
+    // all the photos of the chosen year (or all years) fit on the map. Leaflet ignores a move while the wheel's zoom runs:
+    // then right after it, to the photos chosen by that time
+    const fit = () => { if (mapPts.length) map.fitBounds(mapBox(mapPts).pad(0.1), { maxZoom: 13 }); };
+    if (map._animatingZoom) map.once('moveend', fit); else fit();
     mapFitted = true;
   }
   refreshMapView();
@@ -141,9 +161,13 @@ const MC_CELL = 76;   // grid cell (px) at the current zoom
 const MC_SIZE = 58;   // marker thumbnail size (px)
 const MC_MAXZOOM = 18;
 let mapPts = [], mapClusters = [];
+let heatAt = []; // where the colours are now
+const heatPts = () => (heatAt = mapPts.map((p) => [...mapLL(p), 1]));
 
 function refreshMapView() {
   if (!map) return;
+  // some photos are now nearer in another copy of the world
+  if (heatLayer) { const was = heatAt; if (heatPts().some((x, i) => x[1] !== was[i][1])) heatLayer.setLatLngs(heatAt); }
   drawClusters();
   renderMapSide();
 }
@@ -153,8 +177,9 @@ function clusterPhotos() {
   const b = map.getBounds().pad(0.3);
   const cells = new Map();
   for (const p of mapPts) {
-    if (!b.contains([p.la, p.lo])) continue;
-    const pt = map.project([p.la, p.lo], z);
+    const ll = mapLL(p);
+    if (!b.contains(ll)) continue;
+    const pt = map.project(ll, z);
     const key = Math.floor(pt.x / MC_CELL) + ':' + Math.floor(pt.y / MC_CELL);
     let c = cells.get(key);
     if (!c) cells.set(key, (c = { items: [], x: 0, y: 0 }));
@@ -205,7 +230,7 @@ function clusterTip(c) {
 function openCluster(c) {
   const n = c.items.length;
   if (n === 1) { openItem(c.items, 0); return; }
-  const b = L.latLngBounds(c.items.map((p) => [p.la, p.lo]));
+  const b = mapBox(c.items, c.ll.lng);
   const same = b.getNorthEast().distanceTo(b.getSouthWest()) < 5; // metres: same spot, zooming would not split it
   if (same || map.getZoom() >= MC_MAXZOOM) openItem(c.items, 0);
   else map.fitBounds(b, { padding: [70, 70], maxZoom: MC_MAXZOOM });
@@ -233,7 +258,7 @@ function tipPlace(y, tip) {
 function drawClusters() {
   const old = clusterMarkers;
   clusterMarkers = new Map();
-  mapClusters = $('#mapPoints').checked && mapPts.length ? clusterPhotos() : [];
+  mapClusters = mapPts.length ? clusterPhotos() : [];
   if (!clusterLayer) clusterLayer = L.layerGroup().addTo(map);
   const fresh = [];
   for (const c of mapClusters) {
@@ -262,11 +287,8 @@ const MAP_SIDE_MAX = 400;
 let mapSideKey = '';
 
 function renderMapSide() {
-  const side = $('#mapSide');
-  side.hidden = !$('#mapSideOn').checked;
-  if (side.hidden) return;
   const b = map.getBounds();
-  const list = mapPts.filter((p) => b.contains([p.la, p.lo]));
+  const list = mapPts.filter((p) => b.contains(mapLL(p)));
   const key = list.length + ':' + list.map((p) => p.id).join(',');
   if (key === mapSideKey) return;
   mapSideKey = key;
@@ -274,8 +296,8 @@ function renderMapSide() {
     ? t('W widocznym obszarze: {0}', `<b>${countText(list)}</b>`)
     : esc(t('Brak zdjęć w widocznym obszarze.'));
   const grid = $('#mapSideGrid');
-  grid.innerHTML = list.slice(0, MAP_SIDE_MAX).map((p, i) => `<div class="mt" data-i="${i}" title="${esc(p.n)} · ${esc(fmtDate(p.t))}">`
-    + `<img loading="lazy" decoding="async" src="${thumbUrl(p)}" alt="">${p.v ? `<span class="vb">▶ ${fmtDur(p.du)}</span>` : ''}</div>`).join('')
+  grid.innerHTML = list.slice(0, MAP_SIDE_MAX).map((p, i) => `<div class="mt${p.v ? ' video' : ''}" data-i="${i}" title="${esc(p.n)} · ${esc(fmtDate(p.t))}">`
+    + `<img loading="lazy" decoding="async" src="${thumbUrl(p)}" alt=""></div>`).join('')
     + (list.length > MAP_SIDE_MAX ? `<div class="more">… ${esc(t('i {0} więcej. Przybliż mapę albo użyj „Pokaż zdjęcia z widocznego obszaru”.', nf.format(list.length - MAP_SIDE_MAX)))}</div>` : '');
   grid.scrollTop = 0;
   grid._list = list;
@@ -284,7 +306,7 @@ function renderMapSide() {
 let hiMarker = null;
 function mapHighlight(p) {
   if (hiMarker) { map.removeLayer(hiMarker); hiMarker = null; }
-  if (p) hiMarker = L.circleMarker([p.la, p.lo], { radius: 14, weight: 3, color: '#fff', fillColor: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#60cdff', fillOpacity: 0.6, interactive: false }).addTo(map);
+  if (p) hiMarker = L.circleMarker(mapLL(p), { radius: 14, weight: 3, color: '#fff', fillColor: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#60cdff', fillOpacity: 0.6, interactive: false }).addTo(map);
 }
 $('#mapSideGrid').addEventListener('click', (e) => {
   const el = e.target.closest('.mt');
@@ -296,24 +318,80 @@ $('#mapSideGrid').addEventListener('mouseover', (e) => {
 });
 $('#mapSideGrid').addEventListener('mouseleave', () => mapHighlight(null));
 
-$('#mapYear').addEventListener('change', () => { mapFitted = false; drawMapLayers(); });
-$('#mapHeat').addEventListener('change', drawMapLayers);
-$('#mapPoints').addEventListener('change', drawClusters);
-$('#mapSideOn').addEventListener('change', () => { mapSideKey = ''; renderMapSide(); map && map.invalidateSize(); });
+$('#mapYear').addEventListener('change', () => { mapFitted = false; mapChoice(); });
+// the colours: a button on the map itself, pressed while they are on; remembered, also after a restart
+function mapHeatSync() {
+  $('#mapHeat').classList.toggle('on', mapHeatOn);
+  $('#mapHeat').setAttribute('aria-pressed', mapHeatOn);
+}
+$('#mapHeat').addEventListener('click', () => {
+  setPref('mapHeat', mapHeatOn = !mapHeatOn);
+  mapHeatSync();
+  drawMapLayers();
+});
+mapHeatSync();
 $('#mapArea').addEventListener('click', () => {
   if (!map) return;
   const b = map.getBounds();
-  // the grid shows exactly what the map counted (photos.js switches the other filters off)
-  applyMapFilter({ type: 'bounds', b: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], year: +$('#mapYear').value || 0, kind: S.mapKind });
+  openArea({ b: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], year: +$('#mapYear').value || 0, kind: S.mapKind }); // picked.js
 });
 
-initKindSeg('#mapKindSeg', 'mapKind', drawMapLayers);
+const syncMapKind = initKindSeg('#mapKindSeg', 'mapKind', mapChoice);
+
+// ---- "Pokaż na mapie" of a photo that the year or the kinds chosen on the map hide: the map would show nothing there.
+// A message in its place says why and offers to show everything; the map's own choice changes only on a click.
+// The same place says it when nothing of the chosen kinds and year has a location: an empty map looks like a mistake.
+let mapLost = null; // the id of that photo (0 is a photo too: the first one of the library)
+const mapGoTo = (p) => { mapFitted = true; map.setView([p.la, p.lo], 15); };
+
+function mapLostDraw() {
+  const p = S.byId.get(mapLost), box = $('#mapLost');
+  if (!p || p.la == null || mapPhotos().includes(p)) mapLost = null;
+  const lost = mapLost != null;
+  const [why, more] = lost ? [t('Tego zdjęcia nie ma teraz na mapie')] : mapNoneText();
+  box.hidden = !why;
+  $('#mapArea').disabled = !!why;
+  $('#mapSide').classList.toggle('lost', !!why); // it lists what the covered map shows
+  if (!why) return;
+  const chosen = [$('#mapYear').value && t('rok {0}', $('#mapYear').value), kindText(S.mapKind) && t('tylko {0}', kindText(S.mapKind))].filter(Boolean).join(' · ');
+  box.innerHTML = `<div class="empty-f"><b>${esc(why)}</b>${more ? `<span>${esc(more)}</span>` : ''}<span>${esc(t('Na mapie wybrano: {0}.', chosen))}</span>`
+    + `<div><button type="button" class="primary">${et('Pokaż wszystkie lata i rodzaje')}</button></div></div>`;
+}
+const noPlaceWhy = () => t('Nie mają zapisanej lokalizacji (GPS). Telefon zapisuje ją tylko wtedy, gdy w ustawieniach aparatu jest włączona lokalizacja.');
+/** Why the map is empty with the chosen year and kinds: [what, why]; [] when it is not, or no file at all has a location (#mapEmpty says that). */
+function mapNoneText() {
+  if (mapPhotos().length || !S.photos.some((p) => p.la != null)) return [];
+  const y = +$('#mapYear').value;
+  if (!S.photos.some((p) => (!y || p.y === y) && kindHas(S.mapKind, p))) return [t('W bibliotece nie ma takich plików')];
+  return [S.mapKind === 'vid' ? t('Tych filmów nie da się pokazać na mapie')
+    : S.mapKind === 'img' ? t('Tych zdjęć nie da się pokazać na mapie') : t('Tych plików nie da się pokazać na mapie'), noPlaceWhy()];
+}
+function mapLostOff() { if (mapLost != null) { mapLost = null; mapLostDraw(); } }
+/** Another year or kind chosen on the map: the message goes, and the map shows the photo if it is there now. */
+function mapChoice() {
+  const p = S.byId.get(mapLost);
+  mapLost = null;
+  mapLostDraw();
+  if (p && map) { if (mapPhotos().includes(p)) mapGoTo(p); else mapFitted = false; }
+  drawMapLayers();
+}
+$('#mapLost').addEventListener('click', (e) => {
+  if (!e.target.closest('button')) return;
+  $('#mapYear').value = '';
+  S.mapKind = 'all';
+  syncMapKind();
+  mapChoice();
+});
 
 function showOnMap(p) {
   closeLightbox();
   S.mapKeepView = true;
+  mapLost = p.id;
+  mapFitted = true; // no fitting to all photos first: while that zoom runs, Leaflet ignores the move to this one
   setView('map');
-  if (map) { mapFitted = true; map.setView([p.la, p.lo], 15); }
+  if (!map) return;
+  mapGoTo(p);
+  mapLostDraw(); // the tab may have been drawn before
 }
 
 // Arrows move the map and + / - zoom it at once, without a click on it first (then Leaflet's own keys do the same)

@@ -28,7 +28,7 @@ public static class RequestWatch
             var path = ctx.Request.Path.Value ?? "";
             if (path.StartsWith("/api/pick", StringComparison.Ordinal) || path.StartsWith("/api/view", StringComparison.Ordinal) || path.StartsWith("/api/motion", StringComparison.Ordinal)) { await next(); return; }
             var id = Interlocked.Increment(ref _next);
-            Active[id] = new Entry { What = $"{ctx.Request.Method} {path}{ctx.Request.QueryString} (host {ctx.Request.Host.Host})", Start = DateTime.UtcNow };
+            Active[id] = new Entry { What = $"{ctx.Request.Method} {LogPath(path)} (host {ctx.Request.Host.Host})", Start = DateTime.UtcNow };
             try { await next(); }
             finally
             {
@@ -36,6 +36,18 @@ public static class RequestWatch
                     FileOps.Log($"zapytanie zakończone po {(DateTime.UtcNow - e.Start).TotalSeconds:0} s: {e.What}");
             }
         });
+    }
+
+    /// <summary>The path as it may stand in the log, which people attach to bug reports: never the query (search text,
+    /// folder paths, this run's key), and of a map tile only that it is one (its numbers say where the photos were taken).</summary>
+    internal static string LogPath(string path) =>
+        path.StartsWith("/api/tile/", StringComparison.OrdinalIgnoreCase) ? "/api/tile" : path;
+
+    /// <summary>A message from the page without the key of this run (it is part of the picture addresses).</summary>
+    internal static string LogMessage(string message)
+    {
+        var m = System.Text.RegularExpressions.Regex.Replace(message, @"([?&]k=)[^&\s:)]+", "$1…");
+        return m.Length > 600 ? m[..600] : m;
     }
 
     static void Check()
@@ -52,8 +64,7 @@ public static class RequestWatch
     {
         app.MapPost("/api/clientlog", (ClientLog req) =>
         {
-            var m = req.Message ?? "";
-            FileOps.Log("strona: " + (m.Length > 600 ? m[..600] : m));
+            FileOps.Log("strona: " + LogMessage(req.Message ?? ""));
             return Results.Json(new { ok = true });
         });
     }

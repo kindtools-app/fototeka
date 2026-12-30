@@ -58,6 +58,16 @@ public static class Program
         Directory.CreateDirectory(DataDir);
         FileOps.LogDir = DataDir;
         I18n.Init(DataDir);
+        // the same data folder open on another Windows account or computer: stop before anything is read or written there
+        using var dataLock = DataLock.TryAcquire(DataDir, TimeSpan.FromSeconds(2));
+        if (dataLock == null)
+        {
+            FileOps.Log("start: ten folder danych jest już otwarty w Fototece na innym koncie Windows albo komputerze, koniec");
+            System.Windows.MessageBox.Show(
+                T("Fototeka z tym samym folderem danych działa już na innym koncie Windows albo na innym komputerze. Zamknij ją tam i spróbuj ponownie.") + "\n\n" + DataDir,
+                "Fototeka", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+            return;
+        }
         FileOps.Log($"start: {Environment.ProcessPath} (zbudowano {File.GetLastWriteTime(Environment.ProcessPath ?? ""):yyyy-MM-dd HH:mm}), dane: {DataDir}");
         // VLC frame grabs go to the data folder's own temp folder, not %TEMP% on (a nearly full) C:
         VideoFrame.TempRoot = Path.Combine(DataDir, "temp");
@@ -123,6 +133,7 @@ public static class Program
         app.Run(window);
         menuCts.Cancel();
         Jobs.StopAll(TimeSpan.FromSeconds(5));
+        library.PhotoAlbums.Flush();
         if (SaveWatch.Now != null && SaveWatch.RetryNow() is { } lost) FileOps.Log($"zamknięto z niezapisanymi zmianami: {lost.Reason} {lost.Drive}");
 
         web.StopAsync(new CancellationTokenSource(TimeSpan.FromSeconds(2)).Token).GetAwaiter().GetResult();

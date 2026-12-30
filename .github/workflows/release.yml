@@ -2,22 +2,23 @@
 # with it and SHA256SUMS.txt. Nothing is published until the draft is opened and "Publish release" is pressed.
 # Anyone can then check a download with:  gh attestation verify Fototeka.exe --repo ${{ github.repository }}
 # The MSIX for the Store is built locally (packaging/build-msix.ps1), because Partner Center signs it.
+# Two jobs: the first runs the tests and all the packages they use, and may only read the repository; the second gets the
+# finished exe and is the only one that may sign it and write the release. Actions are pinned to a commit (see ci.yml).
 name: Release
 on:
   push:
     tags: ['v*']
 permissions:
-  contents: write      # create the draft release
-  id-token: write      # sign the attestation
-  attestations: write  # store the attestation
+  contents: read
 jobs:
-  release:
+  build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           submodules: true
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: 10.0.x
       - name: AI model files (for the AI tests; the app downloads them at run time)
@@ -27,12 +28,13 @@ jobs:
         run: gh release download models-1 --repo ${{ github.repository }} --dir models --pattern '*.onnx'
       - name: Check the tag matches the version
         shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          $version = '${{ github.ref_name }}'.TrimStart('v')
+          $version = $env:TAG.TrimStart('v')
           if ((Select-String -Path Directory.Build.props -Pattern "<Version>$([regex]::Escape($version))</Version>" -Quiet) -ne $true) {
-            throw "Tag ${{ github.ref_name }} does not match <Version> in Directory.Build.props"
+            throw "Tag $env:TAG does not match <Version> in Directory.Build.props"
           }
-          "VERSION=$version" >> $env:GITHUB_ENV
       - name: Test
         run: dotnet test tests/Fototeka.Tests -c Release
       - name: Build the exe
@@ -42,13 +44,34 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
           $hash = (Get-FileHash dist/Fototeka.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Fototeka.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # create the draft release
+      id-token: write      # sign the attestation
+      attestations: write  # store the attestation
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Check the exe against its checksum
+        working-directory: dist
+        run: tr -d '\r' < SHA256SUMS.txt | sha256sum --check --strict -
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:
           subject-path: dist/Fototeka.exe
       - name: Draft release
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh release create '${{ github.ref_name }}' --draft --verify-tag --title "${{ env.VERSION }}" --generate-notes `
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "${TAG#v}" --generate-notes \
             dist/Fototeka.exe dist/SHA256SUMS.txt

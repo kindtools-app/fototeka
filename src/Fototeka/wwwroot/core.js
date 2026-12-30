@@ -107,8 +107,8 @@ const S = {
   roots: [],
   missing: [],
   missingAsked: false,
-  kind: pref('kind', 'all'),       // 'all' or the chosen kinds joined with commas, e.g. 'img,vid' (photos.js: KINDS)
-  mapKind: pref('mapKind', 'all'), // the map's own choice, same form as kind (older "mine" = 'img,vid')
+  kind: 'all',                     // 'all' or the chosen kinds joined with commas, e.g. 'img,vid' (photos.js: KINDS); not kept for the next start, like every other filter
+  mapKind: 'all',                  // the map's own choice, same form as kind
   player: pref('player', 'app'),   // app | vlc | default
   vlc: false,             // VLC is installed
   vlcEmbed: false,        // videos play inside the app window through VLC (lightbox.js)
@@ -129,15 +129,17 @@ const S = {
   aiErr: '',              // last AI search failure (not kept: the same text is asked again later)…
   aiErrQ: null,           // …and the text it belongs to
   f: { cam: '', gps: '', from: '', to: '', motion: false, noexif: false, noprev: false },
-  filter: null,           // {type:'bounds', b:[s,w,n,e], year, kind}
+  filter: null,           // only while an area of the map is shown (picked.js): {type:'bounds', b:[s,w,n,e], year, kind}
   period: null,           // {y} | {y,m} | {y,m,d} — chosen in the calendar navigator
   cal: { level: 'years', y: 0, m: 1 },
+  fold: null,             // [{d, own, not}…] — folders chosen in the folder tree (tree.js); [] = none
+  side: pref('side', 'cal') === 'tree' ? 'tree' : 'cal', // left panel: calendar | folder tree
+  album: null,            // {id, name, view, ids, add, miss} — an open album (picked.js)
   list: [],               // items currently shown in the grid (ordered)
   sel: new Set(),         // selected item ids in the grid
   lastSel: -1,
   dirty: allDirty(),
   mapKeepView: false,     // next map render keeps the current position (no fit to all photos)
-  smartOpen: null,        // {name, key} of the smart album opened / saved last (smart.js)
   // name | content | similar. 1.4.0: identical content is the default (new key, so it is the default for everyone once)
   dupMode: pref('dupMode2', 'content'),
   dupGroups: [],
@@ -166,7 +168,7 @@ async function api(path, opts) {
   const r = await fetch(path, opts);
   let body = null;
   try { body = await r.json(); } catch { /* ignore */ }
-  if (!r.ok) throw new Error((body && body.error) || ('HTTP ' + r.status));
+  if (!r.ok) throw Object.assign(new Error((body && body.error) || ('HTTP ' + r.status)), { status: r.status });
   return body;
 }
 // every POST carries X-Fototeka; the server refuses API POSTs without it (protection against other web pages)
@@ -203,6 +205,7 @@ function fmtDate(t, withTime = true) {
 }
 const zdjec = (n) => `${nf.format(n)} ${plural(n, 'zdjęcie', 'zdjęcia', 'zdjęć')}`;
 const plikow = (n) => `${nf.format(n)} ${plural(n, 'plik', 'pliki', 'plików')}`;
+const zPlikow = (n) => `${nf.format(n)} ${plural(n, 'pliku', 'plików', 'plików')}`; // after "z": „3 z 22 plików”
 const filmow = (n) => `${nf.format(n)} ${plural(n, 'film', 'filmy', 'filmów')}`;
 const pad2 = (n) => String(n).padStart(2, '0');
 // last part of a folder path: D:\Zdjęcia\2024\ -> 2024
@@ -253,7 +256,7 @@ const TILE_TEXT = {
   fav: esc(t('Ulubione')),
 };
 function tileHtml(p, attrs) {
-  const badge = p.v ? `<span class="vb">▶ ${fmtDur(p.du)}</span>` : p.mp ? TILE_TEXT.motion : '';
+  const badge = p.v ? (p.du != null ? `<span class="vb${p.du >= 3599.5 ? ' h' : ''}">${fmtDur(p.du)}</span>` : '') : p.mp ? TILE_TEXT.motion : '';
   const cls = ['tile', p.v && 'video', p.f && 'isfav', p.ss && 'isshot', p.o && 'isother', S.sel.has(p.id) && 'selected'].filter(Boolean).join(' ');
   return `<div class="${cls}" ${attrs} data-id="${p.id}" data-name="${esc(p.n)}" title="${esc(p.n)} · ${esc(fmtDate(p.t))}">`
     + `<img loading="lazy" decoding="async" src="${thumbUrl(p)}" alt="">${badge}`
@@ -275,7 +278,11 @@ let toastTimer = 0, toastRun = null;
 // above the bar of the selected photos: it used to cover its buttons
 function toastPlace() {
   const bar = $('#selBar');
-  $('#toast').style.bottom = bar.getClientRects().length && $('#lb').hidden ? bar.offsetHeight + 16 + 'px' : '';
+  const from = bar.getClientRects().length && $('#lb').hidden ? bar.offsetHeight + 16 : 24;
+  const runs = $('#runs'), h = runs.offsetHeight; // work going on with its window closed (jobProgress): the message goes above it
+  runs.style.bottom = from + 'px';
+  $('#toast').style.bottom = from + (h ? h + 10 : 0) + 'px';
+  document.body.classList.toggle('running', runs.childElementCount > 0);
 }
 function toast(msg, action) {
   const box = $('#toast'), act = $('#toastAct');
@@ -286,7 +293,7 @@ function toast(msg, action) {
   toastPlace();
   box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; toastRun = null; }, action ? 10000 : 2600);
+  toastTimer = setTimeout(() => { box.hidden = true; toastRun = null; }, action ? 10000 : Math.max(2600, msg.length * 60));
 }
 $('#toastAct').addEventListener('click', () => {
   const run = toastRun;
@@ -365,7 +372,7 @@ function focusBack(panel) {
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Tab' || e.ctrlKey || e.altKey) return;
   const box = PANELS.map((s) => $(s)).find((p) => p && !p.hidden);
-  if (!box) return;
+  if (!box || $('#addAt').contains(document.activeElement)) return; // the list of albums over the preview (picked.js)
   const all = [...box.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex="0"]')].filter((x) => !x.disabled && x.getClientRects().length
     // of a group of radio buttons Tab stops only at the chosen one
     && !(x.type === 'radio' && !x.checked && box.querySelector(`input[type=radio][name="${x.name}"]:checked`)));
@@ -418,7 +425,7 @@ function dialogNext() {
     if (e.key === 'Escape') close(false);
     else if (e.key === 'Enter' && e.target.matches && e.target.matches('#modalBody input[type=text], #modalBody input:not([type])')) {
       e.preventDefault();
-      acts.querySelector('.primary')?.click(); // e.g. album name: Enter = "Utwórz album"
+      acts.querySelector('.primary')?.click(); // e.g. a folder name: Enter = "Kopiuj"
     }
   };
   // a link at the left end of the buttons (e.g. "Wszystkie zmiany na GitHubie ↗"): runs, the dialog stays open
@@ -445,6 +452,8 @@ function dialogNext() {
   if (init) init($('#modalBody'));
 }
 const modalOpen = () => !$('#modal').hidden;
+/** A longitude between two borders of a map area. Behind the 180° line (Fiji, Samoa) the map counts on: 179…185 holds -178 too. */
+const lngIn = (lo, west, east) => ((lo - west) % 360 + 360) % 360 <= east - west;
 // a key pressed in the given tab itself: no window, preview or menu over it, not in a field that uses the keys
 function viewKeys(e, view) {
   return S.view === view && !e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey
@@ -453,43 +462,89 @@ function viewKeys(e, view) {
 }
 
 // Progress window of a background copy (an album, moving / copying a selection): bar, file count, MB, current file and
-// "Przerwij". Esc only hides the window: the job goes on and its result is shown at the end. job: the id from the
-// request that started it (Jobs.cs). Returns the job's last state, or null when it could not be read.
-async function jobProgress(title, job) {
+// "Przerwij". Esc only closes the window: the job goes on, a line at the bottom shows how far it is ("Usuwanie do Kosza
+// trwa: 460 z 1200", goes(done, all)) and "Pokaż" opens the window again. job: the id from the request that started it (Jobs.cs). Returns the job's last state, or null when it could not be read: a single failed
+// question does not end the window (the copy goes on), only about 10 s without any answer, or a job the server does not know.
+// patience: a job that ends within so many ms shows no window at all.
+async function jobProgress(title, job, goes, patience = 0) {
   const url = `/api/job/${job}`;
-  const shown = dialog({
-    title,
-    body: `<div class="alp"><div class="alp-bar"><div id="alpFill"></div></div>
-      <p id="alpText">${esc(t('Przygotowanie…'))}</p><p class="muted" id="alpCur"></p></div>`,
-    buttons: [{ label: t('Przerwij'), value: 'cancel' }],
-  });
-  let cancelled = false;
-  shown.then((v) => {
-    if (v !== 'cancel') return;
-    cancelled = true;
-    fire(url + '/cancel');
-    toast(t('Przerywanie po bieżącym pliku…'));
-  });
-  for (;;) {
-    let st;
-    try { st = await api(url); } catch (err) { shown.close(false); showError(err); return null; }
-    if (!cancelled && $('#alpFill')) {
-      // a job that counts the bytes inside the file being copied goes by bytes (a big video moves the bar), else by files
-      const bytes = st.bytes + (st.currentBytes || 0);
-      const pct = st.currentBytes != null && st.totalBytes ? 100 * Math.min(1, bytes / st.totalBytes)
-        : st.total ? 100 * st.processed / st.total : 0;
-      $('#alpFill').style.width = pct.toFixed(1) + '%';
-      $('#alpText').textContent = t('{0} z {1}', nf.format(st.processed), plikow(st.total)) + ' · ' + t('{0} z {1}', fmtSize(bytes), fmtSize(st.totalBytes));
-      $('#alpCur').textContent = st.current || '';
+  for (const until = Date.now() + patience; Date.now() < until;) {
+    try { const st = await api(url); if (st.finished) return st; } catch { break; } // the loop below deals with it
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  let shown = null, box = null, line = null, last = null; // the window, its content, the line at the bottom, the last state
+  const draw = () => {
+    if (!last) return;
+    // a job that counts the bytes inside the file being copied goes by bytes (a big video moves the bar), else by files
+    const st = last, bytes = st.bytes + (st.currentBytes || 0);
+    const checking = st.checking && t('Sprawdzanie kopii: {0} z {1}', nf.format(st.processed), nf.format(st.total));
+    if (line) {
+      const text = line.firstElementChild, all = nf.format(st.total);
+      text.textContent = checking || goes(nf.format(st.processed), all);
+      text.dataset.w = checking ? '' : goes(all, all); // the line keeps its width while the number grows
     }
+    if (!box) return;
+    const pct = st.currentBytes != null && st.totalBytes ? 100 * Math.min(1, bytes / st.totalBytes)
+      : st.total ? 100 * st.processed / st.total : 0;
+    const fill = box.querySelector('#alpFill');
+    const again = pct < parseFloat(fill.style.width || 0); // the copies are checked, now they go: from the start, not sliding back
+    fill.style.transition = again ? 'none' : '';
+    fill.style.width = pct.toFixed(1) + '%';
+    if (again) fill.getBoundingClientRect(); // the width is taken over before the smooth moving is on again
+    box.querySelector('#alpText').textContent = checking
+      || t('{0} z {1}', nf.format(st.processed), zPlikow(st.total)) + ' · ' + t('{0} z {1}', fmtSize(bytes), fmtSize(st.totalBytes));
+    box.querySelector('#alpCur').textContent = st.current || '';
+  };
+  const lineOff = () => { if (line) line.remove(); line = null; toastPlace(); };
+  const lineOn = () => {
+    line = document.createElement('div');
+    line.className = 'toast';
+    line.innerHTML = `<span class="keepw"></span><button type="button">${esc(t('Pokaż'))}</button>`;
+    line.lastElementChild.addEventListener('click', () => { lineOff(); open(); });
+    $('#runs').append(line);
+    draw();
+    toastPlace();
+  };
+  const open = () => {
+    shown = dialog({
+      title,
+      body: `<div class="alp"><div class="alp-bar"><div id="alpFill"></div></div>
+        <p id="alpText">${esc(t('Przygotowanie…'))}</p><p class="muted" id="alpCur"></p></div>`,
+      buttons: [{ label: t('Przerwij'), value: 'cancel' }],
+      init: (body) => { box = body.firstElementChild; draw(); },
+    });
+    shown.then((v) => {
+      box = null;
+      if (v === false) lineOn(); // Esc
+      if (v !== 'cancel') return;
+      fire(url + '/cancel');
+      toast(t('Przerywanie po bieżącym pliku…'));
+    });
+  };
+  open();
+  for (let misses = 0; ;) {
+    let st;
+    try { st = await api(url); misses = 0; } catch (err) {
+      if (err.status !== 404 && ++misses < 10) { await new Promise((r) => setTimeout(r, 1000)); continue; }
+      clientLog('postęp operacji: ' + err.message);
+      shown.close('done');
+      lineOff();
+      showError(t('Nie udało się odczytać postępu. Operacja mogła się skończyć albo nadal trwa w tle.'));
+      poll(); // whatever was moved meanwhile leaves the grid
+      return null;
+    }
+    last = st;
+    draw();
     if (st.finished) {
       shown.close('done'); // no-op when the window was closed already
+      lineOff();
       return st;
     }
     await new Promise((r) => setTimeout(r, 300));
   }
 }
 
+const errorLine = (res) => (res.error ? `<p class="err">${esc(res.error)}</p>` : '');
 function failedList(failed) {
   return failed && failed.length
     ? `<p>${esc(t('Nie udało się ({0}):', failed.length))}</p><ul>${failed.map((f) => `<li>${esc(f.name)} — ${esc(f.error)}</li>`).join('')}</ul>`

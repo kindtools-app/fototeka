@@ -23,17 +23,19 @@ The pictures in these screenshots are from [Pexels](https://www.pexels.com).
   by year, month and day (EXIF date, or the file date). Tiles keep the photos' proportions or form a square grid.
   Each month (or year) has a header with a circle that selects all its photos; Ctrl+A selects everything shown.
   In the calendar, Ctrl+click or Shift+click shows several months or years at once (e.g. January 2014 and March 2020).
+  A folder tree beside the calendar shows one folder or several at once.
 - **AI search, offline.** Type what is in the photo ("mountains", "birthday cake", "sunset over water"), in any of the
   app's languages. The CLIP model (about 225 MB) is downloaded once, when you turn AI search on, from this repository's
   [models-1](https://github.com/kindtools-app/fototeka/releases/tag/models-1) release and checked against its SHA-256;
   then it indexes the photos in the background while the computer is idle, offline. Nothing is sent anywhere.
 - **Duplicates and similar photos.** Exact copies, and series of near-identical shots. Removing goes to the Recycle Bin.
-- **Map and calendar.** Photos with GPS on a map with a heatmap; a calendar heatmap of when you took photos.
+- **Map and activity.** Photos with GPS on a map with a heatmap; a calendar of how many photos you took on each day.
 - **Preview.** Full-screen viewer with photo info, rotation, motion photos and videos (HEIC, HEVC and phone videos work without extra codecs).
 - **Slideshow.** Play the current view, favorites, an album or the selected photos in full screen, in order or shuffled,
   every 5, 10 or 15 seconds, with smooth cross-fades; videos can play in it too. Space pauses, ← → skip, ↑ ↓ change the video volume, Esc ends.
-- **Favorites, albums and smart albums.** ♥ favorites, albums copied to a folder, and saved views that always show what
-  currently matches.
+- **Favorites and albums.** ♥ favorites, a tab with albums of the photos you pick (nothing is copied, and an album finds its
+  photos again after they are moved or renamed), and albums ✦ that take in new matching photos by themselves. A whole
+  album can be copied to a folder with its name.
 - **Back up your phone.** Fototeka notices a connected phone or camera and copies new photos into a folder you choose
   (copy or move), with a reminder if you haven't backed up for a while.
 - **Languages:** English, Polish, German, French, Spanish and Italian. The Windows display language is used by default;

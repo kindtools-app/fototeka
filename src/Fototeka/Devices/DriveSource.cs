@@ -3,13 +3,6 @@ namespace Fototeka;
 /// <summary>Device with a drive letter: SD card, USB stick / disk, camera in mass-storage mode.</summary>
 public sealed class DriveSource(string root) : IMediaSource
 {
-    static readonly EnumerationOptions Opts = new()
-    {
-        IgnoreInaccessible = true,
-        RecurseSubdirectories = true,
-        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
-    };
-
     public string? LocalRoot => root;
 
     /// <summary>A folder whose files are never listed (the backup destination; Backup.Run refuses one on the device
@@ -25,7 +18,7 @@ public sealed class DriveSource(string root) : IMediaSource
             if (Directory.Exists(dcim)) start = dcim;
         }
         var exclude = Exclude;
-        foreach (var f in Directory.EnumerateFiles(start, "*", Opts))
+        foreach (var f in FolderWalk.Files(start))
         {
             ct.ThrowIfCancellationRequested();
             if (!Library.IsMedia(f)) continue;

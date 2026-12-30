@@ -158,6 +158,7 @@ public sealed class SimilarIndex
             using var fs = File.OpenRead(path);
             var probe = BitmapDecoder.Create(fs, BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
             int pw = probe.PixelWidth, ph = probe.PixelHeight;
+            Imaging.CheckSize(pw, ph);
             fs.Position = 0;
             var bi = new BitmapImage();
             bi.BeginInit();
@@ -223,6 +224,9 @@ public sealed class SimilarIndex
             var bi = new BitmapImage();
             using (var fs = File.OpenRead(path))
             {
+                var probe = BitmapDecoder.Create(fs, BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+                Imaging.CheckSize(probe.PixelWidth, probe.PixelHeight);
+                fs.Position = 0;
                 bi.BeginInit();
                 bi.CacheOption = BitmapCacheOption.OnLoad;
                 bi.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;

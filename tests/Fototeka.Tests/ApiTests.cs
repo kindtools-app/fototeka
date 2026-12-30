@@ -109,41 +109,19 @@ public sealed class ApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Album_copy_runs_as_a_job_with_progress()
-    {
-        var ids = (await Photos()).GetProperty("photos").EnumerateArray().Select(p => p.GetProperty("id").GetInt32()).ToArray();
-        using var dest = new TempDir();
-        var r = await Post("/api/album", new { ids, name = "Ulubione 1", parent = dest.Path });
-        var job = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("job").GetString();
-        JsonElement st = default;
-        for (int i = 0; i < 200; i++)
-        {
-            st = await _http.GetFromJsonAsync<JsonElement>($"/api/job/{job}");
-            if (st.GetProperty("finished").GetBoolean()) break;
-            await Task.Delay(20);
-        }
-        Assert.True(st.GetProperty("finished").GetBoolean());
-        Assert.Equal(3, st.GetProperty("processed").GetInt32());
-        Assert.Equal(3, st.GetProperty("copied").GetInt32() + st.GetProperty("skipped").GetInt32());
-        Assert.True(Directory.Exists(Path.Combine(dest.Path, "Ulubione 1")));
-        // a folder that is not an album is refused before any job starts
-        Directory.CreateDirectory(Path.Combine(dest.Path, "Moje"));
-        File.WriteAllText(Path.Combine(dest.Path, "Moje", "x.txt"), "x");
-        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/album", new { ids, name = "Moje", parent = dest.Path })).StatusCode);
-    }
-
-    [Fact]
-    public async Task Smart_albums_are_saved_replaced_by_name_and_deleted()
+    public async Task Album_from_a_view_is_saved_and_deleted_and_never_replaces_another()
     {
         var view = new { kind = "img", fav = true, q = "wakacje", f = new { cam = "", gps = "yes" }, period = new { y = 2025 }, area = (object?)null };
-        Assert.Equal(HttpStatusCode.OK, (await Post("/api/smart", new { name = "Wakacje", view })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Post("/api/smart", new { name = "wakacje", view = new { kind = "vid" } })).StatusCode); // same name: replaced
-        var list = await _http.GetFromJsonAsync<JsonElement>("/api/smart");
-        var a = Assert.Single(list.EnumerateArray());
-        Assert.Equal("vid", a.GetProperty("view").GetProperty("kind").GetString());
-        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/smart", new { name = "", view })).StatusCode);
-        await Post("/api/smart/delete", new { id = a.GetProperty("id").GetString() });
-        Assert.Empty((await _http.GetFromJsonAsync<JsonElement>("/api/smart")).EnumerateArray());
+        async Task<JsonElement> Views() => (await _http.GetFromJsonAsync<JsonElement>("/api/picked")).GetProperty("views");
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/picked", new { name = "Wakacje", view })).StatusCode);
+        // the page's own list may be out of date or not loaded (#87)
+        Assert.Equal(HttpStatusCode.Conflict, (await Post("/api/picked", new { name = "WAKACJE", view = new { kind = "vid" } })).StatusCode);
+        var a = Assert.Single((await Views()).EnumerateArray());
+        Assert.Equal("img", a.GetProperty("view").GetProperty("kind").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/picked", new { name = "", view })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/picked", new { name = "x", view = 5 })).StatusCode);
+        await Post("/api/picked/delete", new { id = a.GetProperty("id").GetString() });
+        Assert.Empty((await Views()).EnumerateArray());
     }
 
     /// <summary>Only the program's own scripts run in the page (Program.PagePolicy).</summary>
@@ -292,6 +270,29 @@ public sealed class ApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Duplicates_cleared_in_the_background_give_the_same_result()
+    {
+        var dups = (await Photos()).GetProperty("photos").EnumerateArray().Where(p => p.GetProperty("n").GetString() == "IMG_1.jpg")
+            .Select(p => p.GetProperty("id").GetInt32()).ToArray();
+        await Post("/api/fav", new { ids = new[] { dups[1] }, on = true });
+        var job = (await (await Post("/api/dups/apply", new { ids = new[] { dups[1] }, action = "move", mode = "name", job = true }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("job").GetString();
+        JsonElement st = default;
+        for (int i = 0; i < 500; i++)
+        {
+            st = await _http.GetFromJsonAsync<JsonElement>($"/api/job/{job}");
+            if (st.GetProperty("finished").GetBoolean()) break;
+            await Task.Delay(20);
+        }
+        Assert.True(st.GetProperty("finished").GetBoolean());
+        Assert.Equal((1, 1), (st.GetProperty("total").GetInt32(), st.GetProperty("processed").GetInt32()));
+        Assert.Equal([dups[1]], st.GetProperty("removed").EnumerateArray().Select(x => x.GetInt32()));
+        Assert.Equal(dups[0], st.GetProperty("marked")[0].GetProperty("id").GetInt32()); // the heart is on the copy that stays
+        Assert.Equal(1, (await (await Post("/api/dups/undo", new { token = st.GetProperty("undo").GetString() })).Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("done").GetInt32());
+    }
+
+    [Fact]
     public async Task Duplicates_keep_one_copy_also_when_the_other_was_deleted_outside_the_app()
     {
         var dups = (await Photos()).GetProperty("photos").EnumerateArray().Where(p => p.GetProperty("n").GetString() == "IMG_1.jpg").ToArray();
@@ -329,12 +330,24 @@ public sealed class ApiTests : IAsyncLifetime
         var ids = (await Photos()).GetProperty("photos").EnumerateArray().Select(p => p.GetProperty("id").GetInt32()).ToArray();
 
         var copy = await RunTransfer(ids, dest.Path, move: false);
-        Assert.Equal(3, copy.GetProperty("done").GetInt32());
-        Assert.Equal(3, Directory.GetFiles(dest.Path).Length); // IMG_1.jpg + IMG_1 (2).jpg + IMG_2.jpg
+        Assert.Equal(2, copy.GetProperty("done").GetInt32());
+        Assert.Equal(1, copy.GetProperty("there").GetInt32()); // the two IMG_1.jpg are the same file
+        Assert.Equal(["IMG_1.jpg", "IMG_2.jpg"], Directory.GetFiles(dest.Path).Select(Path.GetFileName).Order());
+        copy = await RunTransfer(ids, dest.Path, move: false);
+        Assert.Equal((0, 3), (copy.GetProperty("done").GetInt32(), copy.GetProperty("there").GetInt32()));
+        Assert.False(File.Exists(Path.Combine(dest.Path, Albums.Marker))); // an ordinary folder: chosen for the library, it shows
+
+        // a whole album: into a folder with its name, the answer says which
+        var album = await (await Post("/api/transfer", new { ids, dest = dest.Path, move = false, folder = "Rzym: 1/2" })).Content.ReadFromJsonAsync<JsonElement>();
+        var into = Path.Combine(dest.Path, "Rzym- 1-2");
+        Assert.Equal(into, album.GetProperty("dest").GetString());
+        await JobEnd(album);
+        Assert.Equal(["IMG_1.jpg", "IMG_2.jpg"], Directory.GetFiles(into).Select(Path.GetFileName).Order());
+        Assert.Equal(2, Directory.GetFiles(dest.Path).Length); // nothing loose beside it
 
         var move = await RunTransfer([ids[0]], dest.Path, move: true);
         Assert.Equal(1, move.GetProperty("removed").GetArrayLength());
-        Assert.Equal(4, Directory.GetFiles(dest.Path).Length);
+        Assert.Equal(3, Directory.GetFiles(dest.Path).Length); // a moved file is never dropped: IMG_1 (2).jpg
         Assert.Equal(2, (await Photos()).GetProperty("photos").GetArrayLength());
 
         var bad = await Post("/api/transfer", new { ids, dest = Path.Combine(dest.Path, "nope"), move = false });
@@ -346,7 +359,12 @@ public sealed class ApiTests : IAsyncLifetime
     {
         var r = await Post("/api/transfer", new { ids, dest, move });
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
-        var job = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("job").GetString();
+        return await JobEnd(await r.Content.ReadFromJsonAsync<JsonElement>());
+    }
+
+    async Task<JsonElement> JobEnd(JsonElement started)
+    {
+        var job = started.GetProperty("job").GetString();
         for (int i = 0; i < 500; i++)
         {
             var st = await _http.GetFromJsonAsync<JsonElement>($"/api/job/{job}");
@@ -405,7 +423,7 @@ public sealed class ApiTests : IAsyncLifetime
             Assert.Equal(3, (await Photos()).GetProperty("photos").GetArrayLength());
         }
         // free again: a finished job lets the next one in
-        Assert.Equal(3, (await RunTransfer(ids, dest.Path, move: false)).GetProperty("done").GetInt32());
+        Assert.Equal(2, (await RunTransfer(ids, dest.Path, move: false)).GetProperty("done").GetInt32()); // two of the three are the same file
         using var next = FileJobs.TryEnter();
         Assert.NotNull(next);
     }

@@ -150,7 +150,7 @@ public class ConnectionTests
                 case 4: s.WaitJob(s.Post("/api/transfer", new { ids, dest = Path.Combine(s.Lib.Path, "a"), move = true })); break;
                 case 5: s.WaitJob(s.Post("/api/transfer", new { ids, dest = s.Out.Path, move = false })); break;
                 case 6: if (ids.Length > 0) s.Post($"/api/rotate/{ids[0]}?dir=right", new { }); break;
-                case 7: s.WaitJob(s.Post("/api/album", new { ids, name = "Album", parent = s.Lib.Path })); break;
+                case 7: s.WaitJob(s.Post("/api/transfer", new { ids, dest = Path.Combine(s.Lib.Path, "a"), move = false })); break;
                 case 8: s.Library.StartScan(); break;
             }
             s.Settle();
@@ -250,7 +250,7 @@ public class ConnectionTests
     {
         using var s = new TestServer(t => t.Photo("IMG_1.jpg", 1));
         var parent = s.Lib.Sub([.. Enumerable.Range(0, depth).Select(i => "p" + i)]);
-        s.WaitJob(s.Post("/api/album", new { ids = new[] { s.Photos[0].Id }, name = "Lato", parent }));
+        TestFiles.OldCopies(parent, "Lato", s.Photos[0].Path);
         s.Library.StartScan();
         s.Settle();
         Assert.Single(s.Photos);
@@ -283,7 +283,7 @@ public class ConnectionTests
     {
         using var s = new TestServer(t => t.Photo("IMG_1.jpg", 1));
         string[] posts = ["/api/fav", "/api/other", "/api/screenshot", "/api/trash", "/api/copypaths", "/api/dups/apply", "/api/dups/undo", "/api/transfer",
-            "/api/album", "/api/album/open", "/api/openfolder", "/api/smart", "/api/smart/delete", "/api/rotate/99", "/api/rotate/-1", "/api/job/x/cancel", "/api/clientlog"];
+            "/api/openfolder", "/api/picked", "/api/picked/add", "/api/picked/remove", "/api/picked/forget", "/api/picked/rename", "/api/picked/delete", "/api/picked/undo", "/api/rotate/99", "/api/rotate/-1", "/api/job/x/cancel", "/api/clientlog"];
         if (!body.Contains("[-1,0")) posts = [.. posts, "/api/roots"];
         var bad = new List<string>();
         foreach (var path in posts)
@@ -305,7 +305,7 @@ public class ConnectionTests
         using var s = new TestServer(t => t.Photo("IMG_1.jpg", 1));
         string[] gets = ["/api/thumb/99", "/api/thumb/-1", "/api/bigthumb/99", "/api/view/99", "/api/full/99", "/api/motion/0", "/api/slowmo/0", "/api/job/x",
             "/api/browse?path=%3F%2A", "/api/browse?path=Z%3A%5Cnope" , "/api/browse/count?path=%00", "/api/fthumb?path=Z%3A%5Cx.jpg",
-            "/api/album/info?parent=%3F%3F", "/api/album/info?parent=%00", "/api/ai/search?q=", "/api/similar", "/api/hash", "/api/players", "/api/state", "/api/smart", "/api/whatsnew", "/nope.js", "/..%2f..%2fx"];
+            "/api/ai/search?q=", "/api/similar", "/api/hash", "/api/players", "/api/state", "/api/picked", "/api/picked/missing?id=%00", "/api/whatsnew", "/nope.js", "/..%2f..%2fx"];
         var bad = gets.Select(g => (g, code: (int)s.Http.GetAsync(g).GetAwaiter().GetResult().StatusCode)).Where(x => x.code >= 500).ToList();
         Assert.True(bad.Count == 0, string.Join("; ", bad));
     }

@@ -15,10 +15,32 @@ function initSeg(id, attr, key, onChange, prefKey = key) {
   });
   sync();
 }
-initSeg('#groupSeg', 'group', 'group', () => renderPhotos(), 'group2');
+// one button instead of four (user 2026-12-30): "Auto" is right for almost everyone
+const GROUPS = { auto: t('Auto'), year: t('Lata'), month: t('Miesiące'), none: t('Bez grup') };
+function groupSync() {
+  const text = (g) => t('Grupuj: {0}', GROUPS[g]);
+  keepText('#groupLbl', text(S.group), Object.keys(GROUPS).map(text).join('\n'));
+}
+function setGroup(g) {
+  if (g === S.group) return;
+  setPref('group2', S.group = g);
+  groupSync();
+  renderPhotos();
+}
+if (!GROUPS[S.group]) S.group = 'auto';
+groupSync();
+$('#groupBtn').addEventListener('click', (e) => barMenu(e.currentTarget, Object.entries(GROUPS).map(([act, label]) => ({
+  act, label, ic: act === S.group ? '✓' : '', on: act === S.group,
+  tip: act === 'auto' ? t('Grupuj jak kalendarz z lewej: wszystkie lata — latami, wybrany rok lub miesiące — miesiącami') : '',
+})), setGroup));
 // "Auto" follows the calendar navigator: all years (or only whole years chosen there) → by year; a chosen year,
 // month(s) or day(s) → by month
 function groupNow() {
+  // an album: up to 12 months by month, a longer one by year (one photo in a row for every month otherwise)
+  if (S.album) {
+    const a = S.list[0], b = S.list[S.list.length - 1];
+    return a && Math.abs((a.y - b.y) * 12 + a.m - b.m) >= 12 ? 'year' : 'month';
+  }
   if (S.group !== 'auto') return S.group;
   const ps = periodsOf(S.period);
   return S.cal.level === 'years' && ps.every((P) => P.m == null) ? 'year' : 'month';
@@ -62,16 +84,14 @@ function initKindSeg(id, key, onChange) {
     }
     if (next === S[key]) return;
     S[key] = next;
-    setPref(key, next);
     sync();
     onChange();
   });
-  S[key] = kindStr(kindSet(S[key])); // a stored value from an older version is cleaned up
   sync();
   return sync;
 }
 const syncKindSeg = initKindSeg('#kindSeg', 'kind', () => { S.dirty.map = S.dirty.cal = true; renderPhotos(); });
-function setKind(k) { S.kind = k; setPref('kind', k); syncKindSeg(); }
+function setKind(k) { S.kind = k; syncKindSeg(); }
 initSeg('#dupModeSeg', 'dupmode', 'dupMode', () => { dupSel.clear(); computeDups(); renderDups(); }, 'dupMode2');
 
 const playerSel = $('#playerSel');
@@ -128,8 +148,6 @@ $('#photoScroll').addEventListener('wheel', (e) => {
   setTile(v);
 }, { passive: false });
 
-$('#filterClear').addEventListener('click', () => { S.filter = null; renderPhotos(); });
-
 // search + filters
 let qTimer = 0;
 $('#q').addEventListener('input', () => {
@@ -159,7 +177,7 @@ function syncAiBtn() {
   const m = S.aiModel;
   $('#aiBtn').classList.toggle('on', aiOn());
   $('#aiBtn').classList.toggle('busy', !!(m && m.phase === 'downloading'));
-  $('#q').placeholder = aiOn() ? t('Co na zdjęciu? np. góry, plaża, kot') : t('Szukaj pliku lub folderu…');
+  $('#q').placeholder = aiOn() ? t('Co na zdjęciu? np. góry') : t('Szukaj pliku lub folderu…');
 }
 syncAiBtn();
 function aiSwitched() {
@@ -178,13 +196,16 @@ $('#aiBtn').addEventListener('click', async () => {
 const aiMB = () => Math.round((S.aiModel ? S.aiModel.total : 224494780) / 1e6);
 let aiModelTimer = 0;
 function aiModelShow(m) {
-  const was = aiReady();
+  const known = !!S.aiModel, was = aiReady(); // the first answer after a start says nothing about a download
   S.aiModel = m;
   clearTimeout(aiModelTimer);
   if (m.phase === 'downloading') aiModelTimer = setTimeout(aiModelLoad, 700);
   syncAiBtn();
   if (typeof aiModelCard === 'function') aiModelCard();
-  if (!was && m.ready) { S.ai = true; setPref('ai', true); aiSwitched(); toast(t('Model AI pobrany. Wyszukiwanie AI działa.')); }
+  if (!was && m.ready) {
+    if (known && !partHidden('ai')) { S.ai = true; setPref('ai', true); toast(t('Model AI pobrany. Wyszukiwanie AI działa.')); }
+    aiSwitched();
+  }
   else if (was && !m.ready) aiSwitched();
   else if (m.phase === 'idle' && m.error && !aiErrShown) { aiErrShown = true; showError(new Error(m.error)); }
 }
@@ -254,6 +275,9 @@ async function aiFetch(q) {
   if (S.view === 'photos') renderPhotos(); else { S.dirty.photos = true; if (S.view === 'cal') renderCurrent(); }
 }
 
+/** Answers still on their way belong to another text than the one shown from now on (an album opened or left, picked.js). */
+function aiForget() { aiSeq++; clearTimeout(aiTimer); aiPendingQ = aiSkipFetch = null; }
+
 // Best first; only the clear matches (close to the best score), at most AI_STEP per "Pokaż więcej" click.
 function aiPick(list) {
   const H = S.aiHits;
@@ -270,7 +294,7 @@ function aiPick(list) {
 function renderAiBar(pick) {
   const on = aiActive();
   $('#aiBar').hidden = !on;
-  $('#groupSeg').hidden = $('#orderSeg').hidden = on; // results are ordered by match, not by date
+  $('#groupBtn').hidden = $('#orderSeg').hidden = on; // results are ordered by match, not by date
   if (!on) return;
   const st = S.aiState;
   const idx = st && st.running ? ` · <span title="${esc(t('Nowe zdjęcia są przeglądane w tle; wyniki odświeżą się same'))}">${esc(t('indeksowanie: {0} z {1}', nf.format(st.done), nf.format(st.total)))}</span>` : '';
@@ -314,7 +338,7 @@ function syncNoPreview() {
   const n = noPreviewItems().length;
   $('#fNoPrevRow').hidden = !n && !S.f.noprev; // while it is on, it can be switched off
   $('#fNoPrevN').textContent = `(${nf.format(n)})`;
-  $('#dupBadN').textContent = n ? ` (${nf.format(n)})` : '';
+  $('#dupBadN').textContent = n ? ` (${plikow(n)})` : '';
 }
 /** Marks what can't be shown. A year / month card or the filter that shows such files is drawn again. */
 function markNoPreview(items) {
@@ -382,21 +406,6 @@ function resetFilters() {
 }
 $('#fClear').addEventListener('click', () => { resetFilters(); renderPhotos(); });
 
-// "Pokaż zdjęcia z widocznego obszaru" on the map: the grid shows exactly what the map counted — the area with the
-// map's own choice of files; the Zdjęcia-tab kind, favourites, search, filters and calendar period are switched off.
-function applyMapFilter(f) {
-  if (S.kind !== 'all') setKind('all');
-  S.favOnly = false; $('#favBtn').classList.remove('on');
-  clearTimeout(qTimer); // a search still being typed must not come back
-  $('#q').value = ''; setQuery('');
-  resetFilters();
-  S.period = null; S.cal.level = 'years';
-  S.filter = f;
-  S.dirty.photos = S.dirty.cal = true;
-  setView('photos');
-  $('#photoScroll').scrollTop = 0;
-}
-
 // Kind (Wszystko / Zdjęcia / Filmy / Zrzuty ekranu / Inne) and the favourites switch: used by the grid, the map and the
 // calendar, so a count shown there matches the grid it opens.
 // Screenshots / internet pictures are not mixed into photos / videos; the user's own "Inne" category wins over everything.
@@ -409,42 +418,38 @@ function kindHas(k, p) {
   if (!set) kindSets.set(k, set = kindSet(k));
   return set.has(kindOf(p));
 }
-const kindOk = (p) => kindHas(S.kind, p) && (!S.favOnly || p.f);
-// "only screenshots, favourites, „beach”" — shown on the calendar while such a filter is on, or ''
-function kindNote() {
-  const parts = limitParts();
-  return parts.length ? t('Tylko: {0} (przyciski w zakładce Zdjęcia)', parts.join(', ')) : '';
-}
+const kindOk = (p) => kindHas(S.kind, p) && (!S.favOnly || p.f) && inAlbum(p);
 
 // What hides photos right now, for "Filtr: …" under the calendar: kinds, favourites, the search text, the Filtry popover
-// and an area from the map.
-function limitParts() {
+// and the folders chosen in the tree (noFold: without them, for the tree itself).
+function limitParts(noFold = false) {
   const F = S.f, parts = [];
   if (S.kind && S.kind !== 'all') { const ks = kindSet(S.kind); parts.push(...KINDS.filter((k) => ks.has(k)).map((k) => KIND_NAMES[k])); }
   if (S.favOnly) parts.push(t('ulubione'));
   if (S.qRaw) parts.push(`„${S.qRaw}”`);
   if (F.cam || F.gps || F.from || F.to || F.motion || F.noexif || F.noprev) parts.push(t('filtry'));
-  if (S.filter) parts.push(t('obszar z mapy'));
+  if (S.fold && !noFold) parts.push('📁 ' + foldText(S.fold));
   return parts;
 }
 
-// Everything that narrows the grid now, one entry each: its name and how to switch it off. off() changes only S (so the
-// empty grid can count what would be left without it); filtersOff() also brings the page's own buttons and inputs along.
+// Everything that narrows the grid now, one entry each: its name, its text on the bar above the photos (chip, where.js)
+// and how to switch it off. off() changes only S (so the empty grid can count what would be left without it);
+// filtersOff() also brings the page's own buttons and inputs along.
 function activeFilters() {
   const F = S.f, out = [];
-  const add = (label, off) => out.push({ label, off });
-  const field = (name, label) => { if (F[name]) add(label, () => { S.f = { ...S.f, [name]: NO_FILTERS[name] }; }); };
-  if (S.qRaw) add(t('Szukane: „{0}”', S.qRaw), () => setQuery(''));
+  const add = (label, off, chip = label, more) => out.push({ label, off, chip, ...more });
+  const field = (name, label) => { if (F[name]) add(label, () => { S.f = { ...S.f, [name]: NO_FILTERS[name] }; }, label, { date: name }); };
+  if (S.qRaw) add(t('Szukane: „{0}”', S.qRaw), () => setQuery(''), `${aiOn() ? '✨' : '🔍'} „${S.qRaw}”`);
   if (S.kind !== 'all') add(capFirst(t('tylko {0}', kindText(S.kind))), () => { S.kind = 'all'; });
-  if (S.favOnly) add(t('Tylko ulubione'), () => { S.favOnly = false; });
+  if (S.favOnly) add(t('Tylko ulubione'), () => { S.favOnly = false; }, '♥ ' + t('Ulubione'));
   field('cam', t('Aparat: {0}', F.cam === '__none' ? t('bez informacji') : F.cam));
   field('gps', capFirst(F.gps === 'yes' ? t('tylko z GPS') : t('tylko bez GPS')));
   field('from', t('Od {0}', F.from && fmtDate(F.from, false)));
   field('to', t('Do {0}', F.to && fmtDate(F.to, false)));
   field('motion', capFirst(t('tylko zdjęcia ruchome')));
-  field('noexif', capFirst(t('tylko bez daty EXIF')));
+  field('noexif', capFirst(t('tylko bez daty zrobienia')));
   field('noprev', capFirst(t('tylko bez podglądu')));
-  if (S.filter) add(t('Obszar z mapy'), () => { S.filter = null; });
+  if (S.fold) add('📁 ' + foldText(S.fold), () => { S.fold = null; }, '📁 ' + foldText(S.fold), { fold: true }); // its chip has its own place on the bar
   return out;
 }
 function filtersOff(list) {
@@ -455,16 +460,22 @@ function filtersOff(list) {
   $('#q').value = S.qRaw;
   syncFilterInputs();
   S.dirty.map = S.dirty.cal = true;
+  const at = S.view === 'photos' && !ZO.level ? vgridTopPhoto() : null;
+  vgridUnpin();
   renderPhotos();
+  const i = at ? S.list.indexOf(at) : -1;
+  if (i >= 0) vgridJump(i); // the photos you were looking at stay in view
+  whereSync();
+  if (S.view === 'cal') renderCurrent();
 }
 /** How many items the grid would show with one of the filters off (P: only in that period). */
 function countWithout(f, P) {
-  const { kind, favOnly, q, qRaw, f: F, filter } = S;
+  const { kind, favOnly, q, qRaw, f: F, fold } = S;
   try {
     f.off();
-    const list = calItems();
+    const list = gridItems().filter(inFold);
     return P ? list.reduce((n, p) => n + (inPeriod(p, P) ? 1 : 0), 0) : list.length;
-  } finally { Object.assign(S, { kind, favOnly, q, qRaw, f: F, filter }); }
+  } finally { Object.assign(S, { kind, favOnly, q, qRaw, f: F, fold }); }
 }
 
 function filtered() {
@@ -484,18 +495,27 @@ function filtered() {
     if (F.noprev && !p.np) return false;
     if (f && f.type === 'bounds') {
       const [s, w, n, e] = f.b;
-      if (p.la == null || p.la < s || p.la > n || p.lo < w || p.lo > e || (f.year && p.y !== f.year)) return false;
+      if (p.la == null || p.la < s || p.la > n || !lngIn(p.lo, w, e) || (f.year && p.y !== f.year)) return false;
       if (!kindHas(f.kind, p)) return false;
     }
     return true;
   });
 }
 
-// what the grid shows without a chosen period: the calendar counts exactly these, so a day opens as many as it says
-function calItems() {
+// what the grid shows without a chosen period and folders
+function gridItems() {
   if (!aiActive()) return filtered();
-  return S.aiQ === S.qRaw ? aiPick(filtered()).shown : [];
+  return S.aiQ === S.qRaw ? aiShown(aiPick(filtered())) : [];
 }
+/** The matches; in an album ✦ also the photos added to it by hand (picked.js). */
+const aiShown = (pick) => (S.album && S.album.add.length ? byHand(pick.shown, S.album.add, []) : pick.shown);
+/** What the calendars count: the photos of the chosen folders, so a day opens as many as it says. When those folders leave
+ * nothing (all unticked, or none of their photos passes the filters) they are left out: an empty calendar could not be
+ * used at all. A period chosen in it then shows every folder again (foldForPeriod). */
+const calItems = (all) => { const list = S.fold ? all.filter(inFold) : all; return list.length ? list : all; };
+const foldEmpty = (all) => !!S.fold && all.length > 0 && !all.some(inFold);
+/** Before a period is chosen: folders that show nothing must not leave the grid empty. */
+function foldForPeriod() { if (S.fold && (!S.fold.length || foldEmpty(gridItems()))) S.fold = null; }
 
 function sortList(list) {
   const dir = S.order === 'asc' ? 1 : -1;
@@ -503,6 +523,17 @@ function sortList(list) {
 }
 
 // ---------------------------------------------------------------- photos view: grid
+/** The period from the calendar and the dates in "Filtry" with no day in common: which of the dates shuts it out; else null. */
+function dateClash(P) {
+  const { from, to } = S.f, no = { from: false, to: false };
+  for (const Q of P.list || [P]) {
+    const day = (m, d) => `${Q.y}-${pad2(Q.m || m)}-${pad2(Q.d || d)}`;
+    if (from && day(12, 31) < from) no.from = true;
+    else if (to && day(1, 1) > to) no.to = true;
+    else return null;
+  }
+  return no;
+}
 // Text of the empty grid: why nothing is shown.
 function photosEmptyText(ai, pick, base, P) {
   if (!S.photos.length) return t('Brak zdjęć ani filmów w wybranych folderach.'); // no folder at all: welcomeEmptyHtml (library.js)
@@ -510,18 +541,39 @@ function photosEmptyText(ai, pick, base, P) {
   // the server's message usually says it already ("Wyszukiwanie AI nie działa: …")
   if (err) return err.startsWith(t('Wyszukiwanie AI nie działa: {0}', '')) ? err : t('Wyszukiwanie AI nie działa: {0}', err);
   if (ai && !pick) return t('Szukam zdjęć, na których widać „{0}”…', S.qRaw);
-  if (S.kind === 'other' && !S.photos.some((p) => p.o)) return /* only "Inne" chosen, and it is empty */ t('Kategoria „Inne” jest pusta. Zaznacz zdjęcia (np. rachunki, dokumenty) i kliknij „🗂 Do Inne” na dolnym pasku, wybierz to z menu pod prawym przyciskiem albo naciśnij I w podglądzie.');
+  if (S.album) {
+    return S.album.view ? t('Teraz żadne zdjęcie nie pasuje do tego albumu.') : S.album.miss ? t('Teraz nie ma tu żadnego zdjęcia z tego albumu.')
+      : t('Album jest pusty. W „Zdjęciach” zaznacz zdjęcia i kliknij „Dodaj do albumu…” na górze.');
+  }
+  if (S.kind === 'other' && !S.photos.some((p) => p.o)) return /* only "Inne" chosen, and it is empty */ t('Kategoria „Inne” jest pusta. Zaznacz zdjęcia (np. rachunki, dokumenty) i na dolnym pasku wybierz „Oznacz jako…”, a potem „Inne”. W podglądzie wystarczy klawisz I.');
   if (S.favOnly && !S.photos.some((p) => p.f)) return t('Nie masz jeszcze ulubionych — kliknij ♡ na kafelku albo F w podglądzie.');
-  if (P && base.length) return t('Brak zdjęć z okresu: {0}. Prawy klik w kalendarzu cofa poziom wyżej.', periodText(P));
+  if (P && base.length) {
+    const no = dateClash(P);
+    if (!no) return t('Brak zdjęć z okresu: {0}.', periodText(P));
+    const { from, to } = S.f;
+    const dates = [no.from && t('od {0}', fmtDate(from, false)), no.to && t('do {0}', fmtDate(to, false))].filter(Boolean).join(' ');
+    return t('W kalendarzu wybrano: {0}, a filtr pokazuje zdjęcia {1}. Usuń jedno z nich.', periodText(P), dates);
+  }
   return ''; // only the filters: photosEmptyHtml says it
 }
 
 // The empty grid with filters on: why nothing is shown, each filter with its own ✕ and one button for all of them.
 let emptyFilters = []; // the filters behind the ✕ buttons drawn now
 function photosEmptyHtml(ai, pick, base, P) {
+  if (S.album && S.album.area) { // its photos were deleted or moved
+    return `<div class="empty-f"><b>${esc(P && base.length ? t('Brak zdjęć z okresu: {0}.', periodText(P)) : t('Nie ma już zdjęć z tego obszaru'))}</b>`
+      + `<div><button type="button" class="primary" data-area-back>← ${et('Mapa')}</button></div></div>`;
+  }
+  if (S.album) return esc(photosEmptyText(ai, pick, base, P)); // no filters there
+  if (S.photos.length && S.fold && !S.fold.length) {
+    return `<div class="empty-f"><b>${et('Nie zaznaczono żadnego folderu')}</b><div><button type="button" class="primary" data-fold-all>${et('Zaznacz wszystkie')}</button></div></div>`;
+  }
   const text = photosEmptyText(ai, pick, base, P);
   // the AI search is still looking (or failed): the filters are not the reason
   emptyFilters = S.photos.length && !(ai && !pick) ? activeFilters() : [];
+  const clash = P && base.length ? dateClash(P) : null; // only the two that exclude each other: the rest is on the bar above
+  if (clash) emptyFilters = emptyFilters.filter((f) => clash[f.date]);
+  if (P && base.length) emptyFilters.unshift({ label: capFirst(periodText(P)), period: true });
   const n = emptyFilters.length;
   if (!n) return esc(text || t('Brak zdjęć'));
   const { from, to } = S.f, swapped = from && to && from > to;
@@ -530,22 +582,24 @@ function photosEmptyHtml(ai, pick, base, P) {
   if (swapped) {
     head = `<b>${et('Data „od” jest późniejsza niż „do”')}</b>`;
     hint = t('Od {0}', fmtDate(from, false)) + ' · ' + t('Do {0}', fmtDate(to, false));
-  } else if (n > 1) {
+  } else if (n > 1 && !clash) {
     // the filter whose removal brings back the most
     let best = null, most = 0;
-    for (const f of emptyFilters) { const c = countWithout(f, P); if (c > most) { most = c; best = f; } }
+    for (const f of emptyFilters) { const c = f.period ? base.length : countWithout(f, P); if (c > most) { most = c; best = f; } }
     if (best) hint = t('Bez filtra „{0}” byłoby tu: {1}.', best.label, plikow(most));
   }
   return `<div class="empty-f">${head}${hint ? `<span>${esc(hint)}</span>` : ''}`
     + `<div>${emptyFilters.map((f, i) => `<button type="button" class="chip-btn" data-foff="${i}" title="${et('Usuń filtr')}">${esc(f.label)} ✕</button>`).join('')}</div>`
     + `<div>${swapped ? `<button type="button" class="primary" data-fswap>${et('Zamień daty')}</button>` : ''}`
-    + `<button type="button"${swapped ? '' : ' class="primary"'} data-fall>${et('Wyczyść filtry')}</button></div></div>`;
+    + `<button type="button"${swapped ? '' : ' class="primary"'} data-fall>${et('Pokaż wszystko')}</button></div></div>`;
 }
 $('#photoEmpty').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.foff != null) filtersOff([emptyFilters[+b.dataset.foff]]);
-  else if (b.hasAttribute('data-fall')) filtersOff(emptyFilters);
+  if (b.dataset.foff != null) { const f = emptyFilters[+b.dataset.foff]; if (f.period) calClear(); else filtersOff([f]); }
+  else if (b.hasAttribute('data-area-back')) setView('map');
+  else if (b.hasAttribute('data-fall')) whereAll();
+  else if (b.hasAttribute('data-fold-all')) foldClear();
   else if (b.hasAttribute('data-fswap')) { S.f = { ...S.f, from: S.f.to, to: S.f.from }; filtersOff([]); }
 });
 
@@ -554,7 +608,7 @@ function renderPhotos() {
   // a hidden grid cannot be laid out (no width): draw it when the view is shown again
   if (S.view !== 'photos') { S.dirty.photos = true; return; }
   S.dirty.photos = false;
-  updateAlbumBtn(); // "📁 Utwórz album" is shown with the favourites filter (albums.js)
+  if (S.album && S.album.view) albumFill(); // ✦: what it holds now (picked.js)
   const empty = $('#photoEmpty');
   // calendar navigator counts everything that passes the other filters; the grid shows the chosen period
   const ai = aiActive();
@@ -563,32 +617,33 @@ function renderPhotos() {
     else if (aiPendingQ !== S.qRaw) aiFetch(S.qRaw); // shows "Szukam…" until the answer comes
   }
   const pick = ai && S.aiQ === S.qRaw ? aiPick(filtered()) : null;
-  const base = ai ? (pick ? pick.shown : []) : sortList(filtered());
+  const all = ai ? (pick ? aiShown(pick) : []) : sortList(filtered());
+  const base = S.fold ? all.filter(inFold) : all; // the chosen folders (tree.js)
   aiLastPick = pick;
   renderAiBar(pick);
-  renderCalNav(base);
+  const noFold = !!S.fold && !base.length && all.length > 0; // the calendar stays usable: calItems
   const P = S.period;
+  if (!S.album) { // an album has no left panel
+    renderCalNav(noFold ? all : base, noFold);
+    renderTree(P ? all.filter((p) => inPeriod(p, P)) : all); // each folder counts what a click on it shows
+  }
   const list = P ? base.filter((p) => inPeriod(p, P)) : base;
   S.list = list;
   if (typeof zoRefresh === 'function') zoRefresh(); // months / years cards, when shown (zoomout.js)
 
-  // selection only keeps what is visible, so actions never touch hidden files
-  const visible = new Set(list.map((p) => p.id));
-  for (const id of [...S.sel]) if (!visible.has(id)) S.sel.delete(id);
+  // the selection stays when another month, folder or filter is chosen: the bar says how many of it are not in view, and
+  // deleting or moving asks about them. Only what left the view because of its own new mark ("Oznacz jako…") is let go.
+  if (selLeaving) { const seen = shownIds(); for (const id of selLeaving) if (!seen.has(id)) S.sel.delete(id); selLeaving = null; }
   S.lastSel = -1;
   updateSelBar();
   renderNoPreviewBar();
-
-  $('#filterChip').hidden = !S.filter;
-  if (S.filter) $('#filterText').textContent = t('Obszar z mapy') + (S.filter.year ? ` (${S.filter.year})` : '') + (kindText(S.filter.kind) ? ' · ' + t('tylko {0}', kindText(S.filter.kind)) : '');
-  $('#periodChip').hidden = !P;
-  if (P) $('#periodText').textContent = periodText(P);
 
   if (!list.length) {
     vgridClear();
     empty.hidden = false;
     if (!S.photos.length && !S.roots.length) empty.innerHTML = welcomeEmptyHtml();
     else empty.innerHTML = photosEmptyHtml(ai, pick, base, P);
+    whereSync();
     return;
   }
   empty.hidden = true;
@@ -600,6 +655,7 @@ function renderPhotos() {
   const titleOf = (k, p) => (group === 'year' ? k : group === 'month' ? `${MONTHS[p.m - 1]} ${p.y}` : '');
 
   vgridSet(list, keyOf, titleOf, group === 'none'); // grid.js: draws only the rows near the visible area
+  whereSync(); // the bar above the photos (where.js)
 }
 
 $('#photoGrid').addEventListener('click', (e) => {
@@ -651,6 +707,8 @@ function selectGroup(g) {
   selectItems(S.list.slice(g.start, g.end), vgGroupSel(g) !== 2);
   updateSelBar();
 }
+/** Are these photos the selected ones (and not one photo right-clicked, or the one in the preview)? */
+const isSelection = (items) => items.length > 0 && items.length === S.sel.size && items.every((p) => S.sel.has(p.id));
 function clearSel() {
   const ids = new Set(S.sel);
   S.sel.clear();
@@ -658,7 +716,21 @@ function clearSel() {
   S.lastSel = -1;
   updateSelBar();
 }
-function selectedItems() { return S.list.filter((p) => S.sel.has(p.id)); }
+let selLeaving = null; // ids whose mark was just changed (applyMark)
+let shownMemo = { of: null, ids: null };
+/** Ids of the photos the grid shows now. */
+function shownIds() {
+  if (shownMemo.of !== S.list) shownMemo = { of: S.list, ids: new Set(S.list.map((p) => p.id)) };
+  return shownMemo.ids;
+}
+/** Everything selected, also what the present month, folder or filter does not show; .away = how many of those. */
+function selectedItems() {
+  const items = [...S.sel].map((id) => S.byId.get(id)).filter(Boolean), seen = items.length ? shownIds() : null;
+  items.away = items.reduce((n, p) => n + (seen.has(p.id) ? 0 : 1), 0);
+  return items;
+}
+/** For the questions before deleting and moving: how many of the files are not in view. */
+const awayHtml = (items) => (items.away ? `<p class="sel-away"><b>${esc(t('Poza obecnym widokiem: {0}.', plikow(items.away)))}</b> ${et('Zostały zaznaczone wcześniej i teraz ich nie widać.')}</p>` : '');
 
 function updateSelBar() {
   const items = selectedItems();
@@ -667,15 +739,30 @@ function updateSelBar() {
   toastPlace();
   document.body.classList.toggle('selecting', n > 0);
   vgridSyncChecks(); // ○ / – / ✓ of the month / year headers
+  albumsSel(); // picked.js
+  $('#selAway').hidden = !items.away;
   if (!n) return;
+  if (items.away) $('#selAway').textContent = t('w tym {0} poza widokiem', nf.format(items.away));
   // every text keeps the room of its longest form (app.css .keepw): the buttons stay where they are while selecting
   keepText('#selInfo', t('Zaznaczono {0} ({1})', plikow(n), fmtSize(items.reduce((a, p) => a + p.s, 0))),
-    t('Zaznaczono {0} ({1})', plikow(+'8'.repeat(String(S.list.length).length)), '8888 MB'));
+    t('Zaznaczono {0} ({1})', plikow(+'8'.repeat(String(Math.max(n, S.list.length)).length)), '8888 MB'));
+  keepText('#selInfoS', t('Zaznaczono {0}', plikow(n)), t('Zaznaczono {0}', plikow(+'8'.repeat(String(Math.max(n, S.list.length)).length))));
   const either = (sel, on, a, b) => keepText(sel, on ? a : b, on ? b : a);
   either('#selFav', items.every((p) => p.f), t('♡ Usuń z ulubionych'), t('♥ Do ulubionych'));
-  either('#selShot', items.every((p) => p.ss), t('📷 To zdjęcia'), t('▭ To zrzuty ekranu'));
-  either('#selOther', items.every((p) => p.o), t('🗂 Usuń z Inne'), t('🗂 Do Inne'));
+  selBarFit();
 }
+/** One row for the bar when a stage lets it fit (.sb1 / .sb2, app.css). */
+function selBarFit() {
+  const bar = $('#selBar');
+  if (!bar.offsetParent) return;
+  const last = $('#selTrash'), set = (...on) => { for (const c of ['one', 'sb1', 'sb2']) bar.classList.toggle(c, on.includes(c)); };
+  for (const on of [[], ['sb1'], ['sb1', 'sb2']]) {
+    set('one', ...on);
+    if (last.getBoundingClientRect().right <= bar.getBoundingClientRect().right - 10) return;
+  }
+  set('sb1');
+}
+new ResizeObserver(selBarFit).observe($('#selBar'));
 
 function keepText(sel, text, longest) {
   $(sel).textContent = text;
@@ -684,53 +771,25 @@ function keepText(sel, text, longest) {
 
 $('#selClear').addEventListener('click', clearSel);
 $('#selFav').addEventListener('click', () => { const items = selectedItems(); setFav(items, !items.every((p) => p.f)); });
-$('#selShot').addEventListener('click', () => { const items = selectedItems(); setShot(items, !items.every((p) => p.ss)); });
-$('#selOther').addEventListener('click', () => { const items = selectedItems(); setOther(items, !items.every((p) => p.o)); });
+$('#selMark').addEventListener('click', (e) => barMenu(e.currentTarget, [
+  { act: 'shot', label: t('Zrzut ekranu'), sub: t('Pokaże się pod „Zrzuty ekranu”') },
+  { act: 'plain', label: allVideo(selectedItems()) ? t('Zwykły film') : t('Zwykłe zdjęcie'), sub: t('Gdy program wziął je za zrzut ekranu') },
+  { act: 'other', label: t('Inne'), sub: t('Np. rachunki. Plik zostaje w swoim folderze') },
+], (act) => markAs(selectedItems(), act)));
 $('#selTrash').addEventListener('click', () => trashItems(selectedItems()));
-$('#selCopy').addEventListener('click', () => transfer(selectedItems(), false));
-$('#selMove').addEventListener('click', () => transfer(selectedItems(), true));
 
-async function transfer(items, move) {
-  if (!items.length) return;
-  let dest;
-  try { dest = (await post('/api/pickdest')).path; } catch (err) { showError(err); return; }
-  if (!dest) return;
-  if (move) {
-    const ok = await dialog({
-      title: t('Przenieść pliki?'),
-      body: `<p>${esc(t('{0} {1} do:', plikow(items.length), plural(items.length, 'zostanie przeniesiony', 'zostaną przeniesione', 'zostanie przeniesionych')))}</p><ul><li>${esc(dest)}</li></ul><p class="muted">${esc(t('Pliki o tej samej nazwie w folderze docelowym nie zostaną nadpisane — nowe dostaną dopisek (2), (3)…'))}</p>`,
-      buttons: [{ label: t('Anuluj'), value: false }, { label: t('Przenieś'), value: true, primary: true }],
-    });
-    if (!ok) return;
-  }
-  // runs in the background with a progress window and "Przerwij" (Transfer.cs)
-  let job;
-  try { job = (await post('/api/transfer', { ids: items.map((p) => p.id), dest, move })).job; } catch (err) { showError(err); return; }
-  const res = await jobProgress(move ? t('Przenoszenie do: {0}', dest) : t('Kopiowanie do: {0}', dest), job);
-  if (!res) return;
-  if (res.rescan) poll(); else removeLocal(res.removed, res.gen);
-  if (!move) clearSel();
-  if (res.error || res.cancelled || res.failed.length) {
-    const title = res.cancelled ? (move ? t('Przenoszenie przerwane') : t('Kopiowanie przerwane'))
-      : move ? t('Przenoszenie zakończone') : t('Kopiowanie zakończone');
-    dialog({
-      title,
-      body: `<p>${move ? t('Przeniesiono: {0}.', `<b>${plikow(res.done)}</b>`) : t('Skopiowano: {0}.', `<b>${plikow(res.done)}</b>`)}</p>`
-        + (res.error ? `<p class="err">${esc(res.error)}</p>` : '') + failedList(res.failed),
-      buttons: [{ label: 'OK', value: true, primary: true }],
-    });
-  } else toast(move ? t('Przeniesiono {0} do {1}', plikow(res.done), dest) : t('Skopiowano {0} do {1}', plikow(res.done), dest));
-}
-
+const trashGoes = (n, all) => t('Usuwanie do Kosza trwa: {0} z {1}', n, all);
 async function trashItems(items) {
   if (!items.length) return;
-  if (!(items.length === 1 && S.noAskDelete)) {
+  if (!(items.length === 1 && S.noAskDelete && !items.away)) { // one that is not in view: always asked
     const one = items.length === 1;
     let noAsk = null;
     const ok = await dialog({
       init: (body) => { noAsk = body.querySelector('#dlgNoAsk'); },
       title: one ? t('Usunąć plik?') : t('Usunąć {0}?', plikow(items.length)),
       body: `<p>${esc(one ? t('„{0}” trafi do Kosza Windows.', items[0].n) : t('{0} ({1}) {2} do Kosza Windows.', plikow(items.length), fmtSize(items.reduce((a, p) => a + p.s, 0)), plural(items.length, 'trafi', 'trafią', 'trafi')))}</p>`
+        + awayHtml(items)
+        + (S.album && !S.album.area ? `<p><b>${et('Pliki znikną z dysku, nie tylko z albumu.')}</b> ${et('Żeby je zostawić, użyj „Wyjmij z albumu”.')}</p>` : '')
         + `<p class="muted">${esc(t('Pliki można przywrócić z Kosza.'))}</p>`
         + (one ? `<label class="check"><input type="checkbox" id="dlgNoAsk"> ${esc(t('Nie pytaj więcej przy usuwaniu pojedynczych plików (do zamknięcia programu)'))}</label>` : ''),
       buttons: [{ label: t('Anuluj'), value: false }, { label: t('Usuń do Kosza'), value: true, danger: true }],
@@ -739,48 +798,69 @@ async function trashItems(items) {
     if (one && noAsk && noAsk.checked) S.noAskDelete = true;
   }
   let res;
-  try { res = await post('/api/trash', { ids: items.map((p) => p.id) }); } catch (err) { showError(err); return; }
+  const ids = items.map((p) => p.id);
+  try {
+    res = await post('/api/trash', { ids, job: ids.length > 1 });
+    if (res.job) res = await jobProgress(t('Usuwanie do Kosza'), res.job, trashGoes, 500);
+  } catch (err) { showError(err); return; }
+  if (!res) return; // its progress is not known (said already)
   removeLocal(res.removed, res.gen);
   if (res.rescan) poll(); // some files were no longer where the list had them: the rescan shows where they are
-  if (res.failed && res.failed.length) dialog({ title: t('Nie wszystko usunięto'), body: failedList(res.failed), buttons: [{ label: 'OK', value: true, primary: true }] });
+  if (res.cancelled || res.error || (res.failed && res.failed.length)) dialog({ title: res.cancelled ? t('Usuwanie przerwane') : t('Nie wszystko usunięto'), body: `<p>${t('Usunięto do Kosza: {0}.', `<b>${plikow(res.done)}</b>`)}</p>${errorLine(res)}${failedList(res.failed)}`, buttons: [{ label: 'OK', value: true, primary: true }] });
   else toast(t('Usunięto do Kosza: {0}', plikow(res.done)));
 }
 
 // ---------------------------------------------------------------- marks: favourites, screenshots, "Inne"
 // Screenshots: manual correction of the automatic detection. "Inne": the user's own category (receipts, documents…).
 // grid: the mark decides what the grid shows now (the items leave / join it). map: the map's "Pokaż" choice uses it.
-const byKind = () => S.kind !== 'all' || !!(S.filter && kindText(S.filter.kind)); // the grid is narrowed by kind
+const inView = () => !!(S.album && S.album.view); // an album ✦ or an area of the map is open: any mark can matter to its view
+const byKind = () => inView() || S.kind !== 'all'; // the grid is narrowed by kind
 const MARKS = {
   fav: {
     url: '/api/fav', prop: 'f', cls: 'isfav', map: false,
-    grid: () => S.favOnly,
-    msg: (on, n) => (n < 2 ? '' : on ? t('Dodano do ulubionych: {0}', plikow(n)) : t('Usunięto z ulubionych: {0}', plikow(n))),
+    grid: () => S.favOnly || inView(),
   },
   shot: {
     url: '/api/screenshot', prop: 'ss', cls: 'isshot', map: true,
     grid: byKind,
-    msg: (on, n) => (on ? t('Oznaczono jako zrzut ekranu: {0}', plikow(n)) : t('Oznaczono jako zdjęcie: {0}', plikow(n))),
   },
   other: {
     url: '/api/other', prop: 'o', cls: 'isother', map: true,
     grid: byKind,
-    msg: (on, n) => (on ? t('Przeniesiono do „Inne”: {0}', plikow(n)) : t('Usunięto z „Inne”: {0}', plikow(n))),
   },
 };
 
-async function setMark(kind, items, on) {
+/** Favourites: on / off. */
+async function setFav(items, on) {
+  if (!items.length || !await applyMark('fav', items, on)) return;
+  if (items.length > 1) toast(on ? t('Dodano do ulubionych: {0}', plikow(items.length)) : t('Usunięto z ulubionych: {0}', plikow(items.length)));
+}
+const allVideo = (items) => items.every((p) => p.v);
+const autoShot = (p) => (p.sm ? !!p.ss : null); // null = a screenshot / photo recognised automatically
+/** "Oznacz jako…": one kind for all of the items. 'shot' / 'plain' (an ordinary photo or video) take "Inne" off too, since
+ * it wins over the rest (kindOf); 'other' puts it on; 'notother' only takes it off. What is so already is left alone. */
+async function markAs(items, to) {
   if (!items.length) return;
-  // what each item was before: true / false, or null = a screenshot / photo recognised automatically
-  const before = kind === 'fav' ? null : items.map((p) => [p.id, kind === 'other' ? !!p.o : p.sm ? !!p.ss : null]);
-  if (!await applyMark(kind, items, on)) return;
-  const msg = MARKS[kind].msg(on, items.length);
-  if (msg) toast(msg, before && { label: t('Cofnij'), run: () => undoMark(kind, before) });
+  const before = items.map((p) => ({ id: p.id, o: !!p.o, shot: autoShot(p) }));
+  const other = items.filter((p) => !!p.o !== (to === 'other'));
+  if (other.length && !await applyMark('other', other, to === 'other')) return;
+  const shot = to === 'shot' || to === 'plain' ? items.filter((p) => !!p.ss !== (to === 'shot')) : [];
+  if (shot.length && !await applyMark('shot', shot, to === 'shot')) return;
+  const n = plikow(items.length);
+  toast(to === 'shot' ? t('Oznaczono jako zrzut ekranu: {0}', n) : to === 'other' ? t('Oznaczono jako Inne: {0}', n)
+    : to === 'notother' ? t('Usunięto oznaczenie Inne: {0}', n) : allVideo(items) ? t('Oznaczono jako film: {0}', n) : t('Oznaczono jako zdjęcie: {0}', n),
+  (other.length || shot.length) && { label: t('Cofnij'), run: () => undoMarks(before) });
 }
 /** Every item back to exactly what it was. By id: the list may have been loaded again meanwhile. */
-async function undoMark(kind, before) {
-  for (const was of [true, false, null]) {
-    const items = before.filter(([, v]) => v === was).map(([id]) => S.byId.get(id)).filter(Boolean);
-    if (items.length && !await applyMark(kind, items, was)) return;
+async function undoMarks(before) {
+  const now = before.map((was) => [S.byId.get(was.id), was]).filter(([p]) => p);
+  for (const on of [true, false]) {
+    const items = now.filter(([p, was]) => was.o === on && !!p.o !== on).map(([p]) => p);
+    if (items.length && !await applyMark('other', items, on)) return;
+  }
+  for (const on of [true, false, null]) {
+    const items = now.filter(([p, was]) => was.shot === on && autoShot(p) !== on).map(([p]) => p);
+    if (items.length && !await applyMark('shot', items, on)) return;
   }
   toast(t('Cofnięto'));
 }
@@ -802,19 +882,18 @@ async function applyMark(kind, items, on) {
     el.classList.toggle(m.cls, set);
     if (kind === 'fav') { const b = el.querySelector('.fav'); if (b) b.textContent = set ? '♥' : '♡'; }
   });
+  marksGen++; // the albums ✦ are filled again (picked.js)
   updateSelBar();
   if (!lb.hidden && items.includes(LB.list[LB.i])) renderLbInfo();
   S.dirty.cal = true; // the calendar counts by kind and favourites
   if (m.map && S.mapKind !== 'all') { S.dirty.map = true; S.mapKeepView = true; }
   if (m.grid()) {
+    selLeaving = new Set(items.filter((p) => shownIds().has(p.id)).map((p) => p.id));
     // drawn now only when the grid is on screen; under the preview it waits until the preview closes
     if (S.view === 'photos' && lb.hidden) renderPhotos(); else S.dirty.photos = true;
-  } else if (kind === 'fav') updateAlbumBtn();
+  }
   return true;
 }
-function setFav(items, on) { return setMark('fav', items, on); }
-function setShot(items, on) { return setMark('shot', items, on); }
-function setOther(items, on) { return setMark('other', items, on); }
 
 // ---------------------------------------------------------------- rotate
 async function rotateItem(p, dir, force = false) {
@@ -834,6 +913,7 @@ async function rotateItem(p, dir, force = false) {
   if (r.gen > S.gen) S.gen = r.gen; // two photos turned at once: the answers may come in the other order
   // the turned file is no longer identical to its copies (Duplikaty would offer it and the server refuse)
   if (S.hash) S.hash.groups = S.hash.groups.map((ids) => ids.filter((id) => id !== p.id));
+  hashAgain();
   computeDups(S.view === 'dups');
   if (S.view === 'dups') renderCurrent();
   for (const el of tileEls(p.id)) {

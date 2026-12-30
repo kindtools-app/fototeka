@@ -23,6 +23,7 @@ function openFolderBrowser() {
   FB.cache.clear();
   let start = null;
   try { start = localStorage.getItem('fbPath'); } catch { /* storage unavailable */ }
+  $('#folderInput').value = '';
   if ($('#fb').hidden) focusKeep('#fb');
   $('#fb').hidden = false;
   fbGo(start).catch(() => fbGo(null));
@@ -104,7 +105,7 @@ function fbShow(l) {
   info.innerHTML = `<b>${esc(l.name || l.path)}</b>${l.path === FB.path ? '' : ` <span>(${esc(t('podgląd'))})</span>`}<br>${here}<br>`
     + (l.album ? `<div class="fb-album">${esc(albumNote())}</div>` : `<span id="fbDeep">${esc(t('Razem z podfolderami: liczę…'))}</span>`);
   grid.innerHTML = l.files.length
-    ? l.files.map((f) => `<div class="ft" title="${esc(f.name)}"><img loading="lazy" decoding="async" src="${fthumb(f.path)}" alt="">${f.video ? '<span class="vb">▶</span>' : ''}</div>`).join('')
+    ? l.files.map((f) => `<div class="ft${f.video ? ' video' : ''}" title="${esc(f.name)}"><img loading="lazy" decoding="async" src="${fthumb(f.path)}" alt=""></div>`).join('')
       + (l.filesMore ? `<div class="note">…${esc(t('i {0} więcej', nf.format(l.fileCount - l.files.length)))}</div>` : '')
     : `<div class="note">${esc(l.dirs.length ? t('Zdjęcia są w podfolderach. Otwórz któryś po lewej albo najedź na niego.') : t('Pusty folder.'))}</div>`;
   if (!l.album) fbDeepCount(l.path);
@@ -194,6 +195,13 @@ $('#fbUp').addEventListener('click', () => { if (FB.path) fbGo(FB.list.parent ||
 $('#fbClose').addEventListener('click', closeFolderBrowser);
 $('#fb').addEventListener('mousedown', (e) => { if (e.target.id === 'fb') closeFolderBrowser(); });
 $('#fbAdd').addEventListener('click', () => fbAdd(FB.sel.size ? [...FB.sel.values()] : FB.path ? [FB.path] : []));
+// a path pasted at the top (it used to be in Settings)
+$('#folderForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const p = $('#folderInput').value.trim().replace(/^"|"$/g, '');
+  if (!p) return;
+  if (fbAdded(p)) toast(t('Ten folder już jest dodany')); else fbAdd([p]);
+});
 $('#fbSys').addEventListener('click', async () => {
   try {
     const r = await post('/api/pick');

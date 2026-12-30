@@ -64,7 +64,7 @@ public sealed class ReminderWindow : Window
         buttons.Children.Add(Button(T("Otwórz Fototekę"), primary: true, () => { Reminder.OpenFototeka(); Close(); }));
         buttons.Children.Add(Button(T("Przypomnij za tydzień"), primary: false, () => { Snooze(); Close(); }));
         _body.Children.Add(buttons);
-        var off = Link(T("Wyłącz przypomnienia (teraz: po {0} dniach bez kopii)", days), Muted, TurnOff);
+        var off = Link(days == 1 ? T("Wyłącz przypomnienia (teraz: po 1 dniu bez kopii)") : T("Wyłącz przypomnienia (teraz: po {0} dniach bez kopii)", days), Muted, TurnOff);
         off.Margin = new Thickness(0, 12, 0, 0);
         off.FontSize = 12;
         _body.Children.Add(off);

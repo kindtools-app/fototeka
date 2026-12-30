@@ -96,8 +96,16 @@ public static partial class Rotate
         return BitmapDecoder.Create(fs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames.Count;
     }
 
+    /// <summary>Turning keeps the whole picture in memory several times over, so its limit is lower than for showing it.</summary>
+    internal const long MaxPixels = 400_000_000;
+
     static BitmapFrame Decode(byte[] data)
     {
+        using (var head = new MemoryStream(data))
+        {
+            var f = BitmapDecoder.Create(head, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+            Imaging.CheckSize(f.PixelWidth, f.PixelHeight, MaxPixels);
+        }
         using var ms = new MemoryStream(data);
         return BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
     }
@@ -167,12 +175,14 @@ public static partial class Rotate
     }
 
     /// <summary>Writes the new file atomically (temp file next to it, then replace: nothing half-written, no temp file
-    /// left on failure) and keeps the original's creation date.</summary>
+    /// left on failure) and keeps the original's creation date and marks (e.g. hidden).</summary>
     static void Replace(string path, byte[] data)
     {
         var created = File.GetCreationTimeUtc(path);
+        var marks = File.GetAttributes(path);
         FileOps.WriteAtomic(path, data);
         try { File.SetCreationTimeUtc(path, created); } catch { }
+        try { File.SetAttributes(path, marks); } catch { }
     }
 
     // ------------------------------------------------------------ JPEG re-encode keeping the surrounding data
@@ -401,6 +411,7 @@ public static partial class Rotate
     /// </summary>
     internal static bool AddJpegOrientation(string path, int orientation)
     {
+        byte[] data;
         try
         {
             var b = File.ReadAllBytes(path);
@@ -478,11 +489,11 @@ public static partial class Rotate
                 from = exifStart;
                 to = exifEnd;
             }
-            Replace(path, [.. b.AsSpan(0, from), .. seg, .. b.AsSpan(to)]);
-            return true;
+            data = [.. b.AsSpan(0, from), .. seg, .. b.AsSpan(to)];
         }
-        catch (Exception logEx) { FileOps.LogQuiet("obrót: dopisanie orientacji do EXIF", logEx); }
-        return false;
+        catch (Exception logEx) { FileOps.LogQuiet("obrót: dopisanie orientacji do EXIF", logEx); return false; }
+        Replace(path, data); // a file that can't be saved is an error, not a reason to compress it again
+        return true;
     }
 
     static void WriteOrientation(Tiff t, int at, int orientation)
@@ -510,13 +521,16 @@ public static partial class Rotate
         return true; // not understood: assume the worst
     }
 
-    /// <summary>Overwrites the Orientation value in IFD0 of the EXIF block in place. Returns false if there is no such
-    /// tag that can be set (then the photo needs re-encoding).</summary>
+    /// <summary>Changes only the Orientation value in IFD0 of the EXIF block. The file is written anew beside the original
+    /// and put in its place, so a power cut can't leave it half-written. Returns false if there is no such tag that can be
+    /// set (then the photo needs re-encoding); throws when the file can't be saved.</summary>
     static bool PatchJpegOrientation(string path, int orientation)
     {
+        int at = -1;
+        var entry = new byte[12];
         try
         {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             var buf = new byte[(int)Math.Min(fs.Length, 256 * 1024)];
             fs.ReadExactly(buf);
             if (buf.Length < 4 || buf[0] != 0xFF || buf[1] != 0xD8) return false;
@@ -536,14 +550,18 @@ public static partial class Rotate
                     if (!t.Valid) return false;
                     int e = t.Entry(t.FirstIfd, 0x0112);
                     if (e < 0 || !t.SetOrientation(e, orientation)) return false;
-                    fs.Position = e;
-                    fs.Write(buf, e, 12); // the whole entry: its type may have changed from LONG to SHORT
-                    return true;
+                    at = e;
+                    buf.AsSpan(e, 12).CopyTo(entry); // the whole entry: its type may have changed from LONG to SHORT
+                    break;
                 }
                 pos = segEnd;
             }
         }
-        catch (Exception logEx) { FileOps.LogQuiet("obrót: zapis orientacji w EXIF", logEx); }
-        return false;
+        catch (Exception logEx) { FileOps.LogQuiet("obrót: odczyt orientacji w EXIF", logEx); return false; }
+        if (at < 0) return false;
+        var data = File.ReadAllBytes(path);
+        entry.CopyTo(data, at);
+        Replace(path, data);
+        return true;
     }
 }

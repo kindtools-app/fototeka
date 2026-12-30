@@ -2,14 +2,13 @@
 // Library folders, scanning progress and the view tabs.
 
 // ---------------------------------------------------------------- folders + scanning
-const folderInput = $('#folderInput');
 const filtersPop = $('#filtersPop');
 
-// popovers (Filtry, ✦ Albumy): opening one closes the others
+// popovers (Filtry, Dodaj do albumu, Pokaz slajdów): opening one closes the others
 function closePops(keep) {
-  for (const pop of [filtersPop, $('#smartPop')]) if (pop !== keep) pop.hidden = true;
+  for (const pop of [filtersPop, $('#addPop'), $('#ssPop')]) if (pop !== keep) pop.hidden = true;
 }
-// Filtry, Albumy, Pokaz slajdów open under their button; in a narrow window their right part was outside it
+// Filtry, Dodaj do albumu, Pokaz slajdów open under their button; in a narrow window their right part was outside it
 function popFit(pop) {
   pop.style.translate = '';
   if (pop.hidden) return;
@@ -24,12 +23,22 @@ $('#filtersBtn').addEventListener('click', (e) => { e.stopPropagation(); closePo
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.pop-anchor')) filtersPop.hidden = true;
 });
+// Esc closes the open one, not the selection, the period or the album under it (Dodaj do albumu: picked.js)
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || modalOpen()) return;
+  const pop = [filtersPop, $('#ssPop')].find((p) => !p.hidden);
+  if (!pop) return;
+  pop.hidden = true;
+  pop.parentElement.querySelector('button').focus({ preventScroll: true });
+  e.stopImmediatePropagation(); // zoomout.js listens here too
+  e.preventDefault();
+}, true);
 
 // The folder list is in Settings (settings.js).
 function renderRoots() {
   const roots = S.roots;
   $('#rootList').innerHTML = roots.length
-    ? roots.map((r, i) => `<div class="root${S.missing.includes(r) ? ' missing' : ''}"><span>${esc(r)}${S.albumRoots.includes(r) ? `<small title="${esc(albumNote())}">${esc(t('album Fototeki, nie jest pokazywany'))}</small>` : ''}</span><button data-rm="${i}" title="${esc(t('Usuń z listy (pliki nie są usuwane)'))}">✕</button></div>`).join('')
+    ? roots.map((r, i) => `<div class="root${S.missing.includes(r) ? ' missing' : ''}"><span>${esc(r)}${S.albumRoots.includes(r) ? `<small title="${esc(albumNote())}">${esc(t('kopie z Fototeki, nie są pokazywane'))}</small>` : ''}</span><button data-rm="${i}" title="${esc(t('Usuń z listy (pliki nie są usuwane)'))}">${esc(t('Usuń z listy'))}</button></div>`).join('')
     : `<div class="root-empty">${esc(t('Nie wybrano jeszcze żadnego folderu.'))}</div>`;
 }
 
@@ -54,19 +63,30 @@ $('#tabs').addEventListener('click', (e) => {
   if (b) setView(b.dataset.view);
 });
 
-function setView(v) {
+/** album: the one to show in the grid (picked.js: openAlbum, openArea). Any other call leaves the open album: "Zdjęcia" is as it was. */
+function setView(v, album = null) {
   if (persTabHidden(v)) v = 'photos'; // its tab is hidden in Personalizacja (personalize.js)
+  if (S.view === 'photos' && !S.album && (v !== 'photos' || album)) photosPlace = gridPlace();
+  if (v === 'map' && S.album && S.album.area && S.dirty.map) S.mapKeepView = true; // back from its photos: the same place, also after deleting some
+  leaveAlbum();
+  if (v !== 'map') mapLostOff(); // the message instead of the map belongs to one photo (map.js)
+  if (album) enterAlbum(album);
+  document.body.classList.toggle('in-album', !!album);
+  $('#addPop').hidden = true;
   // back in Duplikaty after deleting there: the usual order again (computeDups keep)
   if (v === 'dups' && S.view !== 'dups' && S.dupKept) computeDups();
-  if (v !== 'dups') autoCleanPending = false; // left before the checksums were ready: the clean-up must not pop up on the next visit
   S.view = v;
-  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.view === v);
+  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.view === (album ? albumTab() : v));
   for (const sec of document.querySelectorAll('.view')) sec.hidden = sec.id !== 'view-' + v;
+  toastPlace(); // the bar with the selection may be gone
   renderCurrent();
+  if (v === 'photos' && album) $('#photoScroll').scrollTop = 0;
+  else if (v === 'photos' && photosPlace) { const at = photosPlace; photosPlace = null; gridReturn(at); }
 }
 
 function renderCurrent() {
   const v = S.view;
+  if (v === 'albums') { albumsDraw(); return; } // draws only what changed
   if (!S.dirty[v]) { if (v === 'map' && map) map.invalidateSize(); return; }
   S.dirty[v] = false;
   if (v === 'photos') renderPhotos();
@@ -76,13 +96,6 @@ function renderCurrent() {
 }
 
 // ---------------------------------------------------------------- library: folders, scanning, loading
-$('#folderForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const p = folderInput.value.trim().replace(/^"|"$/g, '');
-  if (!p) return;
-  if (await setRoots([...S.roots, p])) folderInput.value = '';
-});
-
 $('#scanBtn').addEventListener('click', async () => {
   S.loadAll = true; // asked for by hand: everything is drawn again, also when nothing changed
   try { await post('/api/scan'); } catch (err) { showError(err); }
@@ -187,9 +200,11 @@ function welcomeEmptyHtml() {
   return `<div class="welcome-empty"><b>${et('Nie ma tu jeszcze zdjęć')}</b><span>${et('Skopiuj je z telefonu albo pokaż te, które masz już na komputerze.')}</span>`
     + `<div>${btn('dev', t('Skopiuj z telefonu lub karty'))}${btn('folder', t('Dodaj folder z komputera'))}</div></div>`;
 }
-/** Duplikaty, Mapa ciepła, Kalendarz with no photos at all: the choices, or why there is nothing in the chosen folders. */
-// a folder made by "Utwórz album" and chosen as a library folder: why its photos are not shown (also in folders.js)
-const albumNote = () => t('To album Fototeki, czyli kopie zdjęć. Fototeka go nie pokazuje, żeby nic nie było podwójnie. Oryginały zobaczysz w ich folderach.');
+/** Before the numbers of Mapa and Duplikaty: they do not follow the filters of "Zdjęcia". */
+const wholeLibrary = () => `<b title="${et('Filtry z zakładki „Zdjęcia” tu nie działają')}">${et('Cała biblioteka')}</b>`;
+/** Duplikaty, Mapa, Aktywność with no photos at all: the choices, or why there is nothing in the chosen folders. */
+// a folder with copies made in Fototeka before 1.7.0 (Albums.cs) and chosen as a library folder: why its photos are not shown (also in folders.js)
+const albumNote = () => t('To folder z kopiami zdjęć zrobionymi w Fototece. Fototeka go nie pokazuje, żeby nic nie było podwójnie. Oryginały zobaczysz w ich folderach.');
 function noPhotosHtml() {
   if (!S.roots.length) return welcomeEmptyHtml();
   return esc(S.roots.every((r) => S.albumRoots.includes(r)) ? albumNote() : t('Brak zdjęć ani filmów w wybranych folderach.'));
@@ -287,6 +302,7 @@ const samePhotos = (list) => list.length === S.photos.length
 
 async function loadPhotos() {
   const data = await api('/api/photos');
+  const albumChanged = await pickedLoad(); // files found again or missing after the scan (picked.js)
   const first = !S.loadGen, hadAlbums = S.albumRoots;
   // a scan that brought nothing new (an album added, an empty folder): the grid and its thumbnails stay as they are
   const same = !S.loadAll && S.photos.length > 0 && samePhotos(data.photos);
@@ -300,7 +316,7 @@ async function loadPhotos() {
   const album = !first && S.albumRoots.find((r) => !hadAlbums.includes(r));
   if (album) toast(albumNote(), { label: t('Usuń z listy'), run: () => setRoots(S.roots.filter((r) => r !== album)) });
   renderRoots();
-  if (same) { bgHashes(); loadNoPreview(); return; } // the server's background results belong to one scan: asked for again
+  if (same) { pickedDraw(albumChanged); bgHashes(); loadNoPreview(); return; } // the server's background results belong to one scan: asked for again
   const np = new Set(noPreviewItems().map((p) => `${p.id}|${p.mt}|${p.s}`)); // still so when the file has not changed
   S.photos = data.photos.map((p) => Object.assign(p, {
     np: np.has(`${p.id}|${p.mt}|${p.s}`),
@@ -310,7 +326,13 @@ async function loadPhotos() {
     _s: norm(p.n + ' ' + p.d), // search text, once per load (not for every photo on every key press)
   }));
   S.byId = new Map(S.photos.map((p) => [p.id, p]));
-  // S.filter (map area) and S.period stay: a rescan or a finished device backup must not change what is shown
+  // a folder taken off the list in Settings is no longer in the tree: it can't stay chosen
+  if (S.fold) {
+    const roots = S.roots.map(dirKey);
+    const F = S.fold.filter((e) => !e.d || roots.some((r) => foldKey(e) === r || under(foldKey(e), r) || under(r, foldKey(e))));
+    if (F.length < S.fold.length) S.fold = F.some((e) => !e.not) ? F : null;
+  }
+  // S.period stays: a rescan or a finished device backup must not change what is shown
   // ids are stable across rescans (same file = same id): keep the selection and an open preview
   for (const id of [...S.sel]) if (!S.byId.has(id)) S.sel.delete(id);
   for (const id of [...dupSel]) if (!S.byId.has(id)) dupSel.delete(id);
@@ -347,6 +369,7 @@ function removeLocal(ids, gen) {
   if (gen) S.gen = gen;
   const set = new Set(ids || []);
   if (!set.size) return;
+  pickedLost(set);
   S.photos = S.photos.filter((p) => !set.has(p.id));
   for (const id of set) { S.byId.delete(id); S.sel.delete(id); dupSel.delete(id); }
   const dupsShown = S.view === 'dups';
@@ -363,6 +386,7 @@ function removeLocal(ids, gen) {
   computeDups(dupsShown); // in Duplikaty the groups stay where they are (a group of 3 → 2 must not jump away)
   updateSelBar();
   // while the preview is open (deleting one by one) only mark the views; closing the preview re-renders
+  if (S.view === 'map') S.mapKeepView = true; // a photo deleted from its side panel: the map stays where it is
   if (!lb.hidden) S.dirty = allDirty();
   else markDirty();
 }

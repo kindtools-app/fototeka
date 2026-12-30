@@ -333,7 +333,7 @@ sealed class Checks(Page page, nint main, int pid, string dir)
               if (ZO.level) bad.push(name + ': kółko w górę też wychodzi');
               wheel($('#photoEmpty'), 100); await wait(400);
               if (state() !== want) bad.push(`${name}: ${state()} zamiast ${want}`);
-              if (ZO.level) zoExit(null, null);
+              if (ZO.level) zoExit(null);
               await wait(400);
             };
             try {
@@ -342,8 +342,232 @@ sealed class Checks(Page page, nint main, int pid, string dir)
               await go('rok', all.filter((p) => p.y !== y), { y }, 'years wszystko true');
               await go('miesiąc w pustym roku', all.filter((p) => p.y !== y), { y, m }, 'years wszystko true');
               await go('brak zdjęć', [], { y, m }, `null ${y}-${m} false`);
-            } finally { S.photos = was0; if (ZO.level) zoExit(null, null); setTile(was[0]); setPeriod(was[1], was[2]); await wait(400); }
+            } finally { S.photos = was0; if (ZO.level) zoExit(null); setTile(was[0]); setPeriod(was[1], was[2]); await wait(400); }
             return bad.join(', ') || null;
+            """));
+
+        await Check("Ctrl + kółko w głąb tylko przybliża: te same zdjęcia, przy wskazanym miesiącu, a Esc wraca tam, skąd zaczęło się oddalanie", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), was0 = S.photos, bad = [], was = [S.tile, S.period, { ...S.cal }, S.fold, S.order, S.view];
+            const dated = (p, k) => ({ ...p, t: k + p.t.slice(7), day: k + p.day.slice(7), y: +k.slice(0, 4), m: +k.slice(5) });
+            const months = ['2026-03', '2026-01', '2025-11', '2025-06', '2024-08', '2024-05', '2024-02', '2023-12', '2023-04'];
+            // many photos in many months, made of the demo ones (only in the page's list, so without pictures)
+            const all = []; let id = 9e6;
+            for (const k of months) for (let i = 0; i < 40; i++) all.push({ ...dated(was0[i % was0.length], k), id: id++, np: true, d: i % 2 ? 'Z:\\próba\\a' : 'Z:\\próba\\b' });
+            const wheel = (el, d) => el.dispatchEvent(new WheelEvent('wheel', { deltaY: d, ctrlKey: true, bubbles: true, cancelable: true }));
+            const card = (k) => $(`#zoGrid .zo-card[data-k="${k}"]`), here = () => { const h = hereNow(); return h ? `${h.y}-${h.m || ''}` : 'brak'; };
+            const out = async () => { wheel(ZO.level ? $('#zoGrid') : $('#photoScroll'), 100); await wait(400); };
+            const into = async (k) => { const c = card(k); if (!c) { bad.push('nie ma kafelka ' + k); return; } wheel(c, -100); await wait(400); };
+            const at = () => { const s = $('#photoScroll').getBoundingClientRect(); return [...document.querySelectorAll('#photoGrid .tile')].filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > s.top + VG_HEAD + 5 && r.top < s.bottom; }).map((x) => S.list[+x.dataset.i]); };
+            try {
+              S.photos = all; S.byId = new Map(all.map((p) => [p.id, p])); S.fold = null; setView('photos'); setTile(TILE_MIN); setPeriod(null, 'years'); await wait(100);
+              for (const [name, order, fold, n] of [['najnowsze', 'desc', null, 360], ['najstarsze', 'asc', null, 360], ['z folderem', 'desc', [{ d: 'Z:\\próba\\a' }], 180]]) {
+                S.order = order; S.fold = fold; renderPhotos(); await wait(50);
+                if (S.list.length !== n) bad.push(`${name}: na liście ${S.list.length} zamiast ${n}`);
+                await out(); await out();
+                if (ZO.level !== 'years') bad.push(name + ': nie doszło do lat');
+                await into('2024');
+                if (ZO.level !== 'months' || S.period || here() !== '2024-' || !card('2026-03')) bad.push(`${name}: rok 2024 to ${ZO.level} ${here()}`);
+                await into('2024-05');
+                const seen = at();
+                if (ZO.level || S.period || S.fold !== fold || S.list.length !== n) bad.push(`${name}: przybliżenie zmieniło wybór (${S.list.length} zamiast ${n})`);
+                if (here() !== '2024-5' || !seen.some((p) => p.y === 2024 && p.m === 5)) bad.push(`${name}: miesiąc nie jest na ekranie (${here()})`);
+                wheel($('#photoScroll'), -100); await wait(100);
+                if (here() !== '2024-5') bad.push(name + ': większe kafelki gubią miesiąc');
+                setTile(TILE_MIN); $('#photoScroll').scrollTop -= 300; await wait(150);
+                if (here() === '2024-5' && VG.pin) bad.push(name + ': po przewinięciu dalej pokazuje wskazany miesiąc');
+              }
+              S.fold = null; S.order = 'desc';
+              setPeriod({ y: 2024 }, 'months'); $('#photoScroll').scrollTop = 120; await wait(150);
+              const top = $('#photoScroll').scrollTop, esc = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+              await out(); if (S.period?.y !== 2024 || ZO.level !== 'months') bad.push('rok z kalendarza: najpierw jego miesiące');
+              await out(); if (S.period) bad.push('lata dalej z okresem');
+              esc(); await wait(400);
+              if (ZO.level || S.period?.y !== 2024 || Math.abs($('#photoScroll').scrollTop - top) > 1) bad.push(`Esc nie wraca (${S.period?.y}, ${$('#photoScroll').scrollTop} zamiast ${top})`);
+              await out(); setPeriod({ y: 2025 }, 'months'); await wait(50); esc(); await wait(400);
+              if (ZO.level || S.period?.y !== 2025) bad.push('Esc cofa wybór z kalendarza');
+              setFold([{ d: 'Z:\\próba\\a' }]); setPeriod({ y: 2024, m: 5 }, 'days'); await wait(50);
+              const b = (s) => $(`#sideSeg [data-side="${s}"]`).classList.contains('dot');
+              if (!b('cal') || !b('tree') || $('#whereAll').hidden || $('#periodChip').hidden || $('#foldChip').hidden) bad.push('pasek lub kropki nie mówią, co zawęża');
+              $('#whereAll').click(); await wait(100);
+              if (S.period || S.fold || S.list.length !== 360 || !at().some((p) => p.y === 2024 && p.m === 5)) bad.push(`„Pokaż wszystko”: ${S.list.length}, ${here()}`); // one row can begin with the month before
+              if ($('#calBody .cn-cell.here')?.dataset.y !== '2024') bad.push('kreska w kalendarzu nie przy 2024');
+            } finally {
+              if (ZO.level) zoExit(null); S.photos = was0; S.byId = new Map(was0.map((p) => [p.id, p])); S.fold = was[3]; S.order = was[4]; setTile(was[0]);
+              setPeriod(was[1], was[2].level); Object.assign(S.cal, was[2]); renderPhotos(); setView(was[5]); await wait(200);
+            }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("karty lat: okładka w drodze wygląda na ładującą się, a niewidoczna siatka nie zajmuje jej kolejki", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], was = [S.view, S.tile];
+            const waits = (c) => getComputedStyle(c, '::before').content !== 'none';
+            const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await wait(100); return f(); };
+            try {
+              setView('photos'); setTile(160); await wait(300);
+              if (!zoCanEnter()) return 'brak zdjęć w siatce';
+              const late = $('#photoGrid .tile img'); late.src = late.src + '&late=' + Date.now(); // a thumbnail still on its way
+              zoShow('years', null);
+              if (late.hasAttribute('src')) bad.push('siatka dalej pobiera miniatury pod kartami');
+              vgridLayout(true);
+              if ($('#photoGrid .tile img[src]')) bad.push('siatka narysowana pod kartami pobiera miniatury');
+              const covers = () => [...document.querySelectorAll('#zoGrid .zo-cover')].slice(0, 2);
+              if (!await until(() => covers().every((c) => !waits(c)))) bad.push('okładki nie przestają się ładować');
+              const img = $('#zoGrid img.ok');
+              if (img) { img.classList.remove('ok'); if (!waits(img.parentElement)) bad.push('okładka w drodze wygląda na pustą'); }
+              zoExit(null);
+              if ($('#photoGrid img[data-src]') || !$('#photoGrid .tile img[src]')) bad.push('siatka po powrocie bez miniatur');
+              if (!await until(() => $('#photoGrid .tile img.ok'))) bad.push('miniatury nie wróciły');
+            } finally { if (ZO.level) zoExit(null); setTile(was[1]); setView(was[0]); await wait(300); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("zaznaczenie zostaje po zmianie okresu, a Kosz mówi, ilu zdjęć nie widać", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], was = [S.period, S.cal.level, S.fold, S.view, S.noAskDelete], was0 = S.photos, byId = S.byId;
+            // the demo files are almost all from one month: two get another one here (only in the page's list)
+            S.photos = was0.map((p, i) => (i < 2 ? { ...p, t: '2024-05' + p.t.slice(7), day: '2024-05' + p.day.slice(7), y: 2024, m: 5 } : p)); S.byId = new Map(S.photos.map((p) => [p.id, p]));
+            try {
+              setView('photos'); clearSel(); S.fold = null; setPeriod(null, 'years');
+              const a = S.list[0], b = S.list.find((p) => p.y !== a.y || p.m !== a.m);
+              if (!b) return 'potrzebne zdjęcia z dwóch miesięcy';
+              setPeriod({ y: a.y, m: a.m }, 'days'); selectItems([a], true); updateSelBar();
+              setPeriod({ y: b.y, m: b.m }, 'days'); await wait(50);
+              if (!S.sel.has(a.id) || $('#selBar').hidden) bad.push('zmiana miesiąca odznaczyła');
+              if ($('#selAway').hidden || !/1/.test($('#selAway').textContent)) bad.push('pasek nie mówi o niewidocznym');
+              S.noAskDelete = true; trashItems(selectedItems()); await wait(50); // one file, but not in view: asked about anyway
+              if ($('#modal').hidden || !$('#modalBody .sel-away')) bad.push('Kosz nie mówi o niewidocznym');
+              if (!$('#modal').hidden) closeDialog(false);
+              setPeriod({ y: a.y, m: a.m }, 'days'); await wait(50);
+              if (!$('#selAway').hidden) bad.push('po powrocie dalej „poza widokiem”');
+              clearSel();
+              if (S.sel.size || !$('#selBar').hidden) bad.push('✕ nie odznacza wszystkiego');
+            } finally { clearSel(); S.photos = was0; S.byId = byId; S.noAskDelete = was[4]; S.fold = was[2]; setPeriod(was[0], was[1]); setView(was[3]); }
+            return bad.join('; ') || null;
+            """));
+
+        await Check("„Posprzątaj” mówi, co zrobi i dokąd trafią kopie, a po zamknięciu nie słucha innych okien", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], was = [S.view, S.dupMode, S.hash], errors = [];
+            const err = (e) => errors.push(e.message);
+            addEventListener('error', err);
+            try {
+              const two = S.photos.filter((p) => !p.np).slice(0, 2);
+              S.hash = { groups: [two.map((p) => p.id)] }; S.dupMode = 'name'; setView('dups'); computeDups(); renderDups();
+              if ($('#dupClean').offsetParent) bad.push('„Posprzątaj” w „Nazwa + rozmiar”');
+              S.dupMode = 'content'; computeDups(); renderDups();
+              if (!$('#dupClean').offsetParent) bad.push('brak „Posprzątaj” w „Identyczna zawartość”');
+              $('#dupClean').click(); await wait(50);
+              const btn = $('#modalActs .primary'), move = btn.textContent;
+              if (!/duplicates/.test($('.dopt .dplace')?.textContent)) bad.push('okno nie podaje folderu');
+              $('input[name=dupCleanAct][value=trash]').click();
+              if (btn.textContent === move || !btn.classList.contains('danger')) bad.push('przycisk nie zmienia się razem z wyborem');
+              closeDialog(false); await wait(50);
+              dialog({ title: 'test', body: '<input type="text" id="dlgTest">', buttons: [{ label: 'OK', value: true }] });
+              $('#dlgTest').dispatchEvent(new Event('change', { bubbles: true })); await wait(20);
+              closeDialog(false);
+              if (errors.length) bad.push('błąd w następnym oknie: ' + errors[0]);
+            } finally { removeEventListener('error', err); S.hash = was[2]; S.dupMode = was[1]; computeDups(); setView(was[0]); }
+            return bad.join('; ') || null;
+            """));
+
+        await Check("mapa: przełączanie rodzajów nie rusza widoku, także gdy pierwsze zdjęcie biblioteki ma GPS", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], was = [S.view, S.mapKind, S.byId, S.photos], first = S.photos.find((p) => !p.v);
+            const at = () => [map.getZoom(), map.getCenter().lat.toFixed(3), map.getCenter().lng.toFixed(3)].join(' ');
+            try {
+              // the first photo of the library has the number 0
+              S.photos = [{ ...first, id: 0, la: 50.06, lo: 19.94 }, ...S.photos.filter((p) => p.id !== 0 && p !== first)];
+              S.byId = new Map(S.photos.map((p) => [p.id, p]));
+              S.dirty.map = true; setView('map'); await wait(600);
+              map.setView([51.5, 19], 8, { animate: false }); await wait(200);
+              const before = at();
+              for (const k of ['img', 'all', 'vid', 'all']) {
+                $(`#mapKindSeg [data-kind=${k}]`).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: k !== 'all' })); await wait(500);
+                if (at() !== before) bad.push(`${k}: ${before} → ${at()}`);
+              }
+            } finally { S.photos = was[3]; S.byId = was[2]; S.mapKind = was[1]; syncMapKind(); S.dirty.map = true; setView(was[0]); }
+            return bad.join('; ') || null;
+            """));
+
+        await Check("mapa: po zmianie roku mieszczą się na niej wszystkie zdjęcia z tego roku", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], was = [S.view, S.mapKind, S.byId, S.photos], one = S.photos.find((p) => !p.v), year = $('#mapYear');
+            const at = (id, y, la, lo) => ({ ...one, id, y, la, lo, t: `${y}-06-01T12:00:00` });
+            const choose = async (y) => {
+              year.value = y; year.dispatchEvent(new Event('change')); await wait(700);
+              const b = map.getBounds(), n = mapPts.filter((p) => !b.contains([p.la, p.lo])).length;
+              if (n) bad.push(`${y || 'Wszystkie'}: poza mapą ${n} z ${mapPts.length}`);
+              return map.getZoom();
+            };
+            try {
+              S.photos = [at(1, 2001, 54.35, 18.65), at(2, 2001, 49.3, 19.95), at(3, 2002, 52.23, 21.01), at(4, 2002, 31.23, 121.47)];
+              S.byId = new Map(S.photos.map((p) => [p.id, p])); S.mapKind = 'all'; syncMapKind();
+              S.dirty.map = true; setView('map'); await wait(700);
+              const poland = await choose('2001'), china = await choose('2002'), all = await choose('');
+              if (poland <= china || all > china) bad.push(`przybliżenie: Polska ${poland}, Polska i Chiny ${china}, wszystkie ${all}`);
+              map.zoomIn(2); await wait(60); await choose('2001');
+            } finally { year.value = ''; S.photos = was[3]; S.byId = was[2]; S.mapKind = was[1]; syncMapKind(); S.dirty.map = true; setView(was[0]); }
+            return bad.join('; ') || null;
+            """));
+
+        await Check("mapa: gdy wybrane filmy nie mają miejsca, napis mówi dlaczego jest pusta", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], was = [S.view, S.mapKind, S.byId, S.photos], one = S.photos.find((p) => !p.v), box = $('#mapLost');
+            const kind = async (k) => { $(`#mapKindSeg [data-kind=${k}]`).dispatchEvent(new MouseEvent('click', { bubbles: true })); await wait(300); };
+            try {
+              S.photos = [{ ...one, id: 0, y: 2001, la: 54.35, lo: 18.65, o: false, ss: false }, { ...one, id: 1, y: 2001, v: true, la: null, lo: null, o: false, ss: false }];
+              S.byId = new Map(S.photos.map((p) => [p.id, p])); S.mapKind = 'all'; syncMapKind();
+              S.dirty.map = true; setView('map'); await wait(600);
+              if (!box.hidden) bad.push('napis, choć na mapie jest zdjęcie');
+              await kind('vid');
+              if (box.hidden || !box.textContent.includes(t('Tych filmów nie da się pokazać na mapie'))) bad.push('filmy: ' + (box.hidden ? 'brak napisu' : box.textContent));
+              box.querySelector('button')?.click(); await wait(500);
+              if (!box.hidden || S.mapKind !== 'all' || mapPts.length !== 1) bad.push('przycisk nie pokazał wszystkiego');
+            } finally { S.photos = was[3]; S.byId = was[2]; S.mapKind = was[1]; syncMapKind(); S.dirty.map = true; setView(was[0]); }
+            return bad.join('; ') || null;
+            """));
+
+        await Check("pasek nad zdjęciami: przy każdej szerokości mieści się także z zaznaczeniem, a zaznaczenie nie zabiera napisów", async () => (string?)await page.Eval("""
+            const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), bad = [], was = S.view, view = $('#view-photos');
+            const stage = () => ['st1', 'st2', 'st3'].filter((c) => document.body.classList.contains(c)).length;
+            const out = () => { const edge = $('#photoBar').getBoundingClientRect().right; return [...$('#photoBar').querySelectorAll('button')].some((e) => e.offsetParent && !e.closest('.pop') && e.getBoundingClientRect().right > edge + 1); };
+            try {
+              setView('photos'); clearSel();
+              for (let w = Math.min(1366, innerWidth); w >= 860; w -= 12) {
+                view.style.maxWidth = w + 'px'; clearSel(); await frame();
+                const before = stage();
+                selectItems(S.list.slice(0, 2), true); updateSelBar(); await frame();
+                if (stage() !== before) bad.push(w + ': zaznaczenie zmienia pasek');
+                if (out()) bad.push(w + ': przycisk poza oknem');
+              }
+            } finally { view.style.maxWidth = ''; clearSel(); setView(was); }
+            return bad.slice(0, 5).join('; ') || null;
+            """));
+
+        await Check("album: osobna zakładka bez panelu i filtrów, a „Zdjęcia” wracają takie, jak były", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], was = [S.view, pickedList, S.period, S.cal.level];
+            const state = () => JSON.stringify([S.period, S.fold, S.kind, S.favOnly, S.qRaw, [...S.sel], S.list.length, Math.round($('#photoScroll').scrollTop)]);
+            try {
+              setView('photos'); clearSel();
+              const y = S.photos[0].y, ids = S.photos.slice(0, 5).map((p) => p.id);
+              pickedList = [{ id: 'test', name: 'Test', ids, missing: 0 }, { id: 'test2', name: 'Test 2', view: { kind: 'all', period: { y } }, ids: [], out: [ids[0]], missing: 0 }];
+              setPeriod({ y }, 'months'); selectItems(S.list.slice(0, 2), true); updateSelBar();
+              $('#photoScroll').scrollTop = 200; await wait(100);
+              const before = state(), all = S.list.length;
+              if ($('#selAdd').offsetParent || !/2/.test($('#makeBtn').innerText)) bad.push('„Dodaj do albumu (2)…” ma być tylko na górze');
+              $('#makeBtn').click(); await wait(50);
+              if (!$('#makeAnchor #addPop')?.offsetParent) bad.push('lista albumów się nie otworzyła');
+              $('#makeBtn').click();
+              setView('albums'); await wait(50);
+              if (document.querySelectorAll('#albCards .alb-card').length !== 3) bad.push('okładki albumów');
+              openAlbum('test'); await wait(100);
+              if (S.list.length !== ids.length || S.sel.size) bad.push(`w albumie widać ${S.list.length} zdjęć, zaznaczonych ${S.sel.size}`);
+              selectItems(S.list.slice(0, 1), true); updateSelBar();
+              if (!$('#selAdd').offsetParent) bad.push('w albumie nie ma „Dodaj do innego albumu…”');
+              clearSel();
+              if ($('#sideNav').offsetParent || $('#photoBar').offsetParent) bad.push('w albumie widać panel albo filtry');
+              if ($('#tabs .active').dataset.view !== 'albums') bad.push('zakładka „Albumy” nie jest podświetlona');
+              openAlbum('test2'); await wait(100);
+              if (S.list.length !== all - 1) bad.push(`album ✦: ${S.list.length} zamiast ${all - 1}`);
+              setView('photos'); await wait(100);
+              if (state() !== before) bad.push(`po powrocie ${state()} zamiast ${before}`);
+            } finally { setView('photos'); clearSel(); pickedList = was[1]; setPeriod(was[2], was[3]); setView(was[0]); await wait(100); }
+            return bad.join('; ') || null;
             """));
 
         await Check("przyklejony tytuł roku ustępuje następnemu: dwa tytuły nigdy nie leżą na sobie", async () => (string?)await page.Eval("""
@@ -390,9 +614,9 @@ sealed class Checks(Page page, nint main, int pid, string dir)
               S.hash = { groups: two.map((p, i) => [was[0][i].id, p.id]) };
               for (const [mode, id] of [['name', '#dupNameN'], ['content', '#dupContentN']]) {
                 S.dupMode = mode; computeDups();
-                if (n(id) !== `(${nf.format(S.dupGroups.length)})` || S.dupGroups.length < 2) bad.push(`${mode}: ${n(id)}, a grup ${S.dupGroups.length}`);
+                if (n(id) !== `(${grup(S.dupGroups.length)})` || S.dupGroups.length < 2) bad.push(`${mode}: ${n(id)}, a grup ${S.dupGroups.length}`);
               }
-              if (n('#dupContentN') !== `(${$('#dupBadge').textContent})`) bad.push('inna liczba niż na zakładce');
+              if (!n('#dupContentN').startsWith(`(${$('#dupBadge').textContent} `)) bad.push('inna liczba niż na zakładce');
               S.photos = was[0].slice(0, 1); S.hash = { groups: [] }; computeDups();
               if (n('#dupNameN') || n('#dupContentN')) bad.push('nawias przy zerze');
             } finally { [S.photos, S.hash, S.dupMode] = was; S.byId = new Map(S.photos.map((p) => [p.id, p])); computeDups(); }
@@ -410,11 +634,137 @@ sealed class Checks(Page page, nint main, int pid, string dir)
               box.querySelector('[data-foff]').click();
               if (S.f.cam || $('#fCam').value || S.f.from !== '2999-01-01' || chips() !== 1) bad.push('✕ nie usuwa jednego filtra');
               box.querySelector('[data-fall]').click();
-              if (S.list.length !== S.photos.length || $('#fFrom').value || $('#filtersBadge').textContent || !box.hidden) bad.push('„Wyczyść filtry” nie czyści');
+              if (S.list.length !== S.photos.length || $('#fFrom').value || $('#filtersBadge').textContent || !box.hidden) bad.push('„Pokaż wszystko” nie czyści');
               set({ f: { ...NO_FILTERS, from: '2999-01-01', to: day } });
               box.querySelector('[data-fswap]')?.click();
               if (S.f.from !== day || S.f.to !== '2999-01-01' || !S.list.length) bad.push('„Zamień daty” nie zamienia');
             } finally { set(was); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("przycisk Urządzenia mówi, co się dzieje: szukanie, kopia z procentem, ile skopiowano", async () => (string?)await page.Eval("""
+            const keep = { fetch: devFetch, fit: headerFit, list: DEV.list, jobs: DEV.jobs, toast, cls: document.body.className }, bad = [], btn = $('#devBtn'), badge = $('#devBadge');
+            const job = (phase, more) => ({ started: 'T1', phase, total: 10, done: 0, totalBytes: 0, doneBytes: 0, currentBytes: 0, copied: 0, skipped: 0, moved: 0, failed: 0, bytes: 0, errors: [], ...more });
+            const dev = (id, j) => ({ id, name: id, kind: 'phone', job: j });
+            const step = (...list) => { devUpdate(list); return badge.innerText.replace(/\s+/g, ' ').trim(); };
+            const is = (what, got, want) => { if (got !== want) bad.push(`${what}: „${got}” zamiast „${want}”`); };
+            const over = () => { clearTimeout(DEVB.timer); DEVB.timer = 0; };
+            const end = (j) => { over(); step(dev('A', null)); step(dev('A', job('copy', { totalBytes: 100, doneBytes: 45, copied: 3 }))); return step(dev('A', j)); };
+            try {
+              devFetch = async () => {}; toast = () => {}; DEV.jobs = new Map(); over(); devBadge(null);
+              document.body.classList.remove('tight1', 'tight2', 'tight3');
+              headerFit = () => {};
+              const label = () => btn.querySelector('.lbl').offsetWidth > 0;
+              is('spokój', step(dev('A', null)), ''); if (!label()) bad.push('brak napisu Urządzenia');
+              is('szukanie', step(dev('A', job('scan'))), '⟳ ' + t('Szukam zdjęć…')); if (label()) bad.push('Urządzenia obok komunikatu');
+              const w = btn.offsetWidth;
+              is('kopia w trakcie szukania', step(dev('A', job('scan', { copied: 2 }))), '⟳ ' + t('Kopia'));
+              step(dev('A', job('copy', { totalBytes: 100, doneBytes: 45, copied: 3 }))); await new Promise((r) => setTimeout(r, 100));
+              is('kopia', badge.innerText.replace(/\s+/g, ' ').trim(), '⟳ ' + t('Kopia') + ' 45%');
+              if (btn.offsetWidth !== w) bad.push(`przycisk zmienia szerokość ${w} → ${btn.offsetWidth}`);
+              is('koniec', step(dev('A', job('done', { copied: 32 }))), '✓ ' + t('Skopiowano {0}', '32'));
+              is('nowa kopia gasi ✓', step(dev('A', job('scan', { started: 'T2' }))), '⟳ ' + t('Szukam zdjęć…'));
+              is('nic nowego', end(job('done', { skipped: 10 })), '');
+              is('błędy przy plikach', end(job('done', { copied: 5, failed: 1 })), '');
+              is('przerwana', end(job('cancelled', { copied: 5 })), '');
+              is('błąd', end(job('error', { copied: 5, message: 'x' })), '');
+              is('pytanie o miejsce', step(dev('A', job('ask', { started: 'T3' }))), '⏸ ' + t('Kopia czeka'));
+              is('zablokowany telefon', step(dev('A', job('scan', { started: 'T4', retry: true }))), '');
+              is('porządkowanie', step(dev('A', job('copy', { started: 'T5', kind: 'sort' }))), '⟳ ' + t('Porządkuję…'));
+              over(); step(dev('A', null), dev('B', null));
+              step(dev('A', job('copy')), dev('B', job('copy')));
+              is('dwa urządzenia, jedno skończyło', step(dev('A', job('done', { copied: 2 })), dev('B', job('copy'))), '⟳ ' + t('Kopia'));
+              is('dwa urządzenia', step(dev('A', job('done', { copied: 2 })), dev('B', job('done', { copied: 3 }))), '✓ ' + t('Skopiowano {0}', '5'));
+              document.body.classList.add('tight1', 'tight2');
+              over(); step(dev('A', job('copy', { started: 'T6', totalBytes: 100, doneBytes: 45 }))); await new Promise((r) => setTimeout(r, 100));
+              is('wąskie okno', badge.innerText.replace(/\s+/g, ' ').trim(), '⟳ 45%');
+            } finally {
+              devFetch = keep.fetch; toast = keep.toast; DEV.jobs = keep.jobs; clearTimeout(DEVB.timer); DEVB.timer = 0; DEVB.sum = 0; DEVB.bad = false;
+              document.body.className = keep.cls; headerFit = keep.fit; devUpdate(keep.list);
+            }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("drzewko folderów: liczba przy folderze to tyle zdjęć, ile pokaże klik, a pola wyboru łączą foldery", async () => (string?)await page.Eval("""
+            const was = { photos: S.photos, roots: S.roots, fold: S.fold, period: S.period, side: S.side }, bad = [], R = 'D:\\Test', open0 = treeOpen;
+            const dirs = [R + '\\2026', R + '\\2026\\Wakacje 2026\\Telefon A', R + '\\2026\\Wakacje 2026\\Telefon B', R + '\\2026\\Urodziny', R + '\\2025\\Zima', R + '\\2025 kopia', R, 'E:\\'];
+            const box = (n, own) => [...document.querySelectorAll('#treeBody input')].find((x) => x.dataset.k === n.key && !!x.dataset.own === !!own);
+            const name = (n, own) => [...document.querySelectorAll('#treeBody .tr-name')].find((x) => x.dataset.k === n.key && !!x.dataset.own === !!own);
+            const shown = () => new Set(S.list.map((p) => p.d)), at = (p) => tree().byKey.get(dirKey(p));
+            const draw = () => { S.dirty.photos = true; renderPhotos(); };
+            try {
+              S.fold = S.period = null;
+              S.roots = [R, R + '\\2026', 'E:\\']; // one of them inside another
+              S.photos = was.photos.map((p, i) => ({ ...p, d: dirs[i % dirs.length] }));
+              setSide('tree'); draw();
+              if (tree().tops.length !== 2) bad.push('korzeni ' + tree().tops.length);
+              const years = at(R).kids.map((n) => n.name).join(', ');
+              if (years !== '2026, 2025, 2025 kopia') bad.push('lata nie od najnowszego: ' + years);
+              treeOpen = new Set(tree().byKey.keys()); renderTree();
+              // every row: as many photos as it says
+              const keys = [...document.querySelectorAll('#treeBody .tr-name')].map((x) => [x.dataset.k, !!x.dataset.own]);
+              for (const [k, own] of keys) {
+                const n = tree().byKey.get(k);
+                foldClear();
+                const says = name(n, own).querySelector('small').textContent;
+                name(n, own).click();
+                if (nf.format(S.list.length) !== says || !box(n, own).checked) bad.push(`${k}${own ? ' luzem' : ''}: ${says}, a pokazuje ${S.list.length}`);
+              }
+              name(tree().byKey.get(keys.at(-1)[0]), keys.at(-1)[1]).click();
+              if (S.fold) bad.push('drugi klik nie wraca do wszystkich');
+              // everything is shown = every box is ticked, no row is highlighted; unticking one folder hides only that one
+              const y = at(dirs[0]), trip = at(R + '\\2026\\Wakacje 2026'), a = at(dirs[1]), home = at(dirs[3]);
+              const boxes = () => [...document.querySelectorAll('#treeBody input')], button = (x) => document.querySelector(`#treeBody [data-a="${x}"]`);
+              foldClear();
+              if (!boxes().every((x) => x.checked) || document.querySelector('.tr-row.sel')) bad.push('widać wszystko, a nie wszystkie pola są zaznaczone');
+              box(home).click();
+              if (shown().has(dirs[3]) || shown().size !== dirs.length - 1 || box(home).checked || !box(y).indeterminate) bad.push('odznaczenie jednego folderu od pełnego widoku');
+              if ($('#foldText').textContent !== t('{0} oprócz: {1}', t('wszystkie foldery'), home.name)) bad.push('etykieta: ' + $('#foldText').textContent);
+              const now = S.photos; S.photos = [...now, { ...now[0], id: -5, d: R + '\\Nowy' }]; draw();
+              if (!shown().has(R + '\\Nowy')) bad.push('nowy folder ukryty przy „wszystkie oprócz”');
+              S.photos = now; draw();
+              box(home).click();
+              if (S.fold) bad.push('ponowne zaznaczenie nie wraca do wszystkich');
+              // nothing ticked: no photos, then only the ticked ones
+              button('none').click();
+              if (S.list.length || boxes().some((x) => x.checked || x.indeterminate)) bad.push('odznacz wszystkie');
+              box(home).click(); box(a).click();
+              if (shown().size !== 2 || !shown().has(dirs[3]) || !shown().has(dirs[1])) bad.push('dwa foldery');
+              button('all').click();
+              if (S.fold || !boxes().every((x) => x.checked)) bad.push('pokaż wszystkie');
+              // a folder without one of its branches
+              name(y).click(); box(a).click();
+              if (shown().has(dirs[1]) || !shown().has(dirs[2]) || !shown().has(dirs[0]) || !shown().has(dirs[3])) bad.push('odznaczenie podfolderu');
+              if (!box(y).indeterminate || !box(trip).indeterminate) bad.push('brak częściowego zaznaczenia');
+              box(a).click();
+              if (!box(y).checked || !box(trip).checked) bad.push('całość zaznaczona po kawałku nie jest zaznaczona');
+              box(y, true).click();
+              if (shown().has(dirs[0]) || !shown().has(dirs[1])) bad.push('„luzem”');
+              box(y).click(); box(y).click();
+              if (S.list.length || S.fold.length) bad.push('po odznaczeniu ostatniego folderu coś widać');
+              for (const n of tree().tops) box(n).click();
+              if (S.fold || S.list.length !== S.photos.length || !$('#foldChip').hidden) bad.push('wszystko zaznaczone ręcznie to nie „wszystkie”');
+              // nothing ticked: both calendars still count every photo, and a period chosen in them shows all folders again
+              button('none').click();
+              const cells = () => [...document.querySelectorAll('#calBody .cn-cell:not(.zero)')];
+              if (!cells().length || $('#calBody .cn-filter')) bad.push('pusty kalendarz, gdy nie zaznaczono folderu');
+              if (!$('#photoEmpty [data-fold-all]')) bad.push('pusta siatka bez „Zaznacz wszystkie”');
+              else { $('#photoEmpty [data-fold-all]').click(); if (S.fold || !S.list.length) bad.push('„Zaznacz wszystkie” w siatce'); }
+              button('none').click(); cells()[0].click();
+              if (S.fold || !S.period || !S.list.length) bad.push('klik w rok nie pokazuje zdjęć');
+              calClear(); button('none').click(); renderCal();
+              if (!$('#calYears [data-c]')) bad.push('pusta zakładka Kalendarz');
+              // some folders ticked: only theirs, also after the period is chosen
+              foldOnly(at(dirs[1]), false); cells()[0].click();
+              if (!S.fold || S.list.some((p) => p.d !== dirs[1])) bad.push('okres gubi wybrane foldery');
+              calClear(); foldClear();
+              // together with a month, in a saved view, and after the folder is taken off the list
+              button('none').click(); box(trip).click(); S.period = { y: S.list[0].y }; draw();
+              if (S.list.some((p) => p.y !== S.period.y || !p.d.startsWith(trip.path)) || $('#foldChip').hidden) bad.push('razem z okresem');
+              const v = JSON.parse(JSON.stringify(currentView())), many = S.list.length;
+              S.fold = S.period = null; draw();
+              if (viewItems(v).length !== many || S.fold) bad.push('zapisany widok');
+            } finally { S.photos = was.photos; S.roots = was.roots; S.fold = was.fold; S.period = was.period; treeOpen = open0; setSide(was.side); draw(); }
             return bad.join(', ') || null;
             """));
 
@@ -431,9 +781,9 @@ sealed class Checks(Page page, nint main, int pid, string dir)
             };
             openLightbox([p], 0);
             await go('i', 'I'); await go('s', 'S');
-            await setShot([p], !p.ss); // chosen by hand now: Undo must bring back that, not the automatic rule
+            await markAs([p], p.ss ? 'plain' : 'shot'); // chosen by hand now: Undo must bring back that, not the automatic rule
             await go('s', 'S po ręcznym wyborze');
-            await undoMark('shot', [[p.id, null]]);
+            await undoMarks([{ id: p.id, o: !!p.o, shot: null }]);
             closeLightbox();
             return bad.join(', ') || null;
             """));
@@ -453,7 +803,7 @@ sealed class Checks(Page page, nint main, int pid, string dir)
               if (shape() !== before) bad.push(k + ': panel się przesunął');
               key(k); await until(() => !on());
             }
-            await undoMark('shot', [[p.id, null]]);
+            await undoMarks([{ id: p.id, o: !!p.o, shot: null }]);
             setLbInfo(!hidden); closeLightbox();
             return bad.join(', ') || null;
             """));
@@ -488,7 +838,7 @@ sealed class Checks(Page page, nint main, int pid, string dir)
             lb.hidden = false; setLbInfo(true);
             const shape = (p) => {
               LB.list = [p]; LB.i = 0; renderLbInfo();
-              return [...document.querySelectorAll('#lbInfo dt, #lbInfo dd, #lbInfo .acts button')].filter((e) => !['map', 'motion', 'vlc'].includes(e.dataset.act))
+              return [...document.querySelectorAll('#lbInfo dt, #lbInfo dd, #lbInfo .acts button')].filter((e) => !['motion', 'vlc'].includes(e.dataset.act))
                 .map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }).join(' ');
             };
             const want = shape(all[0][1]);
@@ -558,12 +908,279 @@ sealed class Checks(Page page, nint main, int pid, string dir)
             return bad.join(', ') || null;
             """));
 
+        await Check("jeden przycisk „Grupuj” z menu, a jego szerokość nie zależy od wyboru", async () => (string?)await page.Eval("""
+            const bad = [], was = S.group, btn = $('#groupBtn'), menu = () => (ctxMenu.hidden ? '' : [...ctxMenu.querySelectorAll('button')].map((b) => b.dataset.ctx + (b.getAttribute('aria-checked') === 'true' ? '*' : '')).join(' '));
+            setView('photos'); setGroup('auto');
+            const w = btn.offsetWidth;
+            btn.click(); if (menu() !== 'auto* year month none') bad.push('menu: ' + menu());
+            ctxMenu.querySelector('[data-ctx=month]').click();
+            if (S.group !== 'month' || !btn.textContent.includes(t('Miesiące'))) bad.push('wybór: ' + btn.textContent);
+            for (const g of ['year', 'none', 'auto']) { setGroup(g); if (btn.offsetWidth !== w) bad.push('szerokość: ' + g); }
+            setGroup(was);
+            return bad.join(', ') || null;
+            """));
+
+        await Check("prawy przycisk na zdjęciu i „Więcej” w podglądzie: album, kopiowanie, mapa; ukryte w Personalizacji znikają też stąd", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], hidden = persHidden();
+            const menu = () => (ctxMenu.hidden ? '' : [...ctxMenu.querySelectorAll('button')].map((b) => b.dataset.ctx).join(' '));
+            const at = { preventDefault() {}, clientX: innerWidth - 3, clientY: innerHeight - 3 };
+            const is = (name, want) => { if (menu() !== want) bad.push(`${name}: ${menu()}`); const r = ctxMenu.getBoundingClientRect(); if (r.right > innerWidth || r.bottom > innerHeight) bad.push(name + ': za oknem'); };
+            const base = S.photos.find((x) => !x.v && !x.np), p = { ...base, la: 52.2, lo: 21 }, q = { ...base, la: null, lo: null };
+            persSet(new Set());
+            openCtx(at, [p], 0); is('z GPS', 'open reveal default map fav album to shot other copy trash');
+            ctxMenu.querySelector('[data-ctx=to]').click(); is('kopiuj / przenieś', 'copy move'); closeCtx();
+            const sel = [...S.sel]; clearSel(); selectItems(S.list.slice(0, 3), true);
+            openCtx(at, S.list, 0);
+            const with3 = [...ctxMenu.querySelectorAll('button')].filter((b) => /\(3\)/.test(b.innerText)).map((b) => b.dataset.ctx).join(' ');
+            if (with3 !== 'trash' || !ctxMenu.querySelector('.ctx-h').innerText.includes('3')) bad.push('liczba zaznaczonych przy: ' + with3);
+            closeCtx(); clearSel(); for (const id of sel) S.sel.add(id); updateSelBar();
+            openCtx(at, [q], 0); is('bez GPS', 'open reveal default fav album to shot other copy trash');
+            ctxMenu.querySelector('[data-ctx=album]').click(); await wait(100);
+            const pop = $('#addPop').getBoundingClientRect();
+            if ($('#addPop').hidden || pop.right > innerWidth || pop.bottom > innerHeight) bad.push('lista albumów nie w oknie');
+            $('#addPop').hidden = true;
+            openLightbox([p], 0); setLbInfo(true);
+            $('#lbInfo [data-act=more]').click(); is('Więcej', 'album map reveal default copy'); closeCtx();
+            $('#lbInfo [data-act=mark]').click(); is('Oznacz jako', 'shot other'); closeCtx();
+            closeLightbox();
+            persSet(new Set(['albums', 'tabmap']));
+            openCtx(at, [p], 0); is('ukryte', 'open reveal default fav to shot other copy trash'); closeCtx();
+            persSet(hidden);
+            return bad.join(', ') || null;
+            """));
+
+        await Check("okno postępu: „0 z 22 plików”, nie „0 z 22 pliki”", async () => (string?)await page.Eval("""
+            if (LANG !== 'pl') return null;
+            const got = [1, 2, 12, 22, 45].map(zPlikow).join(', ');
+            return got === '1 pliku, 2 plików, 12 plików, 22 plików, 45 plików' ? null : got;
+            """));
+
+        await Check("okładka albumu: „Pokaz slajdów” w menu, a po nim znów lista albumów", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], hidden = persHidden(), view = S.view, was = pickedList;
+            const menu = () => { const r = [...ctxMenu.querySelectorAll('button')].map((b) => b.dataset.ctx).join(' '); closeCtx(); return r; };
+            const ids = S.photos.filter((x) => !x.v).slice(0, 2).map((x) => x.id);
+            persSet(new Set());
+            try {
+              setView('albums');
+              pickedList = [{ id: 'proba', name: 'Próba', ids, missing: 0 }, { id: 'pusty', name: 'Pusty', ids: [], missing: 0 }];
+              albumMenu('pusty', 9, 9); let m = menu(); if (m !== 'name del') bad.push('pusty: ' + m);
+              albumMenu('proba', 9, 9); m = menu(); if (m !== 'show copy name del') bad.push('album: ' + m);
+              albumMenu('proba', 9, 9); ctxMenu.querySelector('[data-ctx=show]').click(); await wait(100);
+              if (!SS.on || SS.list.length !== 2 || $('#ssT1').textContent !== 'Próba') bad.push('pokaz nie rusza');
+              ssStop();
+              if (S.view !== 'albums' || S.album) bad.push('po pokazie nie ma listy albumów');
+              persSet(new Set(['slideshow']));
+              albumMenu('proba', 9, 9); m = menu(); if (m !== 'copy name del') bad.push('ukryty: ' + m);
+              const real = window.fetch; let sent = null; // "Kopiuj do…": the whole album, to a folder with its name
+              window.fetch = async (url, o) => {
+                if (String(url).includes('/api/pickdest')) return Response.json({ path: 'X:\\cel', shown: false, free: null });
+                if (!String(url).includes('/api/transfer')) return real(url, o);
+                sent = JSON.parse(o.body);
+                return Response.json({ error: 'próba' }, { status: 409 });
+              };
+              try { albumMenu('proba', 9, 9); ctxMenu.querySelector('[data-ctx=copy]').click(); await wait(200); } finally { window.fetch = real; }
+              if (!sent || sent.folder !== 'Próba' || sent.dest !== 'X:\\cel' || sent.move !== false || sent.ids.join() !== ids.join()) bad.push('kopiowanie: ' + JSON.stringify(sent));
+            } finally { if (modalOpen()) closeDialog(false); pickedList = was; persSet(hidden); setView(view); } // the made-up error is shown in a dialog
+            return bad.join(', ') || null;
+            """));
+
+        await Check("pokaz slajdów uruchomiony po wstrzymanym leci i pokazuje ⏸", async () => (string?)await page.Eval("""
+            const bad = [], list = S.photos.filter((x) => !x.v).slice(0, 2), btn = () => $('#ssPlay').textContent;
+            try {
+              ssStart({ list, name: 'Próba' }); ssPause(true); if (btn() !== '▶') bad.push('pauza: ' + btn()); ssStop();
+              ssStart({ list, name: 'Próba' }); if (btn() !== '⏸' || SS.paused) bad.push('po pauzie: ' + btn());
+              SS.i = list.length - 1; ssNext(true); if (btn() !== '▶' || !SS.atEnd) bad.push('koniec: ' + btn()); ssStop();
+              ssStart({ list, name: 'Próba' }); if (btn() !== '⏸' || SS.atEnd) bad.push('po końcu: ' + btn());
+              ssNext(false); if ($('#ssTitle').classList.contains('on')) bad.push('strzałka: tytuł zostaje na zdjęciu');
+            } finally { ssStop(); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("Esc zamyka „Filtry” i „Pokaz slajdów”, a zaznaczenie zostaje; otwarte jest tylko jedno", async () => (string?)await page.Eval("""
+            const bad = [], view = S.view, was = [...S.sel], pops = { Filtry: ['#filtersBtn', '#filtersPop'], Pokaz: ['#ssBtn', '#ssPop'] };
+            setView('photos'); clearSel(); selectItems(S.list.slice(0, 3), true); updateSelBar();
+            for (const [n, [b, p]] of Object.entries(pops)) {
+              $(b).click(); if ($(p).hidden) bad.push(n + ' się nie otwiera');
+              $(b).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+              if (!$(p).hidden) bad.push(n + ' zostaje po Esc');
+              if (S.sel.size !== 3) bad.push(n + ': zaznaczenie znika');
+            }
+            $('#ssBtn').click(); $('#filtersBtn').click(); if (!$('#ssPop').hidden) bad.push('oba naraz');
+            closePops(); clearSel(); for (const id of was) S.sel.add(id); updateSelBar(); setView(view);
+            return bad.join(', ') || null;
+            """));
+
+        await Check("wyłączone wyszukiwanie AI zostaje wyłączone po starcie, a pobranie modelu je włącza", async () => (string?)await page.Eval("""
+            const bad = [], hidden = persHidden(), model = S.aiModel, ai = S.ai, saved = pref('ai', true), done = { ready: true, phase: 'idle', total: 1, progress: 100 };
+            persSet(new Set());
+            try {
+              S.ai = false; setPref('ai', false); S.aiModel = null; aiModelShow(done);
+              if (S.ai || pref('ai', true)) bad.push('włącza się przy starcie');
+              S.aiModel = { ...done, ready: false, phase: 'downloading' }; aiModelShow(done);
+              if (!S.ai || !pref('ai', false)) bad.push('po pobraniu nie działa');
+              persSet(new Set(['ai'])); if (S.ai) bad.push('ukryte w Personalizacji działa');
+              S.aiModel = { ...done, ready: false, phase: 'downloading' }; aiModelShow(done); if (S.ai) bad.push('pobranie włącza ukryte');
+            } finally { persSet(hidden); S.ai = ai; setPref('ai', saved); S.aiModel = model; aiSwitched(); if (typeof aiModelCard === 'function') aiModelCard(); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("mapa: zdjęcia z obu stron 180. południka są razem, a obszar z mapy pokazuje je w siatce", async () => (string?)await page.Eval("""
+            if (!map) return null;
+            const view = S.view; setView('map'); await new Promise((r) => setTimeout(r, 200)); // a hidden map has no size
+            const bad = [], was = map.getCenter(), z = map.getZoom(), at = (lo) => ({ la: -17, lo });
+            try {
+              const b = mapBox([at(179.5), at(-179.5)]);
+              if (Math.abs(b.getEast() - b.getWest() - 1) > 1e-6) bad.push('dopasowanie: ' + b.toBBoxString());
+              if (Math.abs(mapBox([at(10), at(20)]).getWest() - 10) > 1e-6) bad.push('zwykły obszar');
+              map.setView([-17, 180], 6, { animate: false });
+              const v = map.getBounds();
+              for (const lo of [179.5, -179.5]) {
+                if (!v.contains(mapLL(at(lo)))) bad.push('nie widać ' + lo);
+                if (!lngIn(lo, v.getWest(), v.getEast())) bad.push('siatka bez ' + lo);
+              }
+              if (lngIn(0, v.getWest(), v.getEast())) bad.push('siatka z drugiej strony świata');
+            } finally { map.setView(was, z, { animate: false }); setView(view); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("zdjęcia z obszaru mapy: osobny widok w Mapie, a „Zdjęcia” zostają, jak były", async () => (string?)await page.Eval("""
+            const p = S.photos.find((x) => x.la != null), bad = [], view = S.view;
+            if (!p) return null;
+            const now = () => JSON.stringify([S.kind, S.favOnly, S.qRaw, S.f, S.period, S.fold, [...S.sel], S.filter, S.album && S.album.id]);
+            const lit = () => document.querySelector('#tabs .active').dataset.view;
+            const esc = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+            try {
+              setView('photos');
+              const was = now(), n = S.photos.filter((x) => x.la === p.la && x.lo === p.lo && x.y === p.y).length;
+              const open = () => openArea({ b: [p.la, p.lo, p.la, p.lo], year: p.y, kind: 'all' });
+              setView('map'); open();
+              if (S.view !== 'photos' || lit() !== 'map' || !document.body.classList.contains('in-album')) bad.push('nie jest widokiem Mapy');
+              if (S.list.length !== n || !S.list.includes(p)) bad.push('zdjęć ' + S.list.length + ' zamiast ' + n);
+              if (!$('#albBack').textContent.includes(t('Mapa')) || !$('#albRange').textContent.includes(p.y)) bad.push('pasek: ' + $('#albumBar').innerText);
+              if ($('#areaMake').hidden || !$('#albMore').hidden) bad.push('przyciski');
+              S.sel = new Set([p.id]); updateSelBar();
+              if ($('#addAnchor').hidden || !$('#selOut').hidden) bad.push('dolny pasek');
+              esc(); if (S.sel.size || !S.album) bad.push('Esc ma najpierw odznaczyć');
+              esc(); if (S.view !== 'map' || S.album || S.filter) bad.push('Esc nie wraca na mapę');
+              open(); $('#albBack').click(); if (S.view !== 'map') bad.push('← Mapa nie wraca');
+              open(); setView('photos'); if (now() !== was) bad.push('Zdjęcia po wyjściu: ' + now() + ' zamiast ' + was);
+              if (activeFilters().some((f) => /bszar/.test(f.label))) bad.push('obszar został filtrem');
+            } finally { setView(view); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("film: ▶ ma w całym rzędzie jedną wielkość i wysokość, a na wąskim filmie nie zachodzi na serduszko", async () => (string?)await page.Eval("""
+            const bad = [], box = document.createElement('div'), base = S.photos.find((x) => !x.np);
+            box.style.cssText = 'position:fixed;left:0;top:0;z-index:9999';
+            document.body.append(box);
+            try {
+              for (const h of [86, 92, 130, 170, 300]) {
+                const seen = [16 / 9, 4 / 3, 1, 9 / 16].map((ratio) => {
+                  const w = Math.round(h * ratio);
+                  box.innerHTML = tileHtml({ ...base, v: true, mp: false, ss: false, o: false, f: true, du: 20 }, `style="width:${w}px;height:${h}px;aspect-ratio:auto"`);
+                  const c = getComputedStyle(box.firstChild, '::before'), size = parseFloat(c.width), y = parseFloat(c.top), fav = box.querySelector('.fav');
+                  const gap = Math.hypot(fav.offsetLeft + fav.offsetWidth / 2 - w / 2, fav.offsetTop + fav.offsetHeight / 2 - y) - fav.offsetWidth / 2 - size / 2;
+                  if (gap < 1) bad.push(`${w}×${h}: ▶ na serduszku`);
+                  return `${size.toFixed(1)} px na ${y.toFixed(1)}`;
+                });
+                if (new Set(seen).size !== 1) bad.push(`rząd ${h}: ${seen.join(', ')}`);
+              }
+            } finally { box.remove(); }
+            return bad.join('; ') || null;
+            """));
+
+        await Check("film: jeden ▶ na środku, czas w rogu tylko tam, gdzie się mieści", async () => (string?)await page.Eval("""
+            const bad = [], box = document.createElement('div'), base = S.photos.find((x) => !x.np);
+            box.style.cssText = 'position:fixed;left:0;top:0;z-index:9999';
+            document.body.append(box);
+            const show = (w, h, o) => {
+              box.innerHTML = tileHtml({ ...base, v: true, mp: false, ss: false, o: false, f: false, ...o }, `style="width:${w}px;height:${h}px;aspect-ratio:auto"`);
+              const el = box.firstChild, vb = el.querySelector('.vb'), c = getComputedStyle(el, '::before');
+              return { el, time: !!vb && vb.offsetWidth > 0, fits: !vb || vb.offsetLeft + vb.offsetWidth < w, sign: c.content !== 'none' && c.backgroundImage !== 'none', text: vb ? vb.textContent : '' };
+            };
+            try {
+              for (const [w, h, du, time] of [[200, 150, 20, true], [90, 160, 3723, true], [75, 130, 754, true], [75, 130, 3723, false], [160, 90, 20, false], [64, 64, 20, false], [200, 150, null, false]]) {
+                const r = show(w, h, { du }), n = `${w}×${h}, ${du} s: `;
+                if (r.time !== time) bad.push(n + (time ? 'nie ma czasu' : 'jest czas'));
+                if (time && !r.fits) bad.push(n + 'czas ucięty');
+                if (!r.sign || r.text.includes('▶')) bad.push(n + 'nie jeden ▶');
+              }
+              const r = show(200, 150, { du: 20 });
+              r.el.classList.add('broken');
+              if (getComputedStyle(r.el, '::before').backgroundImage !== 'none') bad.push('uszkodzony film ma dwa ▶');
+            } finally { box.remove(); }
+            return bad.join(', ') || null;
+            """));
+
+        await Check("„Jesteś tu” ma stałą szerokość przy każdym miesiącu, a rodzaje są po prawej stronie paska", async () => (string?)await page.Eval("""
+            const bad = [], view = S.view, kind = S.kind;
+            setView('photos'); if (S.kind === 'all') $('#kindSeg [data-kind=img]').click();
+            whereSync();
+            const b = $('#whereHere b'), chip = $('#whereFilters .chip'), was = b && b.textContent, xs = new Set();
+            if (b && chip) {
+              for (const m of MONTHS) for (const y of [2011, 2026]) { b.textContent = `${m} ${y}`; xs.add(chip.getBoundingClientRect().x.toFixed(1)); }
+              b.textContent = was;
+              if (xs.size > 1) bad.push('filtr się przesuwa: ' + [...xs].join(', '));
+            }
+            const gap = $('#photoBar').getBoundingClientRect().right - $('#kindSeg').getBoundingClientRect().right;
+            if (gap > 20) bad.push('rodzaje nie są po prawej: ' + gap);
+            if (kind === 'all') $('#kindSeg [data-kind=all]').click();
+            setView(view);
+            return bad.join(', ') || null;
+            """));
+
+        await Check("mapa ciepła: przycisk na mapie pamięta wybór i nie rusza widoku", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], view = S.view, was = mapHeatOn;
+            setView('map'); await wait(600);
+            if (map && $('#mapEmpty').hidden && $('#mapLost').hidden) {
+              const at = () => [map.getZoom(), map.getCenter().lat.toFixed(3), map.getCenter().lng.toFixed(3)].join(), before = at();
+              for (const on of [!was, was]) {
+                $('#mapHeat').click();
+                if (mapHeatOn !== on || pref('mapHeat') !== on || !!heatLayer !== on || $('#mapHeat').classList.contains('on') !== on) bad.push('nie przełącza na ' + on);
+              }
+              await wait(300);
+              if (at() !== before) bad.push('ruszył widok');
+              if ($('#mapSide').hidden || !$('#mapSideGrid .mt')) bad.push('nie ma panelu ze zdjęciami');
+            }
+            setView(view);
+            return bad.join(', ') || null;
+            """));
+
+        await Check("Esc w oknie postępu: praca trwa, na dole jest postęp i „Pokaż”", async () => (string?)await page.Eval("""
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], real = api;
+            const until = async (ok) => { for (let i = 0; i < 60 && !ok(); i++) await wait(50); return ok(); };
+            let st = { finished: false, total: 1200, processed: 460, bytes: 0, totalBytes: 10, removed: [], failed: [] };
+            api = async (path, opts) => (path === '/api/job/test' ? { ...st } : real(path, opts));
+            try {
+              const done = jobProgress(t('Usuwanie do Kosza'), 'test', trashGoes), line = () => $('#runs .toast');
+              await until(() => modalOpen() && $('#alpText').textContent.includes('460'));
+              document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(50);
+              if (modalOpen() || !line() || !line().textContent.includes('460')) bad.push('nie ma postępu na dole');
+              else {
+                toast('x');
+                if ($('#toast').getBoundingClientRect().bottom > $('#runs').getBoundingClientRect().top) bad.push('inny komunikat zasłania postęp');
+                line().querySelector('button').click(); await wait(50);
+                if (!modalOpen() || line()) bad.push('„Pokaż” nie otwiera okna');
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(50);
+              }
+              st = { ...st, finished: true };
+              const res = await done;
+              if (!res || line() || modalOpen()) bad.push('po końcu coś zostało');
+            } finally { api = real; $('#toast').hidden = true; }
+            return bad.join(', ') || null;
+            """));
+
         await Check("okno Urządzenia ma wysokość treści, album mówi, czemu jest pusty, podpowiedź w wyszukiwaniu się mieści", async () => (string?)await page.Eval("""
             const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [];
             openDevices(); await wait(400);
             const box = $('.dev-box'), list = $('#devList'), last = list.lastElementChild;
             if (last && box.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom > 40) bad.push('puste miejsce w oknie Urządzenia');
             closeDevices();
+            const dev = { id: 'x', name: 'x', kind: 'usb', connected: true, auto: true, dest: 'X:\\Kopia', scope: 'dcim', layout: 'month', saved: true };
+            DEV.open.clear();
+            const cards = [{ ...dev, mode: 'copy' }, { ...dev, id: 'y', mode: 'move' }, { ...dev, id: 'z', mode: 'copy', saved: false }].map(devCardHtml);
+            if (cards.map((h) => /class="dev-grid" hidden/.test(h)).join() !== 'true,true,false') bad.push('ustawienia zwinięte nie tam, gdzie trzeba');
+            if (cards.map((h) => h.includes(et('Po skopiowaniu znikną z urządzenia.'))).join() !== 'false,true,false') bad.push('zdanie nie mówi, że zdjęcia znikną z urządzenia');
             const album = { path: 'X:\\Album', parent: null, name: 'Album', places: [], dirs: [], files: [], fileCount: 3, filesMore: false, album: true };
             fbShow(album);
             if (!$('#fbInfo').textContent.includes(albumNote())) bad.push('wybór folderu nie mówi, że to album');

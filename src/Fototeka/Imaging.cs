@@ -37,11 +37,27 @@ public static class Imaging
     {
         if (MagickDecoder.IsHeif(path)) return builtin();
         try { return wic(); }
+        catch (TooLargeException) { throw; } // the built-in decoder would only try the same picture again
         catch (Exception wicError)
         {
             try { return builtin(); }
             catch { throw wicError; }
         }
+    }
+
+    /// <summary>The picture is larger than any real photo (a few KB of a packed PNG can hold billions of points).</summary>
+    public sealed class TooLargeException(string message) : IOException(message);
+
+    /// <summary>Biggest side and number of points Fototeka decodes: far above real photos, large panoramas included.</summary>
+    const int MaxSide = 65_000;
+    const long MaxPixels = 1_000_000_000;
+
+    /// <summary>Before decoding: the size from the file's header is one a photo can have. Windows' decoders have no limit
+    /// of their own; <see cref="MagickDecoder"/> has a similar one.</summary>
+    internal static void CheckSize(int w, int h, long maxPixels = MaxPixels)
+    {
+        if (w > MaxSide || h > MaxSide || (long)w * h > maxPixels)
+            throw new TooLargeException(T("Zdjęcie jest za duże ({0} × {1} punktów).", w, h));
     }
 
     static byte[] Render(string path, int orientation, Action<int, int, BitmapImage> size, int quality)
@@ -50,6 +66,7 @@ public static class Imaging
 
         var probe = BitmapDecoder.Create(fs, BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
         int w = probe.Frames[0].PixelWidth, h = probe.Frames[0].PixelHeight;
+        CheckSize(w, h);
         fs.Position = 0;
 
         var bi = new BitmapImage();

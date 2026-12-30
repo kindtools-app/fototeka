@@ -49,8 +49,13 @@ const vlcSend = (m) => vlcHost && vlcHost.postMessage('vlc:' + m);
 
 function vlcRect() {
   if (!VLC.on) return;
-  if (VLC.hiddenByModal || VLC.hold) { vlcSend('hide'); return; }
   const r = (VLC.pic || $('#lbVlcPic')).getBoundingClientRect();
+  // the native picture lies over the page: it also goes while a menu or the list of albums would be under it
+  const under = ['#ctx', '#addPop'].some((s) => {
+    const el = $(s), m = !el.hidden && el.getBoundingClientRect();
+    return m && m.left < r.right && m.right > r.left && m.top < r.bottom && m.bottom > r.top;
+  });
+  if (VLC.hiddenByModal || VLC.hold || under) { vlcSend('hide'); return; }
   vlcSend(`rect:${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`);
 }
 // pic / onState: the slideshow plays a video over its own element and gets the reports (the preview's controls stay hidden)
@@ -135,6 +140,7 @@ new MutationObserver(() => {
   VLC.hiddenByModal = !$('#modal').hidden;
   vlcRect();
 }).observe($('#modal'), { attributes: true, attributeFilter: ['hidden'] });
+for (const s of ['#ctx', '#addPop']) new MutationObserver(vlcRect).observe($(s), { attributes: true, attributeFilter: ['hidden'] });
 
 $('#vcPlay').addEventListener('click', () => vlcSend('toggle'));
 $('#vcMute').addEventListener('click', () => {
@@ -252,6 +258,8 @@ function lbShowTurned(p) {
 function showLb() {
   const p = LB.list[LB.i];
   if (!p) return;
+  closeCtx(); // a menu or the list of albums of the photo before
+  $('#addPop').hidden = true;
   LB.motion = false;
   $('#lbErr').hidden = true;
   volHide();
@@ -354,7 +362,7 @@ function renderLbInfo() {
   const p = LB.list[LB.i];
   if (!p) return;
   // Every file has the same rows and the same first buttons, each in its place ("—" = nothing there), so stepping through
-  // photos moves nothing. What only some files have (map, motion, VLC) comes after them, and "Usuń" never changes its place.
+  // photos moves nothing. What only some files have (motion, VLC) comes after them, and "Usuń" never changes its place.
   const none = '—', size = `${fmtSize(p.s)} (${nf.format(p.s)} B)`, gps = p.la != null && `${p.la.toFixed(5)}, ${p.lo.toFixed(5)}`;
   const rows = [
     [t('Data'), lbDate(p.t), fmtDate(p.t)],
@@ -371,12 +379,9 @@ function renderLbInfo() {
     <div class="acts">
       <button data-act="fav" class="${p.f ? 'on' : ''}" title="${esc(t('Ulubione (F)'))}"${lbTwoNames(p.f, t('♥ Ulubione'), t('♡ Do ulubionych'))}</button>
       ${rotButtons(p)}
-      <button data-act="shot" title="${esc(t('Zrzut ekranu / obrazek z internetu (S)'))}"${lbTwoNames(p.ss, t('📷 To jest zdjęcie'), t('▭ To zrzut ekranu'))}</button>
-      <button data-act="other" title="${esc(t('Twoja kategoria „Inne”, np. rachunki (I)'))}"${lbTwoNames(p.o, t('🗂 Usuń z Inne'), t('🗂 Do Inne'))}</button>
-      <button data-act="reveal">${esc(t('Pokaż w folderze'))}</button>
-      <button data-act="open" title="${esc(p.v ? t('Otwórz w domyślnym odtwarzaczu') : t('Otwórz w programie'))}"${lbTwoNames(p.v, t('Otwórz w domyślnym odtwarzaczu'), t('Otwórz w programie'))}</button>
+      <button data-act="mark" aria-haspopup="menu">${esc(t('Oznacz jako… ▾'))}</button>
+      <button data-act="more" aria-haspopup="menu">${esc(t('Więcej'))} ▾</button>
       <button data-act="trash" class="danger" title="${esc(t('Usuń do Kosza (Delete)'))}">${esc(t('Usuń'))}</button>
-      ${p.la != null ? `<button data-act="map">${esc(t('Pokaż na mapie'))}</button>` : ''}
       ${p.mp ? `<button data-act="motion" title="${esc(t('Odtwórz ruch (M)'))}"${lbTwoNames(LB.motion, t('◼ Pokaż zdjęcie'), t('▶ Odtwórz ruch'))}</button>` : ''}
       ${p.v && S.vlc ? `<button data-act="vlc">▶ ${esc(t('Otwórz w VLC'))}</button>` : ''}
     </div>
@@ -413,10 +418,10 @@ function showLbError(video) {
   const players = `${S.vlc ? `<button data-act="vlc">▶ ${esc(t('Otwórz w VLC'))}</button>` : ''}<button data-act="open">${esc(t('Otwórz w domyślnym odtwarzaczu'))}</button>`;
   err.innerHTML = video === 'hevc'
     ? esc(t('Ten film jest w formacie HEVC (H.265), a Windows nie ma do niego dekodera.')) + '<br>'
-      + `${S.vlc ? esc(t('Darmowy VLC odtworzy go bez dodatków.')) + ' ' : ''}${esc(t('Odtwarzanie w programie włącza rozszerzenie Microsoftu „HEVC Video Extensions” (Sklep Microsoft, płatne). Po instalacji uruchom Fototekę ponownie.'))}<br>`
+      + `${S.vlc ? esc(t('Darmowy VLC odtworzy go bez dodatków.')) + ' ' : ''}${esc(t('Odtwarzanie w Fototece włącza rozszerzenie Microsoftu „HEVC Video Extensions” (Sklep Microsoft, płatne). Po instalacji uruchom Fototekę ponownie.'))}<br>`
       + `${players}<button data-act="hevc">${esc(t('Rozszerzenie HEVC w Sklepie…'))}</button>`
     : video
-      ? `${esc(t('Tego formatu filmu nie da się odtworzyć w aplikacji.'))}<br>${players}`
+      ? `${esc(t('Tego formatu filmu nie da się odtworzyć w Fototece.'))}<br>${players}`
       : esc(t('Nie można wyświetlić tego pliku. Może być uszkodzony albo w formacie, którego Windows nie obsługuje.'));
 }
 lbImg.addEventListener('error', () => { if (lbImg.getAttribute('src')) { lbImg.hidden = true; showLbError(false); } });
@@ -448,7 +453,28 @@ if (pref('lbInfoHidden', false)) setLbInfo(false);
 $('.lb-stage').addEventListener('click', (e) => { if (e.target.classList.contains('lb-stage')) closeLightbox(); });
 $('#lbInfo').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
-  if (b) lbAction(b.dataset.act);
+  if (!b) return;
+  if (b.dataset.act === 'mark') barMenu(b, lbMarkEntries(), lbAction);
+  else if (b.dataset.act === 'more') barMenu(b, lbMoreEntries(), lbAction);
+  else lbAction(b.dataset.act);
+});
+// the menus of the panel; a right click on the picture opens "Więcej" too
+function lbMarkEntries() {
+  const p = LB.list[LB.i];
+  return [
+    { act: 'shot', ic: '▭', label: kindOf(p) !== 'shot' ? t('Oznacz jako zrzut ekranu') : p.v ? t('Oznacz jako film') : t('Oznacz jako zdjęcie'), k: 'S' },
+    { act: 'other', ic: '🗂', label: p.o ? t('Usuń oznaczenie Inne') : t('Oznacz jako Inne'), k: 'I' },
+  ];
+}
+function lbMoreEntries() {
+  const p = LB.list[LB.i];
+  return [...ctxAlbum(), ...ctxMap(p), ctxReveal(), ctxDefault(p), { act: 'copy', ic: '📋', label: t('Kopiuj ścieżkę') }];
+}
+$('.lb-stage').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (e.target.closest('button, input, .volbox') || !LB.list[LB.i]) return;
+  ctxShow('', lbMoreEntries(), e.clientX, e.clientY);
+  CTX = { run: lbAction };
 });
 
 // formats Rotate.cs can turn (Rotate.IsJpeg + Rotate.IsLosslessFormat + Rotate.IsWebP); the others get greyed buttons that say why
@@ -462,16 +488,18 @@ function rotButtons(p) {
   return `<button class="off" aria-disabled="true" title="${why}">⟲</button><button class="off" aria-disabled="true" title="${why}">⟳</button>`;
 }
 
-function lbAction(act) {
+function lbAction(act, x, y) {
   const p = LB.list[LB.i];
   if (!p) return;
   if (act === 'reveal') reveal(p);
   else if (act === 'vlc') { stopVideo(); play(p, 'vlc'); }
-  else if (act === 'open') { stopVideo(); openDefault(p); }
+  else if (act === 'default') { stopVideo(); openDefault(p); }
+  else if (act === 'album') addPopAt([p], x, y);
+  else if (act === 'copy') copyPaths([p]);
   else if (act === 'map') showOnMap(p);
   else if (act === 'fav') setFav([p], !p.f);
-  else if (act === 'shot') setShot([p], !p.ss);
-  else if (act === 'other') setOther([p], !p.o);
+  else if (act === 'shot') markAs([p], kindOf(p) === 'shot' ? 'plain' : 'shot');
+  else if (act === 'other') markAs([p], p.o ? 'notother' : 'other');
   else if (act === 'motion') toggleMotion();
   else if (act === 'rotl') rotateItem(p, 'left');
   else if (act === 'rotr') rotateItem(p, 'right');
@@ -515,7 +543,9 @@ document.addEventListener('keydown', (e) => {
   if (typing || S.view !== 'photos') return;
   if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) { e.preventDefault(); selectItems(S.list, true); updateSelBar(); }
   else if (e.key === 'Escape' && S.sel.size) clearSel();
-  else if (e.key === 'Escape' && S.period) calClear(); // the period chosen in the calendar or by zooming out: all photos again (calnav.js)
+  else if (e.key === 'Escape' && S.period) calClear(); // the period chosen in the calendar: all photos again (calnav.js)
+  else if (e.key === 'Escape' && S.fold) foldClear(); // then the folders chosen in the tree (tree.js)
+  else if (e.key === 'Escape' && S.album) setView(albumTab()); // then from an album to all of them, from an area to the map (picked.js)
   else if (e.key === 'Delete' && S.sel.size) trashItems(selectedItems());
 });
 let lastWheel = 0;
