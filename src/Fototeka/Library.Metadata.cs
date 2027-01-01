@@ -24,6 +24,7 @@ public sealed partial class Library
         string? taken = null, digitized = null, changed = null, make = null, model = null; // the first date that makes sense counts
         double? lat = null, lon = null;
         int or = 1, w = 0, h = 0;
+        bool refused = false;
         try
         {
             foreach (var d in ImageMetadataReader.ReadMetadata(path))
@@ -68,13 +69,18 @@ public sealed partial class Library
                 }
             }
         }
-        catch (Exception logEx) { FileOps.LogQuiet("odczyt metadanych zdjęcia", logEx); }
+        catch (Exception logEx) { refused = Refused(logEx); FileOps.LogQuiet("odczyt metadanych zdjęcia", logEx); }
         if (or is >= 5 and <= 8) (w, h) = (h, w);
 
         var ext = System.IO.Path.GetExtension(path);
         bool mp = Rotate.IsJpeg(ext) && Motion.LooksLikeMotionPhoto(path);
-        return new Meta(size, mtime, taken ?? digitized ?? changed, lat, lon, Camera(make, model), or, w, h, null, mp);
+        return new Meta(size, mtime, taken ?? digitized ?? changed, lat, lon, Camera(make, model), or, w, h, null, mp, Read: refused ? false : w == 0 ? true : null);
     }
+
+    /// <summary>Was it the system that refused the file (in use, no access, not downloaded from the cloud)? The library that reads
+    /// the metadata also throws an IOException for a damaged file, but without a system error code.</summary>
+    static bool Refused(Exception ex) => ex is UnauthorizedAccessException
+        || ex is IOException and not EndOfStreamException && ex.HResult != unchecked((int)0x80131620);
 
     static bool IsTiff(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".tif" or ".tiff";
 
@@ -131,6 +137,7 @@ public sealed partial class Library
         string? taken = null, make = null, model = null;
         double? lat = null, lon = null, dur = null;
         int w = 0, h = 0, rot = 0;
+        bool refused = false;
         try
         {
             foreach (var d in ImageMetadataReader.ReadMetadata(path))
@@ -192,10 +199,10 @@ public sealed partial class Library
                 }
             }
         }
-        catch (Exception logEx) { FileOps.LogQuiet("odczyt metadanych filmu", logEx); }
+        catch (Exception logEx) { refused = Refused(logEx); FileOps.LogQuiet("odczyt metadanych filmu", logEx); }
         if (lat == null && Mp4Location(path) is { } loc) (lat, lon) = loc;
         if (dur is <= 0 or > 100 * 3600) dur = null;
         if (w == 0 || h == 0) w = h = 0;
-        return new Meta(size, mtime, taken, lat, lon, Camera(make, model), 1, w, h, dur, Rot: rot);
+        return new Meta(size, mtime, taken, lat, lon, Camera(make, model), 1, w, h, dur, Rot: rot, Read: refused ? false : w == 0 ? true : null);
     }
 }

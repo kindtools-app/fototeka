@@ -46,9 +46,9 @@ release on GitHub (`github.com/kindtools-app/fototeka/releases/download/models-1
 your IP address and the app's name and version, nothing else. Each file is checked against the SHA-256 written in the
 app before it is used. You can delete the model in Settings.
 
-**Update check.** The version downloaded from GitHub (exe) checks for a newer version **once a day**. It sends one
-anonymous request to the GitHub API (`api.github.com/repos/kindtools-app/fototeka/releases/latest`) and reads the
-version number of the latest release. The request contains nothing about you or your photos; like any web request,
+**Update check.** The version downloaded from GitHub (exe) checks for a newer version **at every start and
+once a day** while it stays open. Each time it sends one anonymous request to the GitHub API
+(`api.github.com/repos/kindtools-app/fototeka/releases/latest`) and reads the version number of the latest release. The request contains nothing about you or your photos; like any web request,
 GitHub sees your IP address and the app's name and version (for example `Fototeka/1.0.0`). GitHub's handling of this
 is described in the
 [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
@@ -59,7 +59,7 @@ release on GitHub, again as anonymous requests, checks that the exe is exactly t
 replacing itself, and restarts. You can turn the check off in **Settings → Updates → Check for updates automatically**.
 
 The Microsoft Store version asks the Microsoft Store on your PC (a Windows function) whether there is a newer version:
-once a day, and once after the app starts while an update is waiting. Fototeka sends nothing about you or your photos;
+at every start and once a day while the app stays open. Fototeka sends nothing about you or your photos;
 Microsoft handles this request like any other from the Store
 ([Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement)). If there is one, the app shows a bell on
 the Settings button; **Yes, open the Store** opens Fototeka's page in the Store. The same switch turns this check off.

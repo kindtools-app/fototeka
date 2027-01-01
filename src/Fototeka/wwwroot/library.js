@@ -38,7 +38,12 @@ document.addEventListener('keydown', (e) => {
 function renderRoots() {
   const roots = S.roots;
   $('#rootList').innerHTML = roots.length
-    ? roots.map((r, i) => `<div class="root${S.missing.includes(r) ? ' missing' : ''}"><span>${esc(r)}${S.albumRoots.includes(r) ? `<small title="${esc(albumNote())}">${esc(t('kopie z Fototeki, nie są pokazywane'))}</small>` : ''}</span><button data-rm="${i}" title="${esc(t('Usuń z listy (pliki nie są usuwane)'))}">${esc(t('Usuń z listy'))}</button></div>`).join('')
+    ? roots.map((r, i) => {
+      const missing = S.missing.includes(r), away = missing && S.kept.includes(r);
+      const note = S.albumRoots.includes(r) ? `<small title="${esc(albumNote())}">${esc(t('kopie z Fototeki, nie są pokazywane'))}</small>` : '';
+      const back = away ? `<small>${esc(t('Teraz niedostępny. Zdjęcia wrócą po podłączeniu dysku.'))}</small>` : '';
+      return `<div class="root${away ? ' away' : missing ? ' missing' : ''}"><span>${esc(r)}${note}${back}</span><button data-rm="${i}" title="${esc(t('Usuń z listy (pliki nie są usuwane)'))}">${esc(t('Usuń z listy'))}</button></div>`;
+    }).join('')
     : `<div class="root-empty">${esc(t('Nie wybrano jeszcze żadnego folderu.'))}</div>`;
 }
 
@@ -102,20 +107,28 @@ $('#scanBtn').addEventListener('click', async () => {
   poll(); // always: the bar must follow the server even if the request above failed
 });
 
-// On start-up: folders saved earlier that no longer exist (moved, deleted, drive unplugged).
+// On start-up: folders saved earlier that are not there now (drive unplugged, folder moved or deleted). "Zostaw na
+// stałe" is remembered (kept-folders.json) and ends the question for that folder; Esc leaves it for the next start.
 async function askMissing(missing) {
   const n = missing.length;
   const v = await dialog({
-    title: n === 1 ? t('Nie znaleziono folderu') : t('Nie znaleziono {0} folderów', n),
-    body: `<p>${esc(n === 1 ? t('Ten folder dodany wcześniej nie istnieje:') : t('Te foldery dodane wcześniej nie istnieją:'))}</p>
-      <ul>${missing.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
-      <p class="muted">${esc(t('Mógł zostać przeniesiony lub usunięty albo dysk (np. pendrive, dysk zewnętrzny, sieciowy) jest odłączony. Usunięcie z listy nie usuwa żadnych plików.'))}</p>`,
+    title: n === 1 ? t('Nie ma teraz tego folderu') : t('Nie ma teraz tych folderów ({0})', n),
+    body: `<ul>${missing.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+      <p>${esc(n === 1
+    ? t('Jeśli jest na dysku, który odpinasz, zostaw go na stałe. Fototeka nie zapyta o niego więcej, a zdjęcia wrócą same po podłączeniu dysku.')
+    : t('Jeśli są na dysku, który odpinasz, zostaw je na stałe. Fototeka nie zapyta o nie więcej, a zdjęcia wrócą same po podłączeniu dysku.'))}</p>
+      <p class="muted">${esc(t('Usunięcie z listy nie usuwa żadnych plików.'))}</p>`,
     buttons: [
-      { label: t('Zostaw na liście'), value: false },
-      { label: n === 1 ? t('Usuń z listy') : t('Usuń je z listy'), value: true, primary: true },
+      { label: n === 1 ? t('Usuń z listy') : t('Usuń je z listy'), value: 'remove' },
+      { label: t('Zostaw na stałe'), value: 'keep', primary: true },
     ],
   });
-  if (v) await setRoots(S.roots.filter((r) => !missing.includes(r)));
+  if (v === 'remove') await setRoots(S.roots.filter((r) => !missing.includes(r)));
+  else if (v === 'keep') {
+    try { await post('/api/roots/keep', { roots: missing }); } catch (err) { showError(err); return; }
+    S.kept = [...S.kept, ...missing];
+    renderRoots();
+  }
 }
 
 async function setRoots(roots) {
@@ -145,24 +158,32 @@ window.fotoFoldersAdded = ({ added, already }) => {
 // The words are in .lbl: in a narrow window (body.tight1, main.js) only the ⟳ is left and the tooltip says the rest.
 const scanBtn = $('#scanBtn'), scanIdle = { text: scanBtn.textContent.replace(/^⟳\s*/, ''), title: scanBtn.title };
 const scanBusyText = (pct) => (pct == null ? t('Szukam…') : t('Szukam… {0}%', pct));
-const scanHtml = (text, spin) => `<span${spin ? ' class="spin"' : ''}>⟳</span><span class="lbl"> ${esc(text)}</span>`;
+// The ⟳ stays the same element all the time and only the words change: drawn again with every check (each 400 ms), it
+// started its turn from the beginning each time and never got all the way round.
+scanBtn.innerHTML = '<span><span>⟳</span><span class="lbl"></span></span>';
+const scanPill = scanBtn.firstChild, [scanIcon, scanLbl] = scanPill.children;
+const scanText = (text) => { scanLbl.textContent = ' ' + text; };
+let scanBusy = false; // false = idle, else the percent shown (null = not known yet)
+const scanNow = () => scanText(scanBusy === false ? scanIdle.text : scanBusyText(scanBusy));
 function scanMinWidth() {
   scanBtn.style.minWidth = '';
   if (document.body.classList.contains('tight1')) return;
+  scanPill.className = ''; // measured in the larger type of the idle button
   let w = 0;
-  for (const text of [scanIdle.text, scanBusyText(null), scanBusyText(100)]) { scanBtn.innerHTML = scanHtml(text); w = Math.max(w, scanBtn.offsetWidth); }
-  scanBtn.innerHTML = scanHtml(scanBusy === false ? scanIdle.text : scanBusyText(scanBusy), scanBusy !== false);
+  for (const text of [scanIdle.text, scanBusyText(null), scanBusyText(100)]) { scanText(text); w = Math.max(w, scanBtn.offsetWidth); }
+  if (scanBusy !== false) scanPill.className = 'badge copying';
+  scanNow();
   if (w) scanBtn.style.minWidth = w + 'px';
 }
-let scanBusy = false; // false = idle, else the percent shown (null = not known yet)
-scanBtn.innerHTML = scanHtml(scanIdle.text);
+scanNow();
 scanMinWidth();
 function scanBtnBusy(pct, title) {
   const busy = pct !== false;
   scanBtn.disabled = busy;
-  scanBusy = busy ? pct : false;
-  // busy: the ⟳ turns (app.css), so a long search on a slow disk does not look frozen
-  scanBtn.innerHTML = busy ? scanHtml(scanBusyText(pct), true) : scanHtml(scanIdle.text);
+  scanBusy = pct;
+  scanIcon.classList.toggle('spin', busy); // busy: the ⟳ turns (app.css), so a long search on a slow disk does not look frozen
+  for (const c of ['badge', 'copying']) scanPill.classList.toggle(c, busy); // the same shimmering colour as a running copy on Urządzenia
+  scanNow();
   scanBtn.title = busy ? title : scanIdle.title;
 }
 
@@ -251,13 +272,15 @@ async function pollOnce() {
   const timer = setTimeout(() => ctl.abort(), 5000);
   try { st = await api('/api/state', { signal: ctl.signal }); } finally { clearTimeout(timer); }
   if (st.unsaved || !$('#unsavedBar').hidden) window.fotoUnsaved(st.unsaved);
-  const missing = st.missing || [];
-  if (JSON.stringify(st.roots) !== JSON.stringify(S.roots) || JSON.stringify(missing) !== JSON.stringify(S.missing)) {
+  const missing = st.missing || [], kept = st.kept || [], away = missing.length || S.missing.length;
+  if (JSON.stringify([st.roots, missing, kept]) !== JSON.stringify([S.roots, S.missing, S.kept])) {
     S.roots = st.roots || [];
     S.missing = missing;
+    S.kept = kept;
     renderRoots();
   }
-  if (missing.length && !S.missingAsked) { S.missingAsked = true; askMissing(missing); }
+  const ask = missing.filter((r) => !kept.includes(r));
+  if (ask.length && !S.missingAsked) { S.missingAsked = true; askMissing(ask); }
   // Saved lists that can't be read now (held by an antivirus / backup program, or damaged): not a first start. The
   // server keeps trying, so this asks again until they are there; the user is told when it takes longer than a moment.
   const unread = st.unread || [];
@@ -290,6 +313,9 @@ async function pollOnce() {
   prog.hidden = true;
   scanBtnBusy(false);
   if (unread.length && !st.unreadDamaged) pollTimer = setTimeout(poll, 2000);
+  // a folder is away: the server notices its return only when asked (Library.MissingRoots), and then scans it. Also
+  // once more after it is back, for the scan that starts then.
+  else if (away) pollTimer = setTimeout(poll, 5000);
   const changed = st.scan !== S.scanGen || st.gen !== S.gen; // scan: a rescan finished (also after local removals)
   if (st.error && changed) showError(t('Problem przy skanowaniu: {0}', st.error));
   if (changed) await loadPhotos();

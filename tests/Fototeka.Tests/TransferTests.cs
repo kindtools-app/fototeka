@@ -123,6 +123,67 @@ public class TransferTests
         Assert.Equal("A", File.ReadAllText(a));
     }
 
+    /// <summary>1.7.1: Windows does not delete a read-only file, so such a photo stayed in both places.</summary>
+    [Fact]
+    public void A_read_only_photo_moves_to_another_drive()
+    {
+        using var dir = new TempDir();
+        string a = Path.Combine(dir.Sub("src"), "a.jpg"), to = Path.Combine(dir.Sub("cel"), "a.jpg");
+        File.WriteAllText(a, "A");
+        File.SetAttributes(a, FileAttributes.ReadOnly);
+        try
+        {
+            Transfer.MoveAcross(a, to, _ => { }, CancellationToken.None);
+            Assert.False(File.Exists(a));
+            Assert.Equal("A", File.ReadAllText(to));
+            Assert.True((File.GetAttributes(to) & FileAttributes.ReadOnly) != 0); // the mark goes with the photo
+        }
+        finally { foreach (var f in new[] { a, to }) if (File.Exists(f)) File.SetAttributes(f, FileAttributes.Normal); }
+    }
+
+    /// <summary>An original that can't be deleted (here: held by another program) stays as it was, the mark too.</summary>
+    [Fact]
+    public void A_held_read_only_original_keeps_its_mark()
+    {
+        if (!OperatingSystem.IsWindows()) return; // elsewhere a file in use can be deleted
+        using var dir = new TempDir();
+        string a = Path.Combine(dir.Sub("src"), "a.jpg"), to = Path.Combine(dir.Sub("cel"), "a.jpg");
+        File.WriteAllText(a, "A");
+        File.SetAttributes(a, FileAttributes.ReadOnly);
+        try
+        {
+            using (new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.Throws<IOException>(() => Transfer.MoveAcross(a, to, _ => { }, CancellationToken.None));
+            Assert.True((File.GetAttributes(a) & FileAttributes.ReadOnly) != 0);
+            Assert.Equal("A", File.ReadAllText(to));
+        }
+        finally { foreach (var f in new[] { a, to }) if (File.Exists(f)) File.SetAttributes(f, FileAttributes.Normal); }
+    }
+
+    /// <summary>1.7.1: the copy is compared with the original before the original goes.</summary>
+    [Fact]
+    public void A_copy_that_differs_never_replaces_the_original()
+    {
+        using var dir = new TempDir();
+        string a = Path.Combine(dir.Sub("src"), "a.jpg"), to = Path.Combine(dir.Sub("cel"), "a.jpg");
+        File.WriteAllText(a, "dobre");
+        Assert.Throws<IOException>(() => Transfer.MoveAcross(a, to, _ => { }, CancellationToken.None, () => File.WriteAllText(to, "ZLE!!")));
+        Assert.Equal("dobre", File.ReadAllText(a));
+        Assert.False(File.Exists(to));                       // the bad copy does not stay among the photos
+    }
+
+    [Fact]
+    public void Stopped_while_comparing_the_original_stays_and_the_copy_goes()
+    {
+        using var dir = new TempDir();
+        string a = Path.Combine(dir.Sub("src"), "a.mp4"), to = Path.Combine(dir.Sub("cel"), "a.mp4");
+        File.WriteAllBytes(a, new byte[3 << 20]);
+        using var cts = new CancellationTokenSource();
+        Assert.ThrowsAny<OperationCanceledException>(() => Transfer.MoveAcross(a, to, _ => { }, cts.Token, cts.Cancel));
+        Assert.True(File.Exists(a));
+        Assert.False(File.Exists(to));
+    }
+
     [Fact]
     public void Two_selected_copies_of_one_photo_make_one_file()
     {

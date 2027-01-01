@@ -98,6 +98,21 @@ static class Screen
         PostMessage(hwnd, 0x20A, (nint)((down ? -120 : 120) << 16), (nint)((y << 16) | (x & 0xFFFF)));
     }
 
+    /// <summary>Is a part of the window cut out (SetWindowRgn)?</summary>
+    public static bool HasRegion(nint hwnd)
+    {
+        var region = CreateRectRgn(0, 0, 0, 0);
+        try { return GetWindowRgn(hwnd, region) != 0; } finally { DeleteObject(region); }
+    }
+    [DllImport("user32.dll")] static extern int GetWindowRgn(nint h, nint region);
+    [DllImport("gdi32.dll")] static extern nint CreateRectRgn(int l, int t, int r, int b);
+
+    public static void RightClick(nint hwnd, int x, int y)
+    {
+        PostMessage(hwnd, 0x204, 2, (nint)((y << 16) | (x & 0xFFFF)));
+        PostMessage(hwnd, 0x205, 0, (nint)((y << 16) | (x & 0xFFFF)));
+    }
+
     public static void Click(nint hwnd)
     {
         PostMessage(hwnd, 0x201, 1, 0x00200020);

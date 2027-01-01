@@ -50,13 +50,15 @@ const vlcSend = (m) => vlcHost && vlcHost.postMessage('vlc:' + m);
 function vlcRect() {
   if (!VLC.on) return;
   const r = (VLC.pic || $('#lbVlcPic')).getBoundingClientRect();
-  // the native picture lies over the page: it also goes while a menu or the list of albums would be under it
-  const under = ['#ctx', '#addPop'].some((s) => {
-    const el = $(s), m = !el.hidden && el.getBoundingClientRect();
-    return m && m.left < r.right && m.right > r.left && m.top < r.bottom && m.bottom > r.top;
-  });
-  if (VLC.hiddenByModal || VLC.hold || under) { vlcSend('hide'); return; }
+  if (VLC.hiddenByModal || VLC.hold) { vlcSend('hide'); return; }
   vlcSend(`rect:${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`);
+  // the native picture lies over the page: a menu or the list of albums would be under it, so it gets a hole of their shape
+  const over = ['#ctx', '#addPop'].map($).find((el) => {
+    const m = !el.hidden && el.getBoundingClientRect();
+    return m && m.width && m.left < r.right && m.right > r.left && m.top < r.bottom && m.bottom > r.top;
+  });
+  const m = over && over.getBoundingClientRect();
+  vlcSend('hole:' + (m ? [m.left - r.left, m.top - r.top, m.width, m.height, parseFloat(getComputedStyle(over).borderTopLeftRadius) || 0].map((n) => n.toFixed(1)).join() : ''));
 }
 // pic / onState: the slideshow plays a video over its own element and gets the reports (the preview's controls stay hidden)
 function vlcPlay(p, pic = null, onState = null, hold = false) {
@@ -140,7 +142,10 @@ new MutationObserver(() => {
   VLC.hiddenByModal = !$('#modal').hidden;
   vlcRect();
 }).observe($('#modal'), { attributes: true, attributeFilter: ['hidden'] });
-for (const s of ['#ctx', '#addPop']) new MutationObserver(vlcRect).observe($(s), { attributes: true, attributeFilter: ['hidden'] });
+for (const s of ['#ctx', '#addPop']) {
+  new MutationObserver(vlcRect).observe($(s), { attributes: true, attributeFilter: ['hidden', 'style'] });
+  new ResizeObserver(vlcRect).observe($(s)); // the list of albums grows and shrinks
+}
 
 $('#vcPlay').addEventListener('click', () => vlcSend('toggle'));
 $('#vcMute').addEventListener('click', () => {
@@ -458,7 +463,7 @@ $('#lbInfo').addEventListener('click', (e) => {
   else if (b.dataset.act === 'more') barMenu(b, lbMoreEntries(), lbAction);
   else lbAction(b.dataset.act);
 });
-// the menus of the panel; a right click on the picture opens "Więcej" too
+// the menus of the panel; a right click on the picture opens all that the panel has (lbMenuEntries)
 function lbMarkEntries() {
   const p = LB.list[LB.i];
   return [
@@ -470,12 +475,43 @@ function lbMoreEntries() {
   const p = LB.list[LB.i];
   return [...ctxAlbum(), ...ctxMap(p), ctxReveal(), ctxDefault(p), { act: 'copy', ic: '📋', label: t('Kopiuj ścieżkę') }];
 }
+/** Right click on the picture: every action of the panel, in its order ("Usuń" last), also when the panel is hidden. */
+function lbMenuEntries() {
+  const p = LB.list[LB.i];
+  const bare = (s) => s.replace(/\s*\([A-Z]\)$/, ''); // the key stands on the right of the entry
+  return [
+    { act: 'fav', ic: p.f ? '♡' : '♥', label: p.f ? t('Usuń z ulubionych') : t('Dodaj do ulubionych'), k: 'F' },
+    ...(ROTATABLE.test(p.n) ? [
+      { act: 'rotl', ic: '⟲', label: bare(t('Obróć w lewo (L)')), k: 'L' },
+      { act: 'rotr', ic: '⟳', label: bare(t('Obróć w prawo (R)')), k: 'R' }] : []),
+    ...lbMarkEntries(),
+    null,
+    ...lbMoreEntries(),
+    ...(p.mp ? [{ act: 'motion', ic: LB.motion ? '◼' : '▶', label: (LB.motion ? t('◼ Pokaż zdjęcie') : t('▶ Odtwórz ruch')).replace(/^\S\s/, ''), k: 'M' }] : []),
+    ...(p.v && S.vlc ? [{ act: 'vlc', ic: '▶', label: t('Otwórz w VLC') }] : []),
+    null,
+    { act: 'trash', ic: '🗑', label: t('Usuń do Kosza'), danger: true, k: 'Del' },
+  ];
+}
 $('.lb-stage').addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  if (e.target.closest('button, input, .volbox') || !LB.list[LB.i]) return;
-  ctxShow('', lbMoreEntries(), e.clientX, e.clientY);
-  CTX = { run: lbAction };
+  if (!e.target.closest('button, input, .volbox')) lbMenu(e.clientX, e.clientY);
 });
+function lbMenu(x, y) {
+  if (!LB.list[LB.i]) return;
+  ctxShow('', lbMenuEntries(), x, y);
+  CTX = { run: lbAction };
+}
+// over a video VLC's native window gets the click and passes it on (EmbeddedPlayer; x, y = 0–1 of the picture).
+// The picture stays while the menu is open, with a hole for it (vlcRect).
+window.fotoVlcMenu = (x, y) => {
+  if (lb.hidden || !VLC.on || VLC.pic || modalOpen()) return;
+  const r = $('#lbVlcPic').getBoundingClientRect();
+  $('#addPop').hidden = true;
+  lbMenu(r.left + x * r.width, r.top + y * r.height);
+};
+// a click on the picture beside an open menu only closes it, like anywhere else on the page
+window.fotoVlcMenuClose = () => { closeCtx(); $('#addPop').hidden = true; };
 
 // formats Rotate.cs can turn (Rotate.IsJpeg + Rotate.IsLosslessFormat + Rotate.IsWebP); the others get greyed buttons that say why
 const ROTATABLE = /\.(jpe?g|jpe|png|bmp|tiff?|gif|webp)$/i;
@@ -507,6 +543,7 @@ function lbAction(act, x, y) {
 }
 
 function step(d) {
+  closeCtx(); // its entries are about the photo that was here
   const j = LB.i + d;
   if (j >= 0 && j < LB.list.length) { LB.i = j; showLb(); }
 }

@@ -195,6 +195,16 @@ $('#treeBody').addEventListener('click', (e) => {
   else if (b.dataset.a === 'check' || e.ctrlKey || e.metaKey) foldToggle(n, own);
   else foldOnly(n, own);
 });
+// right click on a folder; not on "zdjęcia luzem" (a main folder always means its subfolders too)
+$('#treeBody').addEventListener('contextmenu', (e) => {
+  const b = e.target.closest('.tr-row')?.querySelector('.tr-name');
+  if (!b) return;
+  e.preventDefault();
+  const n = treeNode(b);
+  if (!n || b.dataset.own || partHidden('tabdups')) return;
+  ctxShow(n.label || n.name, [{ act: 'dups', ic: '⧉', label: t('Szukaj duplikatów do tego folderu') }], e.clientX, e.clientY);
+  CTX = { run: () => dupsForFolder(n.path) };
+});
 // ↑ ↓ between the rows, → opens a folder, ← closes it
 $('#treeBody').addEventListener('keydown', (e) => {
   const b = e.target.closest('[data-k]');

@@ -1,3 +1,4 @@
+using System.Net.Http;
 using Kindtools.Common.Updates;
 using Xunit;
 
@@ -137,6 +138,80 @@ public class AppUpdatesTests
         using (var u = Make(d.Path, "1.2.0")) { await u.CheckAsync(manual: false); Is(u, true, true); }
         using var updated = new AppUpdates(d.Path, enabled: true, new Version(1, 2, 0), ReleaseSource.GitHub(AppUpdates.Repository), Release("1.2.0"));
         Is(updated, false, false);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Every_start_asks_once_and_then_once_a_day(bool store)
+    {
+        using var d = new TempDir();
+        int asked = 0;
+        AppUpdates Start() => store
+            ? Store(d.Path, "1.0.0", () => { asked++; return new(false, null); })
+            : new(d.Path, enabled: true, new Version(1, 0, 0), ReleaseSource.GitHub(AppUpdates.Repository), ct => { asked++; return Release("1.0.0")(ct); });
+        for (int start = 1; start <= 3; start++)
+        {
+            using var u = Start();
+            await u.AutoCheckAsync();
+            await u.AutoCheckAsync(); // an hour later: a day has not passed
+            Assert.Equal(start, asked);
+        }
+        using (var u = Start())
+        {
+            await u.AutoCheckAsync();
+            Assert.Equal(4, asked);
+            u.MarkChecked(DateTimeOffset.UtcNow.AddHours(-25)); // left open for days
+            await u.AutoCheckAsync();
+            await u.AutoCheckAsync();
+            Assert.Equal(5, asked);
+            u.SetAutomatic(false);
+        }
+        using (var u = Start()) await u.AutoCheckAsync(); // switched off: not at the start either
+        Assert.Equal(5, asked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_check_that_failed_is_tried_again_at_the_next_start(bool store)
+    {
+        using var d = new TempDir();
+        using (var u = store
+            ? Store(d.Path, "1.0.0", () => throw new InvalidOperationException("no network"))
+            : new AppUpdates(d.Path, enabled: true, new Version(1, 0, 0), ReleaseSource.GitHub(AppUpdates.Repository), _ => throw new HttpRequestException("no network")))
+        {
+            await u.AutoCheckAsync();
+            Is(u, false, false);
+        }
+        using (var u = store ? Store(d.Path, "1.0.0", () => New("1.1.0")) : Make(d.Path, "1.1.0"))
+        {
+            await u.AutoCheckAsync();
+            Is(u, true, true);
+        }
+    }
+
+    [Fact]
+    public async Task The_notice_of_the_exe_does_not_come_back_at_every_start_and_not_now_stays()
+    {
+        using var d = new TempDir();
+        var notices = new List<string>();
+        AppUpdates Start(string tag) { var u = Make(d.Path, tag); u.Found = notices.Add; return u; }
+        using (var u = Start("1.1.0")) await u.AutoCheckAsync();
+        using (var u = Start("1.1.0"))
+        {
+            await u.AutoCheckAsync(); // asked again, the bell is enough
+            Is(u, true, true);
+            Assert.Equal(["1.1.0"], notices);
+            u.MarkChecked(DateTimeOffset.UtcNow.AddHours(-25));
+            await u.AutoCheckAsync(); // once a day, as before
+            Assert.Equal(["1.1.0", "1.1.0"], notices);
+            u.SkipFound();
+        }
+        using (var u = Start("1.1.0")) { await u.AutoCheckAsync(); Is(u, false, false); }
+        Assert.Equal(2, notices.Count);
+        using (var u = Start("1.2.0")) { await u.AutoCheckAsync(); Is(u, true, true); }
+        Assert.Equal(["1.1.0", "1.1.0", "1.2.0"], notices);
     }
 
     [Fact]

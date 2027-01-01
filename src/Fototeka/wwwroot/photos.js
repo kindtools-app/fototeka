@@ -9,7 +9,7 @@ function initSeg(id, attr, key, onChange, prefKey = key) {
     const b = e.target.closest('button');
     if (!b) return;
     S[key] = b.dataset[attr];
-    setPref(prefKey, S[key]);
+    if (prefKey) setPref(prefKey, S[key]);
     sync();
     onChange();
   });
@@ -92,7 +92,7 @@ function initKindSeg(id, key, onChange) {
 }
 const syncKindSeg = initKindSeg('#kindSeg', 'kind', () => { S.dirty.map = S.dirty.cal = true; renderPhotos(); });
 function setKind(k) { S.kind = k; syncKindSeg(); }
-initSeg('#dupModeSeg', 'dupmode', 'dupMode', () => { dupSel.clear(); computeDups(); renderDups(); }, 'dupMode2');
+initSeg('#dupModeSeg', 'dupmode', 'dupMode', () => { dupSel.clear(); FV.only = null; computeDups(); renderDups(); }, null);
 
 const playerSel = $('#playerSel');
 playerSel.value = S.player;

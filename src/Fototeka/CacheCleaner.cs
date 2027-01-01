@@ -60,18 +60,20 @@ public static class CacheCleaner
     /// <summary>
     /// Removes what was not used for a long time; returns how many files, or null when it is not the time for it.
     /// A thumbnail goes only when its photo is no longer in the library: making all of them again would take long. With a
-    /// folder missing (an unplugged drive) or an empty library nothing can be said about the photos, so nothing goes.
+    /// folder missing (an unplugged drive, perhaps for months: "Zostaw na stałe") nothing can be said about its photos, so
+    /// all thumbnails stay and only unused previews and map tiles go. With an empty library nothing goes.
     /// </summary>
     internal static int? Clean(Library library, DateTime now)
     {
-        if (!library.LastScanComplete || library.Scanning) return null;
+        if (library.Scanning) return null;
+        bool complete = library.LastScanComplete;
         var keys = library.All.Select(Library.CacheKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (keys.Count == 0) return null;
+        if (complete && keys.Count == 0) return null;
         int gone = 0;
         lock (Gate)
         {
             foreach (var f in Files(library.ThumbDir))
-                if (now - f.LastWriteTimeUtc > Unused && (IsPreview(f) || !keys.Contains(Path.GetFileNameWithoutExtension(f.Name))) && Delete(f)) gone++;
+                if (now - f.LastWriteTimeUtc > Unused && (IsPreview(f) || complete && !keys.Contains(Path.GetFileNameWithoutExtension(f.Name))) && Delete(f)) gone++;
             foreach (var f in Files(library.MotionDir))
                 if (now - f.LastWriteTimeUtc > Unused && Delete(f)) gone++;
             foreach (var f in Files(library.TileDir))

@@ -13,7 +13,7 @@ Free, no ads, no account, no tracking. Your photos never leave your computer. By
 
 | Duplicates | Map |
 |---|---|
-| ![Similar photos and series](docs/4-duplicates.png) | ![Photos on a map, by GPS](docs/5-map.png) |
+| ![Duplicates by folder, with a main folder whose photos stay](docs/4-duplicates.png) | ![Photos on a map, by GPS](docs/5-map.png) |
 
 | Folders | Albums |
 |---|---|
@@ -33,6 +33,7 @@ The pictures in these screenshots are from [Pexels](https://www.pexels.com).
   [models-1](https://github.com/kindtools-app/fototeka/releases/tag/models-1) release and checked against its SHA-256;
   then it indexes the photos in the background while the computer is idle, offline. Nothing is sent anywhere.
 - **Duplicates and similar photos.** Exact copies, and series of near-identical shots. Removing goes to the Recycle Bin.
+  **By folder** removes copies from the folders you pick; in a main folder, if you choose one, all photos stay.
 - **Map and activity.** Photos with GPS on a map with a heatmap; a calendar of how many photos you took on each day.
 - **Preview.** Full-screen viewer with photo info, rotation, motion photos and videos (HEIC, HEVC and phone videos work without extra codecs).
 - **Slideshow.** Play the current view, favorites, an album or the selected photos in full screen, in order or shuffled,
@@ -44,10 +45,10 @@ The pictures in these screenshots are from [Pexels](https://www.pexels.com).
   (copy or move), with a reminder if you haven't backed up for a while.
 - **Languages:** English, Polish, German, French, Spanish and Italian. The Windows display language is used by default;
   Settings → Language switches immediately.
-- **Updates** (exe): once a day an anonymous request to the GitHub releases API. A newer version shows a notice;
+- **Updates** (exe): at every start and once a day an anonymous request to the GitHub releases API. A newer version shows a notice;
   nothing is downloaded until you click **Install and restart** in Settings → Updates, which downloads the release's exe,
   checks its SHA-256 against `SHA256SUMS.txt` and GitHub's digest, replaces the exe and restarts. You can turn the check
-  off. The Microsoft Store version asks the Microsoft Store instead, once a day, and only opens its page there; the Store
+  off. The Microsoft Store version asks the Microsoft Store instead, just as often, and only opens its page there; the Store
   installs the update. In both, a golden bell on ⚙ shows that a new version is available. Details:
   [PRIVACY.md](PRIVACY.md).
 

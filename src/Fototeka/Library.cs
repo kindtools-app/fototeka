@@ -5,8 +5,14 @@ using System.Text.Json;
 namespace Fototeka;
 
 /// <summary>Metadata read from one file; cached on disk keyed by path + size + mtime.</summary>
-public sealed record Meta(long Size, long MTime, string? Taken, double? Lat, double? Lon, string? Cam, int Or, int W, int H, double? Dur = null, bool Mp = false, int? Rot = null)
+public sealed record Meta(long Size, long MTime, string? Taken, double? Lat, double? Lon, string? Cam, int Or, int W, int H, double? Dur = null, bool Mp = false, int? Rot = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Read = null)
 {
+    /// <summary>Must the next scan read the file again? Read: false = the file could not be read (held by another program, not
+    /// downloaded from OneDrive…), true = it was, but has no size to show (damaged); null with no size = an older version that
+    /// did not tell the two apart.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Unread => Read == false || Read == null && W == 0;
+
     /// <summary>Size as shown. Photos: W/H are stored upright already (EXIF orientation applied when read). Videos: W/H
     /// are the stored frame, turned here by the track rotation (Rot, degrees; null = read by a version that did not keep it).</summary>
     [System.Text.Json.Serialization.JsonIgnore] public (int W, int H) Shown => Rot is 90 or 270 ? (H, W) : (W, H);
@@ -59,6 +65,7 @@ public sealed partial class Library
     // favourites and the folder list: never replaced by an empty list when the file can't be read (JsonStore.cs)
     readonly JsonStore<HashSet<string>> _favs;
     readonly JsonStore<List<string>> _settings;
+    readonly JsonStore<HashSet<string>> _kept;
     // files deleted / moved away by the app while a scan runs (guarded by _lock)
     readonly HashSet<string> _goneDuringScan = new(StringComparer.OrdinalIgnoreCase);
     // files re-read after an edit (rotation) while a scan runs (guarded by _lock): the scan may have read them before
@@ -98,6 +105,7 @@ public sealed partial class Library
         _shots = OpenShots();
         _others = JsonStore.PathSet(OthersFile);
         _aside = JsonStore.PathSet(System.IO.Path.Combine(_dataDir, "set-aside.json"));
+        _kept = JsonStore.PathSet(System.IO.Path.Combine(_dataDir, "kept-folders.json"));
         PhotoAlbums = new PhotoAlbums(this, _dataDir);
         _settings = new JsonStore<List<string>>(_settingsFile, () => [],
             json =>
@@ -132,7 +140,7 @@ public sealed partial class Library
     {
         (string Name, Func<bool> Unreadable, Func<bool> Held, Func<bool> Reload)[] all =
         [
-            Of(_settings), Of(_favs), Of(_others), Of(_shots), Of(PhotoAlbums.Store), Of(PhotoAlbums.Views),
+            Of(_settings), Of(_kept), Of(_favs), Of(_others), Of(_shots), Of(PhotoAlbums.Store), Of(PhotoAlbums.Views),
         ];
         var waiting = all.Where(s => s.Unreadable()).ToList();
         Unread = waiting.Select(s => s.Name).ToList();
@@ -197,6 +205,7 @@ public sealed partial class Library
     {
         roots = Roots,
         missing = MissingRoots(),
+        kept = KeptRoots(),
         unread = Unread,
         unreadDamaged = UnreadDamaged,
         unsaved = SaveWatch.Now,
@@ -503,7 +512,8 @@ public sealed partial class Library
             .Select(g => g.Select(x => x.p).ToList()).Where(g => g.Count > 1);
 
     /// <summary>
-    /// The duplicate group of each photo under one rule ("content", "similar", otherwise name + size), worked out once
+    /// The duplicate group of each photo under one rule ("content", "similar"; otherwise only candidates by name + size, whose bytes are
+    /// compared before anything is done, see Cleanup.Dups), worked out once
     /// for a whole request instead of a pass over the library per file.
     /// </summary>
     public Func<Photo, IReadOnlyList<Photo>> GroupLookup(string? mode)
@@ -659,6 +669,18 @@ public sealed partial class Library
         return _missing;
     }
 
+    /// <summary>
+    /// Selected folders the user said to keep for good (on a drive that is often unplugged): the page does not ask about
+    /// them when they are missing. The choice outlives the drive's return, so the next unplugging is quiet too.
+    /// </summary>
+    public string[] KeptRoots() => _kept.Read(s => Roots.Where(s.Contains).ToArray());
+
+    public void KeepRoots(IEnumerable<string> roots)
+    {
+        var selected = roots.Where(r => Roots.Contains(r, StringComparer.OrdinalIgnoreCase)).ToList();
+        _kept.Update(s => { bool any = false; foreach (var r in selected) any |= s.Add(r); return any; });
+    }
+
     /// <summary>Folders missing at the previous check that are there now (and still selected): rescan.</summary>
     void RescanIfBack(string[] before, string[] now)
     {
@@ -701,6 +723,7 @@ public sealed partial class Library
             RememberAside(roots);
             var dupDirs = DupFolders(roots);
             var files = new List<string>();
+            var left = new List<string>();
             var albumRoots = roots.Where(Albums.IsAlbum).ToList(); // also one inside another chosen folder
             foreach (var root in effective)
             {
@@ -715,10 +738,11 @@ public sealed partial class Library
                     return albums[dir] = Albums.IsAlbum(dir) || dir.Length > top && System.IO.Path.GetDirectoryName(dir) is { } up && InAlbum(up);
                 }
                 files.AddRange(FolderWalk.Files(root)
-                    .Where(IsMedia)
+                    .Where(f => { if (Leftovers.Is(f)) left.Add(f); return IsMedia(f); })
                     .Where(f => !dupDirs.Any(d => IsUnder(f, d)) && !InAlbum(System.IO.Path.GetDirectoryName(f)!)));
             }
             AlbumRoots = albumRoots;
+            LeftCopies = left;
             _total = files.Count;
 
             var result = new Photo?[files.Count];
@@ -735,7 +759,7 @@ public sealed partial class Library
                     // ".ts" is also TypeScript source: accept only real MPEG-TS (sync byte 0x47 every 188 bytes).
                     if (fi.Extension.Equals(".ts", StringComparison.OrdinalIgnoreCase) && !IsMpegTs(f)) { Interlocked.Increment(ref _done); return; }
                     long mtime = fi.LastWriteTimeUtc.Ticks;
-                    if (!cache.TryGetValue(f, out var m) || m.Size != fi.Length || m.MTime != mtime || video && m.Rot == null || m.W == 0 && IsTiff(f)) // Rot, a TIFF's size: older cache
+                    if (!cache.TryGetValue(f, out var m) || m.Size != fi.Length || m.MTime != mtime || video && m.Rot == null || m.Unread) // Rot: older cache
                         m = video ? ReadVideoMeta(f, fi.Length, mtime) : ReadMeta(f, fi.Length, mtime);
                     fresh[f] = m;
                     result[i] = new Photo(0, f, fi.Name, fi.DirectoryName ?? "", video, m, CreatedTicks(fi));
@@ -803,6 +827,9 @@ public sealed partial class Library
             else try { ScanFinished?.Invoke(); } catch (Exception ex) { FileOps.Log($"po skanowaniu: {ex}"); }
         }
     }
+
+    /// <summary>Half-made copies the last scan came across (Leftovers.cs).</summary>
+    internal IReadOnlyList<string> LeftCopies { get; private set; } = [];
 
     /// <summary>Tests: runs on the scan thread after the files were read, before the result replaces the list.</summary>
     internal Action? BeforeScanMerge { get; set; }

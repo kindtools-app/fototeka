@@ -34,6 +34,45 @@ public class LibraryTests
         Assert.False(p.Video);
     }
 
+    /// <summary>1.7.1: a photo held by another program during a scan stayed without its date and place for good.</summary>
+    [Fact]
+    public void A_photo_that_could_not_be_read_is_read_by_the_next_scan()
+    {
+        using var lib = new TempDir();
+        using var data = new TempDir();
+        var f = Path.Combine(lib.Path, "a.jpg");
+        TestFiles.Jpeg(f, taken: new DateTime(2022, 7, 1, 10, 20, 30), gps: (50.0614, 19.9366));
+        Library l;
+        using (new FileStream(f, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) l = Scan(data.Path, lib.Path);
+        Assert.Null(Assert.Single(l.All).M.Taken);           // it is shown anyway
+
+        l = Scan(data.Path, lib.Path);                       // the program started again: what it remembered comes from the disk
+        Assert.Equal("2022-07-01T10:20:30", Assert.Single(l.All).M.Taken);
+        Assert.Equal(50.0614, l.All.Single().M.Lat!.Value, 3);
+    }
+
+    /// <summary>Photos that lost their date this way in 1.7.0 get it back; a damaged file is not read again at every scan.</summary>
+    [Fact]
+    public void An_empty_entry_of_an_older_version_is_read_once_more()
+    {
+        using var lib = new TempDir();
+        using var data = new TempDir();
+        string good = Path.Combine(lib.Path, "a.jpg"), bad = Path.Combine(lib.Path, "b.jpg");
+        TestFiles.Jpeg(good, taken: new DateTime(2022, 7, 1, 10, 20, 30));
+        File.WriteAllText(bad, "to nie jest zdjęcie");
+        Meta Old(string f) => new(new FileInfo(f).Length, File.GetLastWriteTimeUtc(f).Ticks, null, null, null, null, 1, 0, 0);
+        File.WriteAllText(Path.Combine(data.Path, "meta-cache-v3.json"), System.Text.Json.JsonSerializer.Serialize(
+            new Dictionary<string, Meta> { [good] = Old(good), [bad] = Old(bad) },
+            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+
+        var l = Scan(data.Path, lib.Path);
+        Assert.Equal("2022-07-01T10:20:30", l.All.Single(p => p.Name == "a.jpg").M.Taken);
+        var m = l.All.Single(p => p.Name == "b.jpg").M;
+        l.StartScan();
+        WaitScan(l);
+        Assert.Same(m, l.All.Single(p => p.Name == "b.jpg").M); // from memory, not read again
+    }
+
     [Fact]
     public void Multiple_roots_nested_roots_and_duplicates_folder()
     {
@@ -98,6 +137,36 @@ public class LibraryTests
         while ((l.ScanGen == gen || l.Scanning) && DateTime.UtcNow < until) { l.MissingRoots(); Thread.Sleep(100); }
         Assert.Empty(l.MissingRoots());
         Assert.Single(l.All);
+    }
+
+    [Fact]
+    public void A_folder_kept_for_good_is_remembered_also_after_a_restart_and_the_drives_return()
+    {
+        using var lib = new TempDir();
+        using var data = new TempDir();
+        var drive = lib.Sub("drive");
+        var other = lib.Sub("other");
+        TestFiles.Jpeg(Path.Combine(drive, "IMG.jpg"));
+        var l = Scan(data.Path, drive, other);
+        var hidden = drive + "-unplugged";
+        Directory.Move(drive, hidden); // "unplug" the drive
+        Assert.Empty(l.KeptRoots());
+
+        l.KeepRoots([drive.ToUpperInvariant(), Path.Combine(lib.Path, "not-selected")]);
+        Assert.Equal(new[] { drive }, l.KeptRoots());
+
+        var again = new Library(data.Path);
+        Assert.Equal(new[] { drive }, again.KeptRoots());
+        Assert.Equal(new[] { drive }, again.CheckMissingRoots()); // still reported: Settings shows it as away
+
+        Directory.Move(hidden, drive);
+        again.StartScan();
+        WaitScan(again);
+        Assert.Single(again.All);
+        Assert.Equal(new[] { drive }, again.KeptRoots()); // the next unplugging is quiet too
+
+        again.SetRoots([other]);
+        Assert.Empty(again.KeptRoots());
     }
 
     [Fact]

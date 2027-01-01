@@ -13,7 +13,7 @@ namespace Fototeka;
 public static class Cleanup
 {
     public sealed record TrashRequest(List<int>? Ids, bool? Job);
-    public sealed record DupRequest(List<int>? Ids, string? Action, string? Mode, bool? Job);
+    public sealed record DupRequest(List<int>? Ids, string? Action, string? Mode, bool? Job, string? Keep = null);
 
     public sealed class Progress : JobProgress
     {
@@ -90,8 +90,9 @@ public static class Cleanup
     /// Moves the selected duplicates to &lt;root&gt;\duplicates or sends them to the Recycle Bin.
     /// Safety: refuses any file whose group keeps no other copy: not selected and still on disk unchanged
     /// (a copy deleted outside the app since the scan does not count).
+    /// keep = the main folder the user chose: of several copies that stay, the one in it takes over ♥ and albums.
     /// </summary>
-    internal static void Dups(Library library, List<Photo> items, bool move, string? mode, Progress prog, CancellationToken ct)
+    internal static void Dups(Library library, List<Photo> items, bool move, string? mode, Progress prog, CancellationToken ct, string? keep = null)
     {
         prog.Checking = true;
         var selected = items.Select(p => p.Id).ToHashSet();
@@ -113,6 +114,7 @@ public static class Cleanup
             var group = groupOf(p);
             var others = group.Where(o => o.Id != p.Id && !selected.Contains(o.Id) && KeptCopy(o)).ToList();
             if (others.Count == 0) return T("zaznaczono wszystkie kopie — jedna musi zostać");
+            if (keep != null) others = [.. others.OrderBy(o => o.Path.StartsWith(keep.TrimEnd('\\') + '\\', StringComparison.OrdinalIgnoreCase) ? 0 : 1)];
             // not only "all of them": beside such a path there may be another photo of the same name and size, and the path
             // would then be taken for the copy that stays
             others.RemoveAll(o => SelectedToo(o, group));
@@ -219,7 +221,7 @@ public static class Cleanup
             if (library.Scanning) return Api.Error(T("Poczekaj na koniec skanowania."), 409);
             if (req.Action is not ("move" or "trash")) return Api.Error(T("Nieznana operacja."));
             var items = Api.Items(library, req.Ids);
-            return Run(library, items, req.Job, "porządkowanie duplikatów", (prog, ct) => Dups(library, items, req.Action == "move", req.Mode, prog, ct));
+            return Run(library, items, req.Job, "porządkowanie duplikatów", (prog, ct) => Dups(library, items, req.Action == "move", req.Mode, prog, ct, req.Keep));
         });
     }
 }

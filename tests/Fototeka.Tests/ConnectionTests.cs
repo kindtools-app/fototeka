@@ -208,6 +208,51 @@ public class ConnectionTests
         Assert.False(Directory.Exists(Path.Combine(s.Lib.Path, "duplicates")));
     }
 
+    // "Według folderów" (1.7.1): the copies of whole folders go at once. The page never sends a whole group, and if it did,
+    // the group would stay
+    [Fact]
+    public void Copies_of_chosen_folders_go_and_come_back_and_a_whole_group_stays()
+    {
+        using var s = new TestServer(t =>
+        {
+            t.Photo(@"Photos from 2016\IMG_1.jpg", 1); t.Photo(@"Gruzja\IMG_1.jpg", 1); t.Photo(@"Druk\IMG_1.jpg", 1);
+            t.Photo(@"Photos from 2016\IMG_2.jpg", 2); t.Photo(@"Photos from 2017\IMG_2.jpg", 2);
+            t.Photo(@"Photos from 2017\IMG_3.jpg", 3); t.Photo(@"Gruzja\inna.jpg", 3);
+        });
+        s.Hash();
+        var before = TestServer.Files(s.Lib.Path).Order().ToList();
+        var ids = s.Photos.Where(p => p.Path.Contains("Photos from")).Select(p => p.Id).ToArray();
+        var r = s.Post("/api/dups/apply", new { ids, action = "move", mode = "content" });
+        Assert.Equal(2, r.GetProperty("done").GetInt32());
+        Assert.Equal(2, r.GetProperty("failed").GetArrayLength()); // both copies of IMG_2
+        s.Settle();
+        Assert.Equal([1, 1, 2, 2, 3], s.Photos.Select(p => TestServer.MarkOf(p.Path)).Order());
+        s.Post("/api/dups/undo", new { token = r.GetProperty("undo").GetString() }, HttpStatusCode.OK);
+        s.Settle();
+        Assert.Equal(before, TestServer.Files(s.Lib.Path).Order());
+    }
+
+    // main folder "Z": the copy in "a" stays too (its folder was unticked) and comes first, but the ♥ belongs to the file in "Z"
+    [Theory]
+    [InlineData("Z", true)]
+    [InlineData("z\\", true)]
+    [InlineData(null, false)]
+    public void The_mark_of_a_copy_goes_to_the_file_in_the_main_folder(string? main, bool toMain)
+    {
+        using var s = new TestServer(t =>
+        {
+            t.Photo(@"a\IMG_1.jpg", 1); t.Photo(@"b\IMG_1.jpg", 1); t.Photo(@"Z\sub\IMG_1.jpg", 1); t.Photo(@"Z 2\IMG_1.jpg", 1);
+        });
+        s.Hash();
+        Photo At(string dir) => s.Photos.First(p => p.Path.EndsWith(@"\" + dir + @"\IMG_1.jpg"));
+        s.Library.SetFavorite([At("b")], true);
+        var r = s.Post("/api/dups/apply", new { ids = new[] { At("b").Id }, action = "move", mode = "content", keep = main == null ? null : Path.Combine(s.Lib.Path, main) });
+        Assert.Equal(1, r.GetProperty("done").GetInt32());
+        s.Settle();
+        Assert.Equal(toMain, s.Library.IsFavorite(At(@"Z\sub")));
+        if (toMain) { Assert.False(s.Library.IsFavorite(At("a"))); Assert.False(s.Library.IsFavorite(At("Z 2"))); }
+    }
+
     [Fact]
     public void Only_the_newest_move_of_copies_can_be_undone_and_only_once()
     {

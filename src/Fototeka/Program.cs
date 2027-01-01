@@ -98,6 +98,7 @@ public static class Program
         web.StartAsync().GetAwaiter().GetResult();
         var url = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         library.ScanFinished += () => Task.Run(() => Work.LowPriority(() => CacheCleaner.CleanIfDue(library)));
+        library.ScanFinished += () => Task.Run(() => Work.LowPriority(() => Leftovers.Clean(library)));
         library.ScanFinished += () => library.Ai?.OnScanFinished(); // AI search in use: index new photos now (else when idle)
 
         var addedNotice = LoadLibrary(library, toAdd, args.Where(Directory.Exists).ToList());

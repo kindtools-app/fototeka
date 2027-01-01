@@ -152,6 +152,13 @@ public static class Api
             return Ok();
         });
 
+        // "Zostaw na stałe": don't ask about these folders again when their drive is unplugged.
+        app.MapPost("/api/roots/keep", (RootsRequest req) =>
+        {
+            library.KeepRoots((req.Roots ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).Cast<string>());
+            return Ok();
+        });
+
         // In-app folder browser (shows the photos inside a folder before it is added).
         app.MapGet("/api/browse", async (string? path) =>
         {

@@ -7,6 +7,7 @@ using static Fototeka.WindowTest.Screen;
 // pictures and videos, uses it like a person would and looks at the screen. README.md says when to run it.
 //   dotnet run --project tests\Fototeka.WindowTest -- <Fototeka.exe> [--vlc both|installed|bundled] [--start]
 // --start: only the checks of how the window opens again (four short starts, about 20 s).
+// --only <text>: only the checks with this text in their name (a check that reads no pixels works on a hidden desktop too).
 // --attach <port>: only the checks of the page, in a page that is already open (no window, no videos).
 
 if (args.Length == 0) { Console.WriteLine("Użycie: Fototeka.WindowTest <Fototeka.exe> [--vlc both|installed|bundled] [--start] | --attach <port>"); return 2; }
@@ -30,7 +31,8 @@ else
     var exe = Path.GetFullPath(args[0]);
     if (!File.Exists(exe)) { Console.WriteLine("Brak pliku: " + exe); return 2; }
     Console.WriteLine($"{exe}\nwersja {FileVersionInfo.GetVersionInfo(exe).ProductVersion}");
-    failed += await Reopen(exe);
+    Checks.Only = Option("--only");
+    if (Checks.Only == null) failed += await Reopen(exe);
     if (!args.Contains("--start")) foreach (var vlc in Option("--vlc") switch { "installed" => new[] { "installed" }, "bundled" => ["bundled"], _ => ["installed", "bundled"] })
         failed += await Run(exe, vlc);
 }
@@ -146,9 +148,11 @@ async Task<int> Reopen(string exe)
 sealed class Checks(Page page, nint main, int pid, string dir)
 {
     public int Failed { get; private set; }
+    public static string? Only;
 
     async Task Check(string name, Func<Task<string?>> run)
     {
+        if (Only != null && !name.Contains(Only, StringComparison.OrdinalIgnoreCase)) return;
         string? problem;
         try { problem = await run(); }
         catch (Exception ex) { problem = ex.Message; try { await Close(); } catch { /* the page is gone: the next check says so */ } }
@@ -445,13 +449,13 @@ sealed class Checks(Page page, nint main, int pid, string dir)
             """));
 
         await Check("„Posprzątaj” mówi, co zrobi i dokąd trafią kopie, a po zamknięciu nie słucha innych okien", async () => (string?)await page.Eval("""
-            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], was = [S.view, S.dupMode, S.hash], errors = [];
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms)), bad = [], was = [S.view, S.dupMode, S.hash, S.similar], errors = [];
             const err = (e) => errors.push(e.message);
             addEventListener('error', err);
             try {
               const two = S.photos.filter((p) => !p.np).slice(0, 2);
-              S.hash = { groups: [two.map((p) => p.id)] }; S.dupMode = 'name'; setView('dups'); computeDups(); renderDups();
-              if ($('#dupClean').offsetParent) bad.push('„Posprzątaj” w „Nazwa + rozmiar”');
+              S.hash = { groups: [two.map((p) => p.id)] }; S.similar ??= { groups: [] }; S.dupMode = 'similar'; setView('dups'); computeDups(); renderDups();
+              if ($('#dupClean').offsetParent) bad.push('„Posprzątaj” w „Podobne / serie”');
               S.dupMode = 'content'; computeDups(); renderDups();
               if (!$('#dupClean').offsetParent) bad.push('brak „Posprzątaj” w „Identyczna zawartość”');
               $('#dupClean').click(); await wait(50);
@@ -464,7 +468,7 @@ sealed class Checks(Page page, nint main, int pid, string dir)
               $('#dlgTest').dispatchEvent(new Event('change', { bubbles: true })); await wait(20);
               closeDialog(false);
               if (errors.length) bad.push('błąd w następnym oknie: ' + errors[0]);
-            } finally { removeEventListener('error', err); S.hash = was[2]; S.dupMode = was[1]; computeDups(); setView(was[0]); }
+            } finally { removeEventListener('error', err); S.hash = was[2]; S.similar = was[3]; S.dupMode = was[1]; computeDups(); setView(was[0]); }
             return bad.join('; ') || null;
             """));
 
@@ -612,13 +616,11 @@ sealed class Checks(Page page, nint main, int pid, string dir)
               const two = was[0].slice(0, 2).map((p, i) => ({ ...p, id: 900001 + i }));
               S.photos = [...was[0], ...two]; S.byId = new Map(S.photos.map((p) => [p.id, p]));
               S.hash = { groups: two.map((p, i) => [was[0][i].id, p.id]) };
-              for (const [mode, id] of [['name', '#dupNameN'], ['content', '#dupContentN']]) {
-                S.dupMode = mode; computeDups();
-                if (n(id) !== `(${grup(S.dupGroups.length)})` || S.dupGroups.length < 2) bad.push(`${mode}: ${n(id)}, a grup ${S.dupGroups.length}`);
-              }
+              S.dupMode = 'content'; computeDups();
+              if (n('#dupContentN') !== `(${grup(S.dupGroups.length)})` || S.dupGroups.length < 2) bad.push(`${n('#dupContentN')}, a grup ${S.dupGroups.length}`);
               if (!n('#dupContentN').startsWith(`(${$('#dupBadge').textContent} `)) bad.push('inna liczba niż na zakładce');
               S.photos = was[0].slice(0, 1); S.hash = { groups: [] }; computeDups();
-              if (n('#dupNameN') || n('#dupContentN')) bad.push('nawias przy zerze');
+              if (n('#dupContentN')) bad.push('nawias przy zerze');
             } finally { [S.photos, S.hash, S.dupMode] = was; S.byId = new Map(S.photos.map((p) => [p.id, p])); computeDups(); }
             return bad.join(', ') || null;
             """));
@@ -1354,6 +1356,68 @@ sealed class Checks(Page page, nint main, int pid, string dir)
                     if (how == "klik") Click(VideoWindow(main)); else await page.Space();
                     if (bad == null && !await page.Until(want ? playing : "$('#vcPlay').textContent === '▶'", 2000)) bad = $"{how} nie {(want ? "wznawia" : "pauzuje")}";
                 }
+            await Close();
+            return bad;
+        });
+
+        // 1.7.1: only the thumbnail before the first frame had the menu, VLC's window kept the click for itself. The film stays
+        // visible round the menu: its window gets a hole there.
+        await CheckScreen("prawy klik na filmie otwiera menu, a film dalej widać dookoła", async () =>
+        {
+            await Open(1);
+            string? bad = await page.Until("VLC.on && !VLC.veil && +$('#vcSeek').value > 0", 5000) ? null : "film nie ruszył";
+            foreach (var paused in new[] { false, true })
+                foreach (var edge in new[] { false, true })
+                {
+                    if (bad != null) break;
+                    var when = (paused ? "na pauzie" : "gdy gra") + (edge ? ", przy krawędzi" : "");
+                    var button = paused ? "▶" : "⏸";
+                    if (paused && !edge)
+                    {
+                        await page.Space();
+                        if (!await page.Until("$('#vcPlay').textContent === '▶'", 2000)) { bad = "spacja nie pauzuje"; break; }
+                    }
+                    var film = VideoWindow(main);
+                    var pic = await Rect("#lbVlcPic", 0);
+                    await Task.Delay(300);
+                    var far = (X: pic.X + (edge ? 20 : pic.W - 60), Y: pic.Y + 20, W: 40, H: 40);
+                    var before = Of(far);
+                    RightClick(film, edge ? pic.W - 10 : 60, edge ? pic.H - 10 : 40);
+                    if (!await page.Until("!ctxMenu.hidden && ctxMenu.querySelectorAll('[data-ctx]').length === lbMenuEntries().filter(Boolean).length", 2000)) { bad = "brak menu " + when; break; }
+                    await Task.Delay(300);
+                    if (VideoWindow(main) != film) { bad = "film zniknął " + when; break; }
+                    // the left padding of the menu is its plain background: the page is seen there, not the film
+                    var want = ((JsonArray)(await page.Eval("(() => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = getComputedStyle(ctxMenu).backgroundColor; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; })()"))!).Select(n => (int)n!).ToArray();
+                    var m = await Rect("#ctx", 0);
+                    var shot = Of(m);
+                    int hit = 0, all = 0;
+                    for (int y = 12; y < shot.H - 12; y += 4) { var c = shot[3, y]; all++; if (Math.Abs(c.R - want[0]) + Math.Abs(c.G - want[1]) + Math.Abs(c.B - want[2]) < 12) hit++; }
+                    if (hit < all * 0.9) { shot.Save(Path.Combine(dir, "menu.bmp")); bad = $"film zasłania menu {when} ({hit}/{all})"; break; }
+                    if (paused)
+                    {
+                        var after = Of(far);
+                        var diff = before.Pixels().Zip(after.Pixels()).Average(p => Math.Abs(p.First.R - p.Second.R) + Math.Abs(p.First.G - p.Second.G) + Math.Abs(p.First.B - p.Second.B));
+                        if (diff > 6) { bad = $"obok menu nie widać już filmu {when} ({diff:0})"; break; }
+                    }
+                    if (edge)
+                    {
+                        // a click on the film beside the menu closes only the menu
+                        Click(film);
+                        if (!await page.Until("ctxMenu.hidden", 2000)) { bad = "klik obok nie zamyka menu " + when; break; }
+                        await Task.Delay(400);
+                        if (!(bool)(await page.Eval($"$('#vcPlay').textContent === '{button}'"))!) { bad = "klik obok menu przełączył film " + when; break; }
+                    }
+                    else
+                    {
+                        const string fav = "!!LB.list[LB.i].f";
+                        var was = (bool)(await page.Eval(fav))!;
+                        await page.Eval("ctxMenu.querySelector('[data-ctx=fav]').click(); 1");
+                        if (!await page.Until($"{fav} === {(was ? "false" : "true")}", 2000)) { bad = "„Ulubione” z menu nie działa " + when; break; }
+                    }
+                    await Task.Delay(300);
+                    if (HasRegion(film)) bad = "dziura w filmie została po zamknięciu menu " + when;
+                }
+            await page.Eval("closeCtx(); 1");
             await Close();
             return bad;
         });

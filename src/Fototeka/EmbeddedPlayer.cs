@@ -39,7 +39,8 @@ public sealed class EmbeddedPlayer : IDisposable
         _surface.Clicked += () =>
         {
             // in the slideshow the page decides (it pauses the show); in the preview a click toggles the video
-            if (_pageClicks) _send("window.fotoVlcClick && window.fotoVlcClick()");
+            if (_surface.HasHole) _send("window.fotoVlcMenuClose && window.fotoVlcMenuClose()");
+            else if (_pageClicks) _send("window.fotoVlcClick && window.fotoVlcClick()");
             else Command("toggle");
             Clicked?.Invoke();
         };
@@ -50,6 +51,12 @@ public sealed class EmbeddedPlayer : IDisposable
             if (now - _lastMove < 150) return;
             _lastMove = now;
             _send("window.fotoVlcMove && window.fotoVlcMove()");
+        };
+        // nor a right click: the page opens its menu there (a part of the picture's size, so the screen's scale does not matter)
+        _surface.RightClicked += (x, y) =>
+        {
+            Clicked?.Invoke(); // the menu is worked with the keyboard too
+            _send(string.Format(CultureInfo.InvariantCulture, "window.fotoVlcMenu && window.fotoVlcMenu({0:0.####},{1:0.####})", x, y));
         };
         // nor the wheel: in the preview it goes to the next / previous photo, also over a video
         _surface.Wheel += (deltaY) => _send($"window.fotoVlcWheel && window.fotoVlcWheel({deltaY})");
@@ -139,16 +146,8 @@ public sealed class EmbeddedPlayer : IDisposable
             try { a(); } catch { /* a failed command must not stop the player thread */ }
     }
 
-    // A slow-motion video starts muted; the choice made for it (🔇) ends with it. Windows remembers a program's mute even
-    // after it is closed, so it has to be taken back every time. After Stop, not before: no scrap of the sound is heard.
-    bool _quiet, _muteBefore;
-
-    void Unquiet()
-    {
-        if (!_quiet) return;
-        _quiet = false;
-        VlcSound.Muted = _muteBefore;
-    }
+    // command thread only
+    readonly SlowMotionMute _mute = new(Path.Combine(Program.DataDir, "film-wyciszony"), () => VlcSound.Muted, VlcSound.Mute);
 
     void Ui(Action a) => _surface.Dispatcher.BeginInvoke(a);
 
@@ -170,9 +169,10 @@ public sealed class EmbeddedPlayer : IDisposable
     void Hide()
     {
         _surface.Visibility = Visibility.Collapsed;
+        _surface.SetHole(null);
     }
 
-    /// <summary>"play:&lt;id&gt;:&lt;token&gt;", "toggle", "seek:&lt;ms&gt;", "vol:&lt;0-100&gt;", "mute", "stop", "rect:x,y,w,h", "hide", "alpha:&lt;0-255&gt;", "fade:&lt;0-255&gt;:&lt;ms&gt;" (UI thread)</summary>
+    /// <summary>"play:&lt;id&gt;:&lt;token&gt;", "toggle", "seek:&lt;ms&gt;", "vol:&lt;0-100&gt;", "mute", "stop", "rect:x,y,w,h", "hole:x,y,w,h,r" (a menu of the page inside the picture, "hole:" = none), "hide", "alpha:&lt;0-255&gt;", "fade:&lt;0-255&gt;:&lt;ms&gt;" (UI thread)</summary>
     public void Command(string cmd)
     {
         var (name, arg) = cmd.IndexOf(':') is var i and >= 0 ? (cmd[..i], cmd[(i + 1)..]) : (cmd, "");
@@ -191,12 +191,7 @@ public sealed class EmbeddedPlayer : IDisposable
                 Q(() =>
                 {
                     _token = token;
-                    if (SlowMotion.HasStretchedSound(path))
-                    {
-                        if (!_quiet) _muteBefore = VlcSound.Muted;
-                        _quiet = true;
-                        VlcSound.Muted = true;
-                    }
+                    _mute.Before(SlowMotion.HasStretchedSound(path));
                     // a path, not a URI: names with "%20", "#" etc. must reach VLC unchanged
                     using var media = new Media(_vlc!, path, FromType.FromPath);
                     _player!.Play(media);
@@ -227,7 +222,7 @@ public sealed class EmbeddedPlayer : IDisposable
             case "stop":
                 Hide();
                 Fade(255, 0); // the next video (e.g. in the preview) is opaque again
-                Q(() => { _token = -1; _player?.Stop(); Unquiet(); });
+                Q(() => { _token = -1; _player?.Stop(); _mute.After(); });
                 break;
             case "hide":
                 Hide();
@@ -240,6 +235,12 @@ public sealed class EmbeddedPlayer : IDisposable
             {
                 var parts = arg.Split(':');
                 if (parts.Length == 2 && byte.TryParse(parts[0], out var to) && int.TryParse(parts[1], out var dur)) Fade(to, Math.Clamp(dur, 0, 5000));
+                break;
+            }
+            case "hole":
+            {
+                var n = arg.Split(',').Select(s => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : double.NaN).ToArray();
+                _surface.SetHole(n.Length == 5 && n.All(double.IsFinite) && n[2] > 0 && n[3] > 0 ? n : null);
                 break;
             }
             case "rect":
@@ -289,7 +290,7 @@ public sealed class EmbeddedPlayer : IDisposable
     /// thread, so it goes through the command thread like every other call; the window never waits more than ~3 s.</summary>
     public void Dispose()
     {
-        Q(() => { _token = -1; _player?.Stop(); Unquiet(); });
+        Q(() => { _token = -1; _player?.Stop(); _mute.After(); });
         _queue.CompleteAdding();
         if (_worker != null && !_worker.Join(3000))
         {
@@ -306,6 +307,8 @@ public sealed class EmbeddedPlayer : IDisposable
     {
         public event Action? Clicked;
         public event Action? MouseMoved;
+        /// <summary>Right click on the picture: where, 0–1 of its width and height.</summary>
+        public event Action<double, double>? RightClicked;
         /// <summary>The wheel turned over the picture, without Ctrl; positive = down, as deltaY in the page.</summary>
         public event Action<int>? Wheel;
         IntPtr _lastPos = -1;
@@ -335,6 +338,36 @@ public sealed class EmbeddedPlayer : IDisposable
             if (Layered && Handle != IntPtr.Zero) SetLayeredWindowAttributes(Handle, 0, a, LWA_ALPHA);
         }
 
+        double[]? _hole;
+        public bool HasHole => _hole != null;
+
+        /// <summary>Cuts a rounded rectangle (x, y, width, height, radius; page pixels from the picture's corner) out of the
+        /// window: the page shows and gets the mouse there. null = whole again.</summary>
+        public void SetHole(double[]? hole)
+        {
+            if (Handle == IntPtr.Zero || (hole == null ? _hole == null : _hole != null && hole.SequenceEqual(_hole))) return;
+            _hole = hole;
+            var region = IntPtr.Zero;
+            if (hole != null)
+            {
+                var k = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+                int At(double v) => (int)Math.Round(v * k);
+                int x = At(hole[0]), y = At(hole[1]), r = At(2 * hole[4]);
+                region = CreateRectRgn(0, 0, 32000, 32000); // bigger than any picture, so a new size needs no new region
+                var cut = CreateRoundRectRgn(x, y, x + At(hole[2]) + 1, y + At(hole[3]) + 1, r, r); // GDI leaves out the last row and column
+                CombineRgn(region, region, cut, RGN_DIFF);
+                DeleteObject(cut);
+            }
+            if (SetWindowRgn(Handle, region, true) == 0 && region != IntPtr.Zero) DeleteObject(region); // else Windows owns it
+        }
+
+        const int RGN_DIFF = 4;
+        [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
+        [DllImport("gdi32.dll")] static extern int CombineRgn(IntPtr to, IntPtr a, IntPtr b, int mode);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+
         const int WS_EX_LAYERED = 0x80000;
         const uint LWA_ALPHA = 0x2;
 
@@ -357,6 +390,13 @@ public sealed class EmbeddedPlayer : IDisposable
         protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (msg == WM_LBUTTONUP) { Clicked?.Invoke(); handled = true; }
+            else if (msg == WM_RBUTTONUP)
+            {
+                var at = lParam.ToInt64();
+                if (GetClientRect(hwnd, out var r) && r.Right > 0 && r.Bottom > 0)
+                    RightClicked?.Invoke((short)at / (double)r.Right, (short)(at >> 16) / (double)r.Bottom);
+                handled = true;
+            }
             // Windows also sends a move when the window changes under a still cursor: only real moves count
             else if (msg == WM_MOUSEMOVE && lParam != _lastPos) { _lastPos = lParam; MouseMoved?.Invoke(); }
             else if (msg == WM_PAINT)
@@ -379,12 +419,13 @@ public sealed class EmbeddedPlayer : IDisposable
 
         const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_CLIPCHILDREN = 0x02000000;
         const int SS_NOTIFY = 0x100, SS_BLACKRECT = 0x4;
-        const int WM_LBUTTONUP = 0x202, WM_MOUSEMOVE = 0x200, WM_MOUSEWHEEL = 0x20A, MK_CONTROL = 0x8, WM_PAINT = 0xF, BLACK_BRUSH = 4;
+        const int WM_LBUTTONUP = 0x202, WM_RBUTTONUP = 0x205, WM_MOUSEMOVE = 0x200, WM_MOUSEWHEEL = 0x20A, MK_CONTROL = 0x8, WM_PAINT = 0xF, BLACK_BRUSH = 4;
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr CreateWindowEx(int exStyle, string cls, string name, int style, int x, int y, int w, int h,
             IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
 
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT r);
         [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
 
         [StructLayout(LayoutKind.Sequential)]

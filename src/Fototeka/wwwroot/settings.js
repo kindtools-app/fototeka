@@ -78,7 +78,7 @@ function cacheShow(c) {
   CACHE = c;
   const all = c.thumbs + c.previews + c.map;
   $('#cacheSize').textContent = t('Zajmuje {0}', fmtSize(all));
-  $('#cacheParts').textContent = t('Miniatury {0} · podglądy {1} · mapa {2}. Niepotrzebne pliki znikają same.', fmtSize(c.thumbs), fmtSize(c.previews), fmtSize(c.map));
+  $('#cacheParts').textContent = t('Miniatury {0} · podglądy {1} · mapa {2}. Podglądy to większe obrazy zdjęć, które były już oglądane. Nieużywane od 30 dni znikają same, a Fototeka zrobi je znowu, gdy będą potrzebne.', fmtSize(c.thumbs), fmtSize(c.previews), fmtSize(c.map));
   $('#cacheClear').disabled = !all;
 }
 function cacheLoad() {

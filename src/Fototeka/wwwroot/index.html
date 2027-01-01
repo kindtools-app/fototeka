@@ -147,8 +147,8 @@
     <div class="content">
       <div class="toolbar">
         <div class="seg" id="dupModeSeg" role="group" aria-label="Rodzaj duplikatów">
-          <button data-dupmode="name" title="Ta sama nazwa i ten sam rozmiar pliku">Nazwa + rozmiar<span id="dupNameN"></span></button>
           <button data-dupmode="content" title="Pliki z dokładnie taką samą zawartością, także pod innymi nazwami">Identyczna zawartość<span id="dupContentN"></span></button>
+          <button data-dupmode="folders" title="Wskaż foldery, z których mają zniknąć duplikaty, albo folder, w którym zdjęcia mają zostać">Według folderów</button>
           <button data-dupmode="similar" title="Prawie identyczne ujęcia i serie zdjęć zrobione jedno po drugim — wybierz najlepsze">Podobne / serie</button>
           <button data-dupmode="bad" title="Pliki, których nie da się wyświetlić: puste, uszkodzone albo w formacie, którego Windows nie obsługuje">Uszkodzone<span id="dupBadN"></span></button>
         </div>
@@ -157,6 +157,7 @@
         <div class="count" id="dupSummary"></div>
       </div>
       <div class="toolbar dup-bar" id="dupBar">
+        <button id="dupBack" hidden>← Wróć do folderów</button>
         <button id="dupClean" title="Przenosi lub usuwa do Kosza wszystkie kopie plików o identycznej zawartości; w każdej grupie zostaje jeden plik."><span class="full">✨ Posprzątaj automatycznie…</span><span class="short">✨ Posprzątaj…</span></button>
         <button id="dupAuto" title="W każdej grupie zostaje oryginał: najpierw plik bez „kopia”, „copy” czy „(2)” w nazwie, potem ten z najkrótszą ścieżką folderu, a potem najstarszy na dysku; pozostałe kopie zostaną zaznaczone">Zaznacz kopie (zostaw 1 w grupie)</button>
         <button id="dupNone">Odznacz wszystko</button>
@@ -167,6 +168,7 @@
           <button id="dupTrash" class="danger" disabled>Usuń zaznaczone do Kosza</button>
         </div>
       </div>
+      <div id="dupFold" hidden></div>
       <div class="scroll" id="dupScroll"><div id="dupList"></div></div>
     </div>
   </section>
@@ -403,7 +405,7 @@
       </div>
       <div class="set-card">
         <label class="set-row">
-          <span><b>Automatycznie sprawdzaj aktualizacje</b><small id="updStoreHint" hidden>Raz dziennie Fototeka pyta Microsoft Store, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.</small><small id="updGitHint">Raz dziennie Fototeka pyta GitHub, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.</small></span>
+          <span><b>Automatycznie sprawdzaj aktualizacje</b><small id="updStoreHint" hidden>Przy każdym uruchomieniu i raz dziennie Fototeka pyta Microsoft Store, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.</small><small id="updGitHint">Przy każdym uruchomieniu i raz dziennie Fototeka pyta GitHub, czy jest nowsza wersja. Nie wysyła żadnych danych o Twoich zdjęciach.</small></span>
           <input type="checkbox" class="switch" id="updAuto">
         </label>
         <div class="set-row" id="updGitRow">
@@ -449,6 +451,7 @@
 <script src="smart.js"></script>
 <script src="picked.js"></script>
 <script src="dups.js"></script>
+<script src="dupfolders.js"></script>
 <script src="map.js"></script>
 <script src="calendar.js"></script>
 <script src="lightbox.js"></script>

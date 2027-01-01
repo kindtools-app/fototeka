@@ -9,7 +9,7 @@ namespace Fototeka;
 /// window and "Przerwij". Nothing is overwritten: a name already taken gets " (2)", " (3)"… A file that is already there
 /// (the same name, also with such a number, and the same bytes) is not copied again. A move
 /// within one drive is a rename. To another drive the file is copied (the bar moves inside a big video too, and
-/// "Przerwij" stops inside it) and the original is deleted only once its copy is complete.
+/// "Przerwij" stops inside it) and the original is deleted only once its copy is complete and compared with it.
 /// </summary>
 public static class Transfer
 {
@@ -52,20 +52,8 @@ public static class Transfer
                 if (here?.Has(p) == true) { prog.There++; continue; }
                 var target = FileOps.UniqueName(Path.Combine(dest, p.Name));
                 if (move && SameDrive(p.Path, dest)) File.Move(p.Path, target);
-                else
-                {
-                    FileOps.CopyComplete(p.Path, target, n => prog.CurrentBytes = n, ct);
-                    if (move)
-                    {
-                        // the copy is complete and on the disk: only now the original goes
-                        try { FileOps.FlushToDisk(target); File.Delete(p.Path); }
-                        catch (Exception ex)
-                        {
-                            prog.Fail(p.Name, T("skopiowano, ale oryginału nie udało się usunąć: {0}", ex.Message));
-                            continue;
-                        }
-                    }
-                }
+                else if (move) MoveAcross(p.Path, target, n => prog.CurrentBytes = n, ct);
+                else FileOps.CopyComplete(p.Path, target, n => prog.CurrentBytes = n, ct);
                 if (move)
                 {
                     library.MovedFile(p.Path, target);
@@ -88,6 +76,34 @@ public static class Transfer
         if (prog.Rescan) library.StartScan();
         else lock (prog.Removed) library.Remove(prog.Removed);
         prog.Gen = library.GenText;
+    }
+
+    /// <summary>A move to another drive: the original goes only when its copy is on the disk and the same byte for byte.
+    /// A copy that differs, or one not compared to the end because of "Przerwij", is removed: the original is still there.</summary>
+    /// <param name="copied">For tests: runs when the copy is made, before anything else.</param>
+    internal static void MoveAcross(string source, string target, Action<long> progress, CancellationToken ct, Action? copied = null)
+    {
+        FileOps.CopyComplete(source, target, progress, ct);
+        copied?.Invoke();
+        bool same;
+        try
+        {
+            FileOps.FlushToDisk(target);
+            same = FileOps.SameContent(source, target, ct);
+            if (same) FileOps.DeleteFile(source);
+        }
+        catch (OperationCanceledException) { DropCopy(target); throw; }
+        // also when one of them can't be read any more: nobody knows which is the good one, so both stay
+        catch (Exception ex) { throw new IOException(T("skopiowano, ale oryginału nie udało się usunąć: {0}", ex.Message), ex); }
+        if (same) return;
+        DropCopy(target);
+        throw new IOException(T("kopia na drugim dysku różni się od oryginału — oryginał zostaje na swoim miejscu"));
+    }
+
+    static void DropCopy(string copy)
+    {
+        try { FileOps.DeleteFile(copy); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { FileOps.LogQuiet("usuwanie nieudanej kopii", ex); }
     }
 
     /// <summary>The folder for an album in the chosen one: its name, as Windows allows it for a folder. The same album

@@ -188,6 +188,20 @@ public static class FileOps
         }
     }
 
+    /// <summary>Deletes a file for good, also a read-only one, which Windows refuses; one that stays keeps its mark.</summary>
+    internal static void DeleteFile(string path)
+    {
+        var marks = File.GetAttributes(path);
+        bool readOnly = (marks & FileAttributes.ReadOnly) != 0;
+        if (readOnly) File.SetAttributes(path, marks & ~FileAttributes.ReadOnly);
+        try { File.Delete(path); }
+        catch when (readOnly)
+        {
+            try { File.SetAttributes(path, marks); } catch { }
+            throw;
+        }
+    }
+
     /// <summary>Moves the file to &lt;root&gt;\duplicates\&lt;same relative folder&gt;\name, adding " (2)" etc. on name clashes.</summary>
     public static string MoveToDuplicates(string path, string root)
     {
@@ -254,7 +268,7 @@ public static class FileOps
     }
 
     /// <summary>True when both files have exactly the same bytes.</summary>
-    public static bool SameContent(string a, string b)
+    public static bool SameContent(string a, string b, CancellationToken ct = default)
     {
         var fa = new FileInfo(a);
         var fb = new FileInfo(b);
@@ -265,6 +279,7 @@ public static class FileOps
         var bb = new byte[1 << 16];
         while (true)
         {
+            ct.ThrowIfCancellationRequested();
             int ra = sa.ReadAtLeast(ba, ba.Length, throwOnEndOfStream: false);
             int rb = sb.ReadAtLeast(bb, bb.Length, throwOnEndOfStream: false);
             if (ra != rb || !ba.AsSpan(0, ra).SequenceEqual(bb.AsSpan(0, rb))) return false;
@@ -382,7 +397,7 @@ public static class FileOps
 
     /// <summary>Does this drive keep deleted files in the Recycle Bin? False when it is not sure (network, USB stick, card,
     /// "Don't move files to the Recycle Bin" set for the drive or by a policy).</summary>
-    static bool HasRecycleBin(string root)
+    internal static bool HasRecycleBin(string root)
     {
         try
         {

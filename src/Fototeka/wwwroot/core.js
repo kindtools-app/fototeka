@@ -106,6 +106,7 @@ const S = {
   firstPoll: true, // first state check after start (no folders yet: the folder popover opens)
   roots: [],
   missing: [],
+  kept: [], // folders the user keeps for good: no question when their drive is unplugged
   missingAsked: false,
   kind: 'all',                     // 'all' or the chosen kinds joined with commas, e.g. 'img,vid' (photos.js: KINDS); not kept for the next start, like every other filter
   mapKind: 'all',                  // the map's own choice, same form as kind
@@ -140,8 +141,8 @@ const S = {
   lastSel: -1,
   dirty: allDirty(),
   mapKeepView: false,     // next map render keeps the current position (no fit to all photos)
-  // name | content | similar. 1.4.0: identical content is the default (new key, so it is the default for everyone once)
-  dupMode: pref('dupMode2', 'content'),
+  // content | similar | bad. Every start begins with identical content, the only list with the automatic clean-up; the choice is not kept
+  dupMode: 'content',
   dupGroups: [],
   dupKept: false,         // the groups keep their order on screen (computeDups keep)
   hash: null,             // {groups: [[id…]…]} for content duplicates

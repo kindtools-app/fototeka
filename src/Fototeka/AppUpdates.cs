@@ -21,8 +21,8 @@ public sealed class UpdateSettings
 
 /// <summary>
 /// Updates of the exe from GitHub (kindtools-app/fototeka releases), as in the other Kindtools apps
-/// (Kindtools.Common.Updates): once a day an anonymous request for the latest release; a newer one is announced in the
-/// page (toast, Settings → Updates) and installed only when the user clicks "Install and restart": the exe is
+/// (Kindtools.Common.Updates): at every start and once a day an anonymous request for the latest
+/// release; a newer one is announced in the page (toast, Settings → Updates) and installed only when the user clicks "Install and restart": the exe is
 /// downloaded, checked (SHA-256 from the release and GitHub's digest, version resource) and swapped in, and the new
 /// one starts with --updated-from. The Store build asks the Microsoft Store instead (StoreUpdates) and only opens its
 /// page there. Test profiles never check.
@@ -162,38 +162,38 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
         }
     }
 
-    /// <summary>First look a minute after start, then every hour whether a day has passed.</summary>
+    /// <summary>Asks a minute after every start, then looks every hour whether a day has passed.</summary>
     public void Start()
     {
         if (!Enabled) return;
         _timer = new Timer(_ => _ = AutoCheckAsync(), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
     }
 
-    bool _askedStore;
+    bool _asked; // since this start, also by hand
 
-    /// <summary>A day has passed; while a found version waits, the Store is also asked once after every start.</summary>
-    bool StoreIsDue()
+    /// <summary>A day has passed since the last check (or the clock was set back).</summary>
+    bool DayPassed()
     {
         lock (_lock)
-            return Settings.CheckForUpdates && (Settings.LastUpdateCheck is not { } last || last > DateTimeOffset.UtcNow
-                || DateTimeOffset.UtcNow - last >= UpdateChecker.Interval || (!_askedStore && Settings.FoundVersion != null));
+            return Settings.LastUpdateCheck is not { } last || last > DateTimeOffset.UtcNow
+                || DateTimeOffset.UtcNow - last >= UpdateChecker.Interval;
     }
 
     internal async Task AutoCheckAsync()
     {
-        if (FromStore)
-        {
-            if (StoreIsDue() && await CheckAsync(manual: false) is { Status: UpdateCheckStatus.UpdateAvailable }) Found?.Invoke("");
-            return;
-        }
-        if (_checker == null || !_checker.IsDue()) return;
+        bool daily = DayPassed();
+        if (!CheckForUpdates || (_asked && !daily)) return;
+        string? known;
+        lock (_lock) known = Settings.FoundVersion;
         var result = await CheckAsync(manual: false);
-        if (result?.Update is { } u) Found?.Invoke(UpdateChecker.Format(u.Version));
+        if (result?.Status != UpdateCheckStatus.UpdateAvailable) return;
+        if (FromStore) { Found?.Invoke(""); return; } // the bell alone
+        // the notice comes for a new find and once a day, not at every start: the bell already says it
+        if (result.Update is { } u && UpdateChecker.Format(u.Version) is var v && (daily || v != known)) Found?.Invoke(v);
     }
 
     async Task<UpdateCheckResult> CheckStoreAsync()
     {
-        _askedStore = true;
         try
         {
             var a = await _askStore!();
@@ -213,6 +213,7 @@ public sealed class AppUpdates : IUpdateCheckState, IDisposable
     public async Task<UpdateCheckResult?> CheckAsync(bool manual)
     {
         if ((_checker == null && !FromStore) || Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return null;
+        _asked = true;
         try
         {
             lock (_lock) { _phase = "checking"; _installError = null; }

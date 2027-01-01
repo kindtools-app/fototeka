@@ -7,13 +7,10 @@ const dupSel = new Set(); // ids of files selected for move / delete
 // space, a group of 3 that loses one copy would jump far down the list and look gone; it is sorted again only when
 // the user comes back to the tab, changes the mode or the library is reloaded.
 function computeDups(keep = false) {
-  nameGroups.of = null; // a rotated file has a new size in the same list
   const prev = keep ? dupRanks() : null;
   S.dupKept = keep;
   let groups;
-  if (S.dupMode === 'content') {
-    groups = S.hash ? S.hash.groups.map((ids) => ids.map((id) => S.byId.get(id)).filter(Boolean)) : [];
-  } else if (S.dupMode === 'similar') {
+  if (S.dupMode === 'similar') {
     // series / near-identical shots (Similar.cs): in shooting order, newest series first, with the suggested best shot
     groups = (S.similar ? S.similar.groups : []).map((g) => {
       const items = g.ids.map((id) => S.byId.get(id)).filter(Boolean).sort((a, b) => a.t.localeCompare(b.t));
@@ -31,10 +28,8 @@ function computeDups(keep = false) {
     updateDupBadge();
     S.dirty.dups = true;
     return;
-  } else {
-    groups = sameNameGroups().slice();
   }
-  groups = groups
+  groups = (S.hash ? S.hash.groups : []).map((ids) => ids.map((id) => S.byId.get(id)).filter(Boolean))
     .filter((g) => g.length > 1)
     .map((g) => g.sort((a, b) => (a.d + a.n).localeCompare(b.d + b.n)))
     .sort((a, b) => (b.length - 1) * b[0].s - (a.length - 1) * a[0].s);
@@ -43,30 +38,15 @@ function computeDups(keep = false) {
   S.dirty.dups = true;
 }
 
+/** The two views of files with identical content: the list of groups and „Według folderów” (dupfolders.js). */
+const sameDups = () => S.dupMode === 'content' || S.dupMode === 'folders';
 const grup = (n) => `${nf.format(n)} ${plural(n, 'grupa', 'grupy', 'grup')}`;
 // The badge on the Duplikaty tab: groups of files with identical content (real copies, whatever their names),
 // in every mode. Empty until the checksums are known (bgHashes, after each scan).
 function updateDupBadge() {
   const n = S.hash ? S.hash.groups.filter((ids) => ids.filter((id) => S.byId.has(id)).length > 1).length : 0;
   $('#dupBadge').textContent = n ? nf.format(n) : '';
-  const names = sameNameGroups().length;
   $('#dupContentN').textContent = n ? ` (${grup(n)})` : '';
-  $('#dupNameN').textContent = names ? ` (${grup(names)})` : '';
-}
-
-/** Files with the same name and size, two or more. Worked out once per list: every mode shows how many there are. */
-let nameGroups = { of: null, groups: [] };
-function sameNameGroups() {
-  if (nameGroups.of === S.photos) return nameGroups.groups;
-  const m = new Map();
-  for (const p of S.photos) {
-    if (!p.s) continue; // empty files are not copies of each other (Library.cs: the same for identical content)
-    const k = p.n.toLowerCase() + '|' + p.s;
-    const g = m.get(k);
-    if (g) g.push(p); else m.set(k, [p]);
-  }
-  nameGroups = { of: S.photos, groups: [...m.values()].filter((g) => g.length > 1) };
-  return nameGroups.groups;
 }
 
 // After every (re)load: checksums of files that share their size with another file, in the background, so the badge
@@ -96,7 +76,7 @@ async function bgHashes() {
     S.hash = { groups: st.groups };
     hashOld = false;
     computeDups(S.view === 'dups'); // in Duplikaty the groups stay where they are
-    if (S.view === 'dups' && S.dupMode === 'content' && !dupJob) renderDups();
+    if (S.view === 'dups' && sameDups() && !dupJob) renderDups();
   } catch (err) { clientLog('sumy kontrolne w tle: ' + (err && err.message || err)); }
 }
 
@@ -178,7 +158,7 @@ function ensureSimilar() {
 }
 
 function ensureHashes() {
-  dupJobRun('content', {
+  dupJobRun(S.dupMode, { // „Identyczna zawartość” or „Według folderów”
     start: '/api/hash/start',
     state: '/api/hash',
     progress: (st) => `<div class="empty">${esc(t('Porównywanie zawartości plików…'))} ${dupJobPct(st)}<br><small>${esc(t('Sprawdzane są tylko pliki, które mają taki sam rozmiar jak inny plik. Wyniki są zapamiętywane, więc następnym razem pójdzie szybciej.'))}</small></div>`,
@@ -190,12 +170,12 @@ const dupSummary = (text = '') => { $('#dupSummary').innerHTML = S.photos.length
 const DUP_AUTO_TITLE = $('#dupAuto').title; // translated with the page (translatePage)
 function renderDups() {
   S.dirty.dups = false;
-  const content = S.dupMode === 'content', similar = S.dupMode === 'similar', bad = S.dupMode === 'bad';
+  const folders = S.dupMode === 'folders', content = sameDups(), similar = S.dupMode === 'similar', bad = S.dupMode === 'bad';
   $('#dupNote').innerHTML = bad ? et('Zanim usuniesz uszkodzony plik, sprawdź, czy masz dobrą kopię, np. w telefonie.') : similar
     ? t('{0}: prawie identyczne ujęcia zrobione w odstępie do 5 minut. ★ = podpowiedź najlepszego (najostrzejsze ujęcie).', `<b>${esc(t('Podobne zdjęcia i serie'))}</b>`)
-    : content
-      ? et('Pliki z dokładnie taką samą zawartością, także pod innymi nazwami') + '.'
-      : t('Pliki o {0} i {1}.', `<b>${esc(t('tej samej nazwie'))}</b>`, `<b>${esc(t('tym samym rozmiarze'))}</b>`);
+    : folders ? et('Znikną tylko duplikaty, reszta zdjęć zostaje.') : et('Pliki z dokładnie taką samą zawartością, także pod innymi nazwami') + '.';
+  $('#dupFold').hidden = true;
+  $('#dupScroll').hidden = false;
   const groups = S.dupGroups;
   const list = $('#dupList');
   if (content && !S.hash && S.photos.length) {
@@ -207,7 +187,9 @@ function renderDups() {
   $('#dupAuto').textContent = bad ? t('Zaznacz puste') : similar ? t('Zaznacz słabsze ujęcia (zostaw ★ najlepsze)') : t('Zaznacz kopie (zostaw 1 w grupie)');
   $('#dupAuto').title = bad ? t('Pusty plik ma 0 bajtów, nie ma w nim zdjęcia') : DUP_AUTO_TITLE;
   $('#dupAuto').disabled = bad && !groups.some((g) => !g[0].s);
-  $('#dupClean').hidden = !content; // files of the same name can differ, series are not copies: there the user picks
+  $('#dupBack').hidden = !folders;
+  $('#dupAuto').hidden = folders;
+  $('#dupClean').hidden = !content || folders; // series are not copies: there the user picks
   $('#dupMove').textContent = bad ? t('Przenieś zaznaczone do…') : t('Przenieś zaznaczone do „duplicates”');
   if (similar && !S.similar && S.photos.length) {
     $('#dupBar').hidden = true;
@@ -219,17 +201,19 @@ function renderDups() {
   if (!groups.length) {
     dupSummary();
     // nothing of this kind: offer the other kinds right here
-    const others = [['name', t('Nazwa + rozmiar')], ['content', t('Identyczna zawartość')], ['similar', t('Podobne / serie')], ['bad', t('Uszkodzone')]].filter(([m]) => m !== S.dupMode);
+    const others = [['content', t('Identyczna zawartość')], ['similar', t('Podobne / serie')], ['bad', t('Uszkodzone')]].filter(([m]) => m !== S.dupMode && !(folders && m === 'content'));
     const tryOthers = S.photos.length
       ? `<div class="empty-try">${esc(t('Sprawdź też:'))} ${others.map(([m, l]) => `<button class="chip-btn" data-try="${m}">${esc(l)}</button>`).join('')}</div>` : '';
     list.innerHTML = `<div class="empty">${!S.photos.length ? noPhotosHtml() : esc(bad ? t('Nie znaleziono uszkodzonych ani pustych plików.') : similar ? t('Nie znaleziono serii ani podobnych zdjęć.') : t('Nie znaleziono duplikatów.'))}${tryOthers}</div>`;
     return;
   }
+  const only = folders ? foldPicked() : null; // the files chosen there; without them the folders themselves
   let files = 0, waste = 0;
   for (const g of groups) { files += g.length; waste += g.reduce((a, p) => a + p.s, 0) - (g.best || keeperOf(g)).s; }
   dupSummary(bad ? `${plikow(files)} · ${fmtSize(sizeOf(groups.flat()))}` : similar
     ? `${nf.format(groups.length)} ${plural(groups.length, 'seria', 'serie', 'serii')} · ${plikow(files)} · ${t('bez najlepszych ujęć: {0}', fmtSize(waste))}`
     : `${grup(groups.length)} · ${plikow(files)} · ${t('zbędne kopie zajmują {0}', fmtSize(waste))}`);
+  if (folders && !only) { foldDraw(); return; }
   const T = {
     sel: esc(t('Zaznacz do przeniesienia / usunięcia')),
     best: `<b class="best" title="${esc(t('Podpowiedź: najostrzejsze ujęcie, bez prześwietlenia'))}">★ ${esc(t('najlepsze'))}</b> · `,
@@ -254,6 +238,7 @@ function renderDups() {
   }
 
   list.innerHTML = groups.map((g, gi) => {
+    if (only && !g.some((p) => only.has(p.id))) return '';
     const names = [...new Set(g.map((p) => p.n))];
     const title = similar ? esc(t('Seria: {0}', fmtDate(g[0].t)))
       : names.length === 1 ? esc(names[0]) : esc(names.slice(0, 3).join(' · ')) + (names.length > 3 ? ' …' : '');
@@ -261,14 +246,14 @@ function renderDups() {
       : `${fmtSize(g[0].s)} · ${content ? `${nf.format(g.length)} ${plural(g.length, 'taki sam plik', 'takie same pliki', 'takich samych plików')}` : plikow(g.length)}${names.length > 1 ? ' · ' + esc(t('różne nazwy')) : ''}`;
     return `
     <div class="dup">
-      <div class="dup-h"><b>${title}</b><span>${head}</span></div>
-      ${g.map((p, i) => `
+      <div class="dup-h"><b>${title}</b><span>${only ? esc(foldStays(g)) : head}</span></div>
+      ${g.map((p, i) => (only && !only.has(p.id) ? '' : `
         <div class="dup-r${dupSel.has(p.id) ? ' sel' : ''}" data-id="${p.id}">
           <input type="checkbox" data-sel="${p.id}" data-g="${gi}" ${dupSel.has(p.id) ? 'checked' : ''} title="${T.sel}">
           ${tileHtml(p, `data-g="${gi}" data-i="${i}"`)}
           <div class="path">${esc(fullPath(p))}<div>${g.best === p ? T.best : ''}${esc(fmtDate(p.t))}${p.e ? '' : T.fileDate}${p.c ? ' · ' + esc(p.c) : ''}${similar ? ` · ${p.w ? `${p.w}×${p.h} · ` : ''}${fmtSize(p.s)}` : ''}</div></div>
           <button data-reveal="${p.id}">${T.reveal}</button>
-        </div>`).join('')}
+        </div>`)).join('')}
     </div>`;
   }).join('');
   updateDupSel();
@@ -286,6 +271,18 @@ function setRowSel(id, on) {
   if (on) dupSel.add(id); else dupSel.delete(id);
   const row = document.querySelector(`.dup-r[data-id="${id}"]`);
   if (row) { row.classList.toggle('sel', on); row.querySelector('input').checked = on; }
+}
+
+/** Exactly these files are ticked. One pass over the rows: with thousands of copies, a search for each file takes seconds. */
+function setDupSel(items) {
+  dupSel.clear();
+  for (const p of items) dupSel.add(p.id);
+  for (const row of $('#dupList').querySelectorAll('.dup-r')) {
+    const on = dupSel.has(+row.dataset.id);
+    row.classList.toggle('sel', on);
+    row.querySelector('[data-sel]').checked = on;
+  }
+  updateDupSel();
 }
 
 $('#dupList').addEventListener('click', (e) => {
@@ -318,20 +315,15 @@ $('#dupList').addEventListener('click', (e) => {
 
 $('#dupAuto').addEventListener('click', () => {
   if (S.dupMode === 'bad') {
-    for (const p of S.dupGroups.flat()) setRowSel(p.id, !p.s);
-    updateDupSel();
+    setDupSel(S.dupGroups.flat().filter((p) => !p.s));
     return;
   }
-  for (const g of S.dupGroups) {
+  setDupSel(S.dupGroups.flatMap((g) => {
     const keep = g.best || keeperOf(g); // series: the suggested best shot stays
-    for (const p of g) setRowSel(p.id, p !== keep);
-  }
-  updateDupSel();
+    return g.filter((p) => p !== keep);
+  }));
 });
-$('#dupNone').addEventListener('click', () => {
-  for (const id of [...dupSel]) setRowSel(id, false);
-  updateDupSel();
-});
+$('#dupNone').addEventListener('click', () => setDupSel([]));
 
 // ---- #9: the confirmation before moving / deleting copies: the key facts at a glance, the paths folded away
 const DUP_ICONS = {
@@ -406,10 +398,10 @@ function confirmDups(action, items) {
 }
 
 // Moves / deletes the given copies (already confirmed), then shows what happened (with "Cofnij" after a move)
-async function runDups(action, items) {
+async function runDups(action, items, keep = null) {
   let res;
   try {
-    const { job } = await post('/api/dups/apply', { ids: items.map((p) => p.id), action, mode: S.dupMode, job: true });
+    const { job } = await post('/api/dups/apply', { ids: items.map((p) => p.id), action, mode: S.dupMode === 'folders' ? 'content' : S.dupMode, keep, job: true });
     res = await jobProgress(action === 'move' ? t('Przenoszenie do: {0}', '„duplicates”') : t('Usuwanie do Kosza'), job, action === 'move' ? moveGoes : trashGoes, 500);
   } catch (err) { showError(err); return; }
   if (!res) return; // its progress is not known (said already)
@@ -454,7 +446,7 @@ async function applyDups(action) {
   if (!items.length) return;
   // no copy is left behind here: the same questions as for photos selected in the grid
   if (S.dupMode === 'bad') { if (action === 'move') moveTo(items); else trashItems(items); return; }
-  if (await confirmDups(action, items)) runDups(action, items);
+  if (await confirmDups(action, items)) runDups(action, items, S.dupMode === 'folders' ? foldMainPath() : null);
 }
 
 // ---- #10: automatic clean-up. Only files with identical content (SHA-256) — never a file that only has the same
@@ -467,15 +459,19 @@ async function autoClean() {
     dialog({ title: t('Posprzątaj duplikaty automatycznie'), body: `<p>${esc(t('Nie ma kopii o identycznej zawartości.'))}</p>`, buttons: [{ label: 'OK', value: true, primary: true }] });
     return;
   }
+  cleanDups(t('Posprzątaj duplikaty automatycznie'), items);
+}
+/** Asks what to do with the copies (aside or to the Recycle Bin), then does it. keep: the main folder, if there is one. */
+async function cleanDups(title, items, keep = null) {
   const n = items.length, groups = groupsOf(items);
   const opt = (v, on, title, badge, sub, more = '') => `<label class="dopt"><input type="radio" name="dupCleanAct" value="${v}"${on ? ' checked' : ''}><div><b>${esc(title)}${badge ? `<span class="drec">${esc(badge)}</span>` : ''}</b><span>${esc(sub)}</span>${more}</div></label>`;
   const extra = `<div class="dsec">${esc(t('Co zrobić z kopiami?'))}</div>`
     + opt('move', true, t('Przenieś do folderu „duplicates”'), t('bezpieczne'), t('Zostają na dysku, ale Fototeka ich nie pokaże.'), dupPlace(items))
     + opt('trash', false, t('Usuń do Kosza'), '', t('Miejsce zwolni się po opróżnieniu Kosza. Do tego czasu pliki można przywrócić.'));
   let action = 'move';
-  const label = (v) => (v === 'trash' ? t('Usuń {0} do Kosza', kopieAcc(n)) : t('Przenieś {0}', kopieAcc(n)));
+  const label = (v) => (v === 'trash' ? t('Usuń {0} do Kosza', duplikatow(n)) : t('Przenieś {0}', duplikatow(n)));
   const act = await dialog({
-    title: t('Posprzątaj duplikaty automatycznie'),
+    title,
     body: dupDialogBody(items, [
       ['copies', '', kopii(n), t('identycznych plików')],
       ['size', '', fmtSize(sizeOf(items)), t('zajmują')],
@@ -493,7 +489,7 @@ async function autoClean() {
       }));
     },
   });
-  if (act === 'go') runDups(action, items);
+  if (act === 'go') runDups(action, items, keep);
 }
 $('#dupClean').addEventListener('click', autoClean);
 

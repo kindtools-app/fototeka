@@ -55,6 +55,18 @@ public class PageContractTests
         Assert.True(unknown.Count == 0, "strona czyta nieznane pola: " + string.Join(", ", unknown));
     }
 
+    // all scripts share one scope: a second function of the same name silently takes the place of the first one
+    [Fact]
+    public void Every_name_is_defined_in_one_script_only()
+    {
+        var www = Path.Combine(Src(), "wwwroot");
+        var twice = Regex.Matches(File.ReadAllText(Path.Combine(www, "index.html")), "<script src=\"([^\"]+)\"").Select(m => m.Groups[1].Value)
+            .Where(f => File.Exists(Path.Combine(www, f)))
+            .SelectMany(f => Regex.Matches(File.ReadAllText(Path.Combine(www, f)), @"^(?:async )?(?:function\*?|const|let|class) ([\w$]+)", RegexOptions.Multiline).Select(m => (Name: m.Groups[1].Value, File: f)))
+            .GroupBy(x => x.Name).Where(g => g.Count() > 1).Select(g => g.Key + ": " + string.Join(" i ", g.Select(x => x.File))).ToList();
+        Assert.True(twice.Count == 0, "ta sama nazwa dwa razy: " + string.Join(", ", twice));
+    }
+
     [Fact]
     public void Every_function_the_program_calls_exists_on_the_page()
     {

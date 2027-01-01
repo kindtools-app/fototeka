@@ -54,23 +54,36 @@ public class CacheCleanerTests
     }
 
     [Fact]
-    public void Nothing_goes_while_a_folder_is_missing_or_the_library_is_empty()
+    public void Thumbnails_stay_while_a_folder_is_missing_and_nothing_goes_from_an_empty_library()
     {
         using var dir = new TempDir();
         TestFiles.Jpeg(Path.Combine(dir.Sub("p"), "a.jpg"));
         TestFiles.Jpeg(Path.Combine(dir.Sub("dysk"), "b.jpg"));
         var lib = Scanned(dir, dir.Sub("p"), dir.Sub("dysk"));
-        var old = Make(Thumb(lib, new string('C', 40)), 90);
+        var away = Library.CacheKey(lib.All.Single(p => p.Name == "b.jpg"));
+        var stay = new[]
+        {
+            Make(Thumb(lib, away), 90),                                   // comes back with the drive
+            Make(Thumb(lib, new string('C', 40)), 90),                    // may be of a photo on that drive too
+            Make(Thumb(lib, away, "_2560"), 5),
+        };
+        var go = new[]
+        {
+            Make(Thumb(lib, away, "_t1080"), 31),
+            Make(Path.Combine(lib.MotionDir, away + ".mp4"), 31),
+            Make(Path.Combine(lib.TileDir, "7", "1", "3.png"), 61),
+        };
         Directory.Delete(Path.Combine(dir.Path, "dysk"), true); // the drive was pulled out
         var scan = lib.ScanGen;
         lib.StartScan();
         Assert.True(SpinWait.SpinUntil(() => !lib.Scanning && lib.ScanGen != scan, 20_000));
-        Assert.Null(CacheCleaner.Clean(lib, Now));
-        Assert.True(File.Exists(old));
+        Assert.Equal(go.Length, CacheCleaner.Clean(lib, Now));
+        Assert.All(stay, f => Assert.True(File.Exists(f), f));
+        Assert.All(go, f => Assert.False(File.Exists(f), f));
 
         using var dir2 = new TempDir();
         var empty = Scanned(dir2, dir2.Sub("p"));
-        old = Make(Thumb(empty, new string('C', 40)), 90);
+        var old = Make(Thumb(empty, new string('C', 40)), 90);
         Assert.Null(CacheCleaner.Clean(empty, Now));
         Assert.True(File.Exists(old));
     }

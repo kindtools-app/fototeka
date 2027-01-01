@@ -64,13 +64,13 @@ button {
 }
 button:hover { border-color: var(--muted); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-input[type=text], select {
+input[type=text], input[type=search], select {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 5px 9px;
 }
-input[type=text]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+input[type=text]:focus, input[type=search]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
 /* ---------- header ---------- */
 .top {
@@ -181,6 +181,7 @@ body.st3 #photoBar2 .seg button, body.st3 #groupBtn { padding: 5px 8px; }
   .scanline.indet div { animation: aiPulse 1.4s ease-in-out infinite; margin-left: 0; }
 }
 #scanBtn { font-variant-numeric: tabular-nums; }
+#scanBtn:disabled { opacity: 1; } /* disabled only while scanning: the coloured label must not look faded */
 
 main { flex: 1; min-height: 0; display: flex; }
 .bottom-edge { flex: 0 0 8px; background: var(--panel); border-top: 1px solid var(--line); }
@@ -370,11 +371,12 @@ button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .dup-bar { padding-top: 6px; padding-bottom: 6px; }
 .dup-r { cursor: pointer; }
 .dup-r:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.dup-r.sel:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); }
-.dup-r input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--danger); cursor: pointer; flex: 0 0 auto; }
-.dup-r.sel { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.dup-r.sel:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.dup-r input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto; }
+.dup-r.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .keep { font-size: 11px; color: var(--heat3); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; margin-left: 6px; text-decoration: none; display: inline-block; }
 .root.missing span { color: var(--danger); }
+.root.away span { color: var(--muted); }
 .root.missing span::after { content: "  — nie znaleziono"; font-size: 12px; }
 
 .modal { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); padding: 16px; }
@@ -905,6 +907,65 @@ body:has(#ss:not([hidden])) .rz { display: none; } /* full screen: no window edg
 .dopt .dplace b { display: inline; color: var(--text); }
 .dlist summary { color: var(--accent); font-size: 13px; cursor: pointer; margin-top: 4px; }
 .dlist ul { margin-top: 6px; }
+/* Duplikaty → „Według folderów” (dupfolders.js): the tiles scroll, the main folder and the buttons stay in place */
+#dupFold { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 12px 14px; container-type: inline-size; }
+#dupFold[hidden] { display: none; }
+.dfoot { flex: none; display: flex; gap: 12px 20px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 10px; }
+.dfoot p { margin: 2px 0 0; font-size: 13px; }
+.dfoot .dup-acts { flex: none; }
+.dfoot .dup-acts button { white-space: nowrap; }
+.dfoot .muted, .dnone { color: var(--muted); }
+#dupFoldSum { min-width: 0; }
+#dupMainQ { width: 100%; box-sizing: border-box; user-select: text; }
+.dtree { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; overflow: auto; height: clamp(160px, calc(100vh - 330px), 420px); }
+.dnone { padding: 14px 4px; font-size: 13px; }
+#dupFoldQ { width: 100%; max-width: 920px; box-sizing: border-box; user-select: text; }
+/* the main folder on the left, the tiles of the other folders on the right, the ribbons between them */
+.dways { position: relative; flex: 0 1 auto; min-height: 160px; display: grid; grid-template-columns: 220px minmax(0, 920px); grid-template-rows: auto minmax(0, 1fr); gap: 8px 150px; margin: 0 auto auto 0; width: 100%; padding-bottom: 12px; box-sizing: border-box; }
+@container (max-width: 1000px) { .dways { grid-template-columns: 190px minmax(0, 1fr); column-gap: 90px; } .dfoot .dup-acts { flex-direction: column; gap: 6px; } }
+.dways > #dupFoldQ { grid-column: 2; }
+.dmain { grid-column: 1; grid-row: 2; align-self: center; position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; border: 2px solid #3fa34d; border-radius: 10px; padding: 12px 14px; background: color-mix(in srgb, #3fa34d 12%, var(--panel)); }
+.dmain.none { border: 2px dashed var(--muted); background: none; }
+.dmain-h { font-size: 13px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 5px; position: relative; }
+.dmain > b { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.dmain > span { color: var(--muted); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.dmain .dpath { align-self: stretch; user-select: text; cursor: text; } /* the whole line, so that the mouse can start beside the text */
+#dupMainCopy { min-height: 0; border: 0; background: none; padding: 2px 4px; margin-left: 2px; vertical-align: -3px; color: var(--accent); cursor: pointer; }
+.dhid { font-size: 13px; margin-bottom: 4px; }
+.dhid button { border: 0; background: none; min-height: 0; padding: 0; color: var(--accent); }
+.dhid button:hover { text-decoration: underline; }
+.dtree .tr-row.sel { background: color-mix(in srgb, #3fa34d 22%, transparent); outline: 1.5px solid #3fa34d; outline-offset: -1px; }
+.dmain em { font-style: normal; line-height: 1.35; font-weight: 600; font-size: 13px; color: color-mix(in srgb, #3fa34d 70%, var(--text)); margin-top: 6px; }
+.dmain > button { margin-top: 8px; }
+.dinfo { width: 18px; height: 18px; min-height: 0; padding: 0; border: 1.5px solid currentColor; border-radius: 50%; background: none; color: inherit; font: 700 11px/1 Georgia, serif; flex: none; }
+#dupMainTip { visibility: hidden; position: absolute; z-index: 5; left: calc(100% - 9px - 68px); bottom: calc(100% + 8px); width: 300px; box-sizing: border-box; padding: 9px 12px; border: 1px solid #555; border-radius: 8px; background: #262626; color: #fff; font-size: 13px; font-weight: 400; line-height: 1.4; text-align: left; box-shadow: 0 6px 20px rgba(0,0,0,.35); pointer-events: none; }
+#dupMainTip::after { content: ''; position: absolute; left: 62px; top: 100%; border: 6px solid transparent; border-top-color: #262626; }
+#dupMainTip.below { bottom: auto; top: calc(100% + 8px); }
+#dupMainTip.below::after { top: auto; bottom: 100%; border-color: transparent transparent #262626; }
+.dinfo:hover + #dupMainTip, .dinfo:focus + #dupMainTip { visibility: visible; }
+.dtiles { grid-column: 2; grid-row: 2; min-height: 0; max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.dtile { display: flex; gap: 10px; align-items: center; flex: none; border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; cursor: pointer; line-height: 1.35; }
+.dtile.on { border-color: color-mix(in srgb, var(--accent) 60%, var(--panel)); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.dtile.off { border: 1px dashed var(--muted); }
+.dtile.off b { color: var(--muted); }
+.dtile > div:not(.n) { flex: 1; min-width: 0; }
+.dtile > div:not(.n) > b { display: block; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.dtile span { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.dtile button { border: 0; background: none; padding: 0; min-height: 0; color: var(--accent); font-size: 12.5px; }
+.dtile button:hover { text-decoration: underline; }
+.dtile input, .dkid input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; flex: none; }
+.dtile .n, .dkid .n { flex: none; text-align: right; color: var(--muted); font-size: 12.5px; }
+.dtile .n b, .dkid .n b { color: var(--text); font-weight: 600; font-size: 14px; }
+.dtile .n small { font-size: 12.5px; }
+.dtile em, .dkid em { font-style: normal; color: color-mix(in srgb, #3fa34d 70%, var(--text)); }
+.dkids { flex: none; margin: -4px 0 0 20px; border-left: 2px solid var(--line); padding-left: 14px; }
+.dkids.on { border-color: color-mix(in srgb, var(--accent) 42%, var(--panel)); }
+.dkid { display: flex; gap: 10px; align-items: center; padding: 6px 12px 6px 0; cursor: pointer; font-size: 14px; }
+.dkid > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dkid.off > span, .dkid.off .n b { color: var(--muted); }
+.dkid i { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 99px; font-style: normal; font-size: 12px; white-space: nowrap; }
+.drib { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: color-mix(in srgb, var(--accent) 42%, var(--panel)); }
+.drib .off { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .dsec { font-size: 13px; color: var(--muted); font-weight: 600; margin: 12px 0 6px; }
 .dopt { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: var(--panel2); cursor: pointer; }
 .dopt:has(input:checked) { border-color: var(--accent); }
@@ -1030,4 +1091,12 @@ body.hide-tabmap #tabs [data-view="map"] { display: none !important; }
   .dstrip img, .dstrip .dmore { width: 36px; height: 36px; flex-basis: 36px; }
   .dsec { margin: 8px 0 4px; }
   .dopt { padding: 7px 12px; margin-bottom: 6px; }
+  #dupFold { padding: 8px 14px; }
+  .dways { padding-bottom: 8px; }
+  .dmain { padding: 6px 12px; }
+  .dmain em { margin-top: 2px; }
+  .dmain > button { margin-top: 4px; }
+  .dfoot { padding-top: 6px; }
+  #dupFoldSum { max-height: 78px; overflow: auto; }
+  .dmain .dpath { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: all; } /* cut on screen, but a click or a drag selects the whole path */
 }

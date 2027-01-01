@@ -13,11 +13,10 @@ internal static class VlcSound
     static readonly Guid Session = new("4533F59D-59EE-00C6-ADB2-C68B501A6655");
 
     /// <summary>false also when there is no sound device.</summary>
-    public static bool Muted
-    {
-        get => Do(v => { Marshal.ThrowExceptionForHR(v.GetMute(out var m)); return m; });
-        set => Do(v => { Marshal.ThrowExceptionForHR(v.SetMute(value, 0)); return true; });
-    }
+    public static bool Muted => Do(v => { Marshal.ThrowExceptionForHR(v.GetMute(out var m)); return m; });
+
+    /// <summary>false = not set: there is no sound device.</summary>
+    public static bool Mute(bool on) => Do(v => { Marshal.ThrowExceptionForHR(v.SetMute(on, 0)); return true; });
 
     static bool Do(Func<ISimpleAudioVolume, bool> use)
     {

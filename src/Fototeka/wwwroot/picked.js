@@ -306,6 +306,21 @@ async function deleteAlbum(id) {
   if (r) toast(t('Usunięto album „{0}”. Zdjęcia zostają na dysku.', a.name), pickedUndo(r.token, t('Przywrócono album „{0}”', a.name)));
 }
 
+/** The photos of an album ✦ with an AI search, asked for when they are not known yet; null = failed or none (already told). */
+async function aiAlbumItems(a) {
+  const q = a.view.q.trim();
+  toast(t('Szukam…'));
+  try {
+    const r = await api('/api/ai/search?q=' + encodeURIComponent(q));
+    if (r.needModel) { aiModelLoad(); return null; }
+    aiSeen = { q, hits: new Map(r.hits), gen: S.loadGen };
+  } catch (err) { showError(err); return null; }
+  albumsDraw(); // its cover too
+  const items = albumItems(a) || [];
+  if (!items.length) toast(t('Brak wyników dla „{0}”', q));
+  return items.length ? items : null;
+}
+
 /** "⋯" on a cover (also its right click) and beside the name of an open album. */
 function albumMenu(id, x, y) {
   const a = albumOf(id);
@@ -315,10 +330,19 @@ function albumMenu(id, x, y) {
   // to a folder, e.g. on a pendrive: always the whole album. Copying only: from a menu of an album, moving its files off their
   // folders would be easy to do by mistake (user 2026-12-30)
   const files = (open && isAi(a.view) ? gridItems() : albumItems(a)) || [];
-  const run = { show: () => ssStart(open ? null : { list: show, name: a.name }), copy: () => copyTo(files, a.name), name: () => renameAlbum(id), del: () => deleteAlbum(id) };
+  const ask = !open && isAi(a.view) && aiReady() && !albumItems(a); // not searched since the start: when chosen
+  const run = {
+    show: async () => {
+      const items = ask && await aiAlbumItems(a);
+      if (!ask || items) ssStart(open ? null : { list: ask ? ssPlayable(sortList(items)) : show, name: a.name });
+    },
+    copy: async () => { const items = ask ? await aiAlbumItems(a) : files; if (items) copyTo(items, a.name); },
+    name: () => renameAlbum(id),
+    del: () => deleteAlbum(id),
+  };
   ctxShow(a.name, [
-    ...(show.length && !partHidden('slideshow') ? [{ act: 'show', ic: '▶', label: t('Pokaz slajdów') }] : []),
-    ...(files.length ? [{ act: 'copy', ic: '📁', label: t('Kopiuj do…'), tip: t('Powstanie folder o nazwie albumu. Oryginały zostają na miejscu.') }, null] : []),
+    ...((ask || show.length) && !partHidden('slideshow') ? [{ act: 'show', ic: '▶', label: t('Pokaz slajdów') }] : []),
+    ...(ask || files.length ? [{ act: 'copy', ic: '📁', label: t('Kopiuj do…'), tip: t('Powstanie folder o nazwie albumu. Oryginały zostają na miejscu.') }, null] : []),
     { act: 'name', ic: '✎', label: t('Zmień nazwę…') },
     { act: 'del', ic: '🗑', label: t('Usuń album…'), danger: true },
   ], x, y);
